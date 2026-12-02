@@ -1,15 +1,54 @@
 /**
  * The notification center (AP-026): each person reads and marks only their own notifications, and only those
  * the shared visibility rule allows now (not withdrawn, available, course access still current).
+ *
+ * AP-NOTIF-01: each person's notification preferences (`/me/notification-preferences`, their own only), and deadline
+ * reminders created when a student loads the list (see messaging/reminders.ts).
  */
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyBaseLogger, FastifyPluginAsync } from 'fastify';
 import { getAuth } from '../auth/hooks.js';
-import { courses, notifications } from '../db/schema/index.js';
+import type { Database } from '../db/client.js';
+import { courses, notificationPreferences, notifications, type NotificationChannel } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
 import { decodeCursor, encodeCursor } from '../http/pagination.js';
-import { notificationLink, visibleTo } from '../messaging/notify.js';
-import { notificationListQuerySchema, notificationPageSchema, notificationParamsSchema, readAllResultSchema } from './messaging-schemas.js';
+import { notificationLink, visibleTo, type NotificationType } from '../messaging/notify.js';
+import { ensureDeadlineReminders } from '../messaging/reminders.js';
+import {
+  NOTIFICATION_CHANNELS,
+  NOTIFICATION_TYPES,
+  noQuerySchema,
+  notificationListQuerySchema,
+  notificationPageSchema,
+  notificationParamsSchema,
+  notificationPreferencesSchema,
+  notificationPreferencesUpdateSchema,
+  readAllResultSchema,
+} from './messaging-schemas.js';
+
+type Preference = { type: NotificationType; channel: NotificationChannel; enabled: boolean };
+
+/** Every type on every active channel for one person; a type without a stored choice is on. */
+async function preferencesOf(db: Database, userId: string) {
+  const rows = await db.select().from(notificationPreferences).where(eq(notificationPreferences.userId, userId));
+  const stored = new Map(rows.map((row) => [`${row.type}/${row.channel}`, row.enabled]));
+  return {
+    channels: [...NOTIFICATION_CHANNELS],
+    preferences: NOTIFICATION_TYPES.flatMap((type) => NOTIFICATION_CHANNELS.map((channel) => ({ type, channel, enabled: stored.get(`${type}/${channel}`) ?? true }))),
+  };
+}
+
+/**
+ * AP-NOTIF-01: the student's due-soon reminders, before their notifications are read. A failure here is logged and
+ * never keeps anyone from reading their notifications.
+ */
+export async function prepareDeadlineReminders(db: Database, userId: string, now: Date, log: FastifyBaseLogger): Promise<void> {
+  try {
+    await ensureDeadlineReminders(db, userId, now);
+  } catch (error) {
+    log.error({ err: error }, 'Deadline reminders could not be prepared');
+  }
+}
 
 export const notificationRoutes: FastifyPluginAsync = async (app) => {
   const { db } = app;
@@ -23,6 +62,7 @@ export const notificationRoutes: FastifyPluginAsync = async (app) => {
       const { user } = getAuth(request);
       const { limit, unread } = request.query;
       const cursor = decodeCursor(request.query.cursor, 'string');
+      await prepareDeadlineReminders(db, user.id, app.now(), request.log);
       const rows = await db
         .select({ notification: notifications, eventKey: sql<string>`${notifications.eventAt}::text`, course: { id: courses.id, title: courses.title, code: courses.code } })
         .from(notifications)
@@ -78,4 +118,32 @@ export const notificationRoutes: FastifyPluginAsync = async (app) => {
       .returning({ id: notifications.id });
     return { updated: updated.length };
   });
+
+  // ---- Preferences (AP-NOTIF-01): the caller's own, only; there is no route to anyone else's ----
+
+  app.get(
+    '/me/notification-preferences',
+    { ...authenticated, schema: { querystring: noQuerySchema, response: { 200: notificationPreferencesSchema } } },
+    async (request) => preferencesOf(db, getAuth(request).user.id),
+  );
+
+  app.put<{ Body: { preferences: Preference[] } }>(
+    '/me/notification-preferences',
+    { ...authenticatedWrite, schema: { body: notificationPreferencesUpdateSchema, response: { 200: notificationPreferencesSchema } } },
+    async (request) => {
+      const { user } = getAuth(request);
+      const { preferences } = request.body;
+      if (new Set(preferences.map((p) => `${p.type}/${p.channel}`)).size !== preferences.length) {
+        throw new ApiProblem(400, 'VALIDATION_ERROR', 'Each notification type and channel can appear only once.');
+      }
+      await db
+        .insert(notificationPreferences)
+        .values(preferences.map((p) => ({ userId: user.id, type: p.type, channel: p.channel, enabled: p.enabled })))
+        .onConflictDoUpdate({
+          target: [notificationPreferences.userId, notificationPreferences.type, notificationPreferences.channel],
+          set: { enabled: sql`excluded.enabled`, updatedAt: sql`now()` },
+        });
+      return preferencesOf(db, user.id);
+    },
+  );
 };

@@ -72,6 +72,29 @@ const en = {
         `${d.authorName ?? 'Someone'} replied in the ${d.groupName ? `group ${d.groupName} topic` : 'forum topic'} “${d.topicTitle ?? ''}”${d.courseCode ? ` (${d.courseCode})` : ''}.`,
       forum_topic: (d: Record<string, string>) =>
         d.groupName ? `New topic in your group ${d.groupName}${d.courseCode ? ` (${d.courseCode})` : ''}: ${d.topicTitle ?? ''}` : `New forum topic${d.courseCode ? ` in ${d.courseCode}` : ''}: ${d.topicTitle ?? ''}`,
+      deadline_reminder: (d: Record<string, string>) => `Due within 24 hours${d.courseCode ? ` in ${d.courseCode}` : ''}: ${d.activityTitle ?? ''}`,
+    },
+    settings: 'Notification settings',
+    // AP-NOTIF-01: the caller's own notification preferences (in-app only).
+    preferences: {
+      title: 'Notification settings',
+      intro: 'Choose which notifications you receive in AcademiaPath. Turning a type off stops new notifications of that type; the ones you already have stay.',
+      legend: 'Notifications shown in AcademiaPath',
+      loading: 'Loading your notification settings…',
+      save: 'Save settings',
+      saved: 'Your notification settings were saved.',
+      back: 'Back to notifications',
+      reminderNote: 'Deadline reminders appear when you open AcademiaPath during the last 24 hours before an assignment is due. Nothing is sent by e-mail.',
+      types: {
+        direct_message: 'Direct messages',
+        course_message: 'Course conversation messages',
+        announcement: 'Announcements',
+        grade_released: 'Released grades',
+        certificate_issued: 'Issued certificates',
+        forum_reply: 'Replies in the forum',
+        forum_topic: 'New forum topics',
+        deadline_reminder: 'Assignment deadline reminders',
+      },
     },
   },
   admin: {
@@ -168,6 +191,28 @@ const es: MessagingMessages = {
         `${d.authorName ?? 'Alguien'} respondió en el tema ${d.groupName ? `del grupo ${d.groupName}` : 'del foro'} «${d.topicTitle ?? ''}»${d.courseCode ? ` (${d.courseCode})` : ''}.`,
       forum_topic: (d: Record<string, string>) =>
         d.groupName ? `Nuevo tema en tu grupo ${d.groupName}${d.courseCode ? ` (${d.courseCode})` : ''}: ${d.topicTitle ?? ''}` : `Nuevo tema en el foro${d.courseCode ? ` de ${d.courseCode}` : ''}: ${d.topicTitle ?? ''}`,
+      deadline_reminder: (d: Record<string, string>) => `Vence en menos de 24 horas${d.courseCode ? ` en ${d.courseCode}` : ''}: ${d.activityTitle ?? ''}`,
+    },
+    settings: 'Configuración de notificaciones',
+    preferences: {
+      title: 'Configuración de notificaciones',
+      intro: 'Elige qué notificaciones recibes en AcademiaPath. Al desactivar un tipo dejas de recibir notificaciones nuevas de ese tipo; las que ya tienes se conservan.',
+      legend: 'Notificaciones que se muestran en AcademiaPath',
+      loading: 'Cargando tu configuración de notificaciones…',
+      save: 'Guardar configuración',
+      saved: 'Se guardó tu configuración de notificaciones.',
+      back: 'Volver a las notificaciones',
+      reminderNote: 'Los recordatorios de entrega aparecen cuando abres AcademiaPath durante las 24 horas previas al vencimiento de una tarea. No se envía nada por correo.',
+      types: {
+        direct_message: 'Mensajes directos',
+        course_message: 'Mensajes de la conversación del curso',
+        announcement: 'Anuncios',
+        grade_released: 'Notas publicadas',
+        certificate_issued: 'Certificados emitidos',
+        forum_reply: 'Respuestas en el foro',
+        forum_topic: 'Temas nuevos del foro',
+        deadline_reminder: 'Recordatorios de entrega de tareas',
+      },
     },
   },
   admin: {

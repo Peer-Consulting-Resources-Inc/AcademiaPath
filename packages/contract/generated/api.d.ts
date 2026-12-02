@@ -3132,7 +3132,8 @@ export interface paths {
         /**
          * Unread messages and notifications (for polling)
          * @description Counts unread messages in the conversations the caller can read now and unread visible notifications.
-         *     Cheap enough to poll; rate-limited per person.
+         *     Cheap enough to poll; rate-limited per person. Like the notification list, it first creates the caller's
+         *     missing deadline reminders (AP-NOTIF-01; see `listMyNotifications`).
          */
         get: operations["getMyMessagingSummary"];
         put?: never;
@@ -3399,6 +3400,13 @@ export interface paths {
         /**
          * The caller's notifications, newest first
          * @description Only the caller's own, not withdrawn, available, and for courses they can still access.
+         *
+         *     Deadline reminders (AP-NOTIF-01) are computed on read: before answering, this creates a `deadline_reminder`
+         *     for each assignment of a published course where the caller is an active student that is approved, visible,
+         *     not locked by a prerequisite, due (approved due date) within the next 24 hours and not yet submitted by them,
+         *     unless they turned deadline reminders off. One per assignment: repeated or concurrent reads never duplicate
+         *     it or mark it unread again. Reminders therefore appear only when the student opens the app; e-mail or
+         *     scheduled delivery is not offered (it awaits a decision).
          */
         get: operations["listMyNotifications"];
         put?: never;
@@ -3437,6 +3445,36 @@ export interface paths {
         put?: never;
         /** Mark all of the caller's visible notifications read */
         post: operations["markAllNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notification-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's notification preferences
+         * @description AP-NOTIF-01. Every notification type on every active channel, with whether it is on. Only the `in_app`
+         *     channel exists today (another one, such as e-mail, can be added later without changing this shape). A type
+         *     the caller never changed is on. Only the caller's own preferences: no query parameters are accepted and no
+         *     route reads anyone else's.
+         */
+        get: operations["getMyNotificationPreferences"];
+        /**
+         * Turn notification types on or off for the caller
+         * @description AP-NOTIF-01. Sets the listed types on or off for the listed channels; the others keep their state. A type
+         *     that is off creates no new notifications for the caller (existing ones stay). Unknown types or channels,
+         *     extra fields, an empty list or a type and channel listed twice are refused with `400 VALIDATION_ERROR` and
+         *     change nothing. Returns the full, updated preferences.
+         */
+        put: operations["updateMyNotificationPreferences"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7094,12 +7132,13 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            type: "direct_message" | "course_message" | "announcement" | "grade_released" | "certificate_issued" | "forum_reply" | "forum_topic";
+            type: "direct_message" | "course_message" | "announcement" | "grade_released" | "certificate_issued" | "forum_reply" | "forum_topic" | "deadline_reminder";
             course: components["schemas"]["CourseRef"] | null;
             /**
              * @description Display values the recipient may see: `senderName`, `courseCode`, `title` (announcements),
              *     `activityTitle` (grades), `courseTitle` (certificates), `topicTitle`, `authorName` and `postId`
-             *     (forums), `groupName` (group discussions). Never message or post text, or grade values.
+             *     (forums), `groupName` (group discussions), `activityTitle` (approved title), `courseCode` and `dueAt`
+             *     (deadline reminders). Never message or post text, or grade values.
              */
             data: {
                 [key: string]: string;
@@ -7109,6 +7148,24 @@ export interface components {
             /** Format: date-time */
             eventAt: string;
             read: boolean;
+        };
+        NotificationPreference: {
+            /** @enum {string} */
+            type: "direct_message" | "course_message" | "announcement" | "grade_released" | "certificate_issued" | "forum_reply" | "forum_topic" | "deadline_reminder";
+            /**
+             * @description Only `in_app` today; a later channel (e.g. `email`) is a new value here.
+             * @enum {string}
+             */
+            channel: "in_app";
+            enabled: boolean;
+        };
+        NotificationPreferences: {
+            channels: "in_app"[];
+            /** @description Every type on every channel in `channels`. */
+            preferences: components["schemas"]["NotificationPreference"][];
+        };
+        NotificationPreferencesUpdate: {
+            preferences: components["schemas"]["NotificationPreference"][];
         };
         NotificationPage: {
             items: components["schemas"]["Notification"][];
@@ -12545,6 +12602,55 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    getMyNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    updateMyNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated preferences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listForumTopics: {

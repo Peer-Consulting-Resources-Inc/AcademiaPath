@@ -191,6 +191,8 @@ export type MessagePage = Schemas['MessagePage'];
 export type MessagingSummary = Schemas['MessagingSummary'];
 export type AppNotification = Schemas['Notification'];
 export type NotificationPage = Schemas['NotificationPage'];
+export type NotificationPreference = Schemas['NotificationPreference'];
+export type NotificationPreferences = Schemas['NotificationPreferences'];
 export type AdminCourseConversationList = Schemas['AdminCourseConversationList'];
 export type LockResult = Schemas['LockResult'];
 

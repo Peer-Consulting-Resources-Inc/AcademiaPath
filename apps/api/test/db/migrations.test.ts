@@ -117,6 +117,7 @@ describe('database migrations (PostgreSQL)', { skip: testServerUrl ? false : 'TE
         'grade_category_activities',
         'grades',
         'messages',
+        'notification_preferences',
         'notifications',
         'program_managers',
         'programs',

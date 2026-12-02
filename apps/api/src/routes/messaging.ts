@@ -8,6 +8,7 @@ import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from 
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
 import { getCourseAccess, hasCoursePermission, isAdministrator } from '../auth/authorization.js';
+import { prepareDeadlineReminders } from './notifications.js';
 import { getAuth } from '../auth/hooks.js';
 import type { Database } from '../db/client.js';
 import { conversationReads, conversations, courses, enrollments, messages, notifications, users } from '../db/schema/index.js';
@@ -196,6 +197,8 @@ export const messagingRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/me/messaging/summary', { ...authenticated, config: pollLimit, schema: { response: { 200: messagingSummarySchema } } }, async (request) => {
     const { user } = getAuth(request);
+    // AP-NOTIF-01: the unread count includes the student's due-soon reminders.
+    await prepareDeadlineReminders(db, user.id, app.now(), request.log);
     const [unreadNotifications] = await db
       .select({ n: count() })
       .from(notifications)
