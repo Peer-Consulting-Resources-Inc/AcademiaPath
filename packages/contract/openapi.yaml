@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.36.0
+  version: 0.37.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -251,6 +251,11 @@ info:
     an archived group is read-only history (moderation still works). New group topics notify the group's other
     current members, and group notifications show only while the reader may still read the group. Every group
     management change is audited without discussion text.
+
+    Request correlation (AP-OPS-04): every response carries `X-Request-Id`. A well-formed incoming `X-Request-Id`
+    (1–128 characters: letters, digits, `.`, `_`, `:`, `-`) is kept; otherwise the id is the trace id of the
+    request's `traceparent` or `X-Cloud-Trace-Context` header, or a new UUID. The same id is on every server log line
+    of the request, so quoting it lets support find them.
 servers:
   - url: http://localhost:4000
     description: Local development
@@ -306,13 +311,55 @@ paths:
       summary: Service health check
       tags:
         - System
+      description: |
+        Liveness: the process answers. Never touches the database or any other dependency, so a dependency outage
+        never makes the platform restart healthy instances. Use `/api/v1/ready` to check that requests can be served.
       responses:
         "200":
           description: The API is running.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
+  /api/v1/ready:
+    get:
+      operationId: getReadiness
+      summary: Service readiness and build (public)
+      description: |
+        AP-OPS-04. Whether this API instance can serve requests that need the database, and which build it runs.
+        The database check is a `SELECT 1` with a 2-second timeout; its result (success or failure) is reused for at
+        most 5 seconds and shared by concurrent requests, so polling adds at most one query per instance every few
+        seconds. No reason for a failure is ever returned (it is logged on the server). `buildSha` is the commit the
+        API image was built from, or null for an image built without it; the deployment checks it equals the commit
+        being deployed. Public, like `/api/v1/health`, for uptime checks.
+      tags:
+        - System
+      responses:
+        "200":
+          description: Ready; the database answered.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+        "503":
+          description: Not ready; the database check failed or timed out. Same body, with `status` `unavailable`.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
   /api/v1/system/storage:
     get:
       operationId: getStorageReadiness
@@ -6903,6 +6950,13 @@ components:
       schema:
         type: string
         const: no-store
+    RequestId:
+      description: |
+        The request's correlation id (sent on every response): the incoming `X-Request-Id` when well formed, else the
+        request's trace id, else a new UUID. Also on every server log line of the request.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
   responses:
     BadRequest:
       description: |
@@ -7130,6 +7184,45 @@ components:
           type: string
           examples:
             - academiapath-api
+        timestamp:
+          type: string
+          format: date-time
+    ReadinessResponse:
+      type: object
+      required:
+        - status
+        - service
+        - buildSha
+        - checks
+        - timestamp
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - ready
+            - unavailable
+        service:
+          type: string
+          examples:
+            - academiapath-api
+        buildSha:
+          type:
+            - string
+            - "null"
+          description: The commit the API image was built from (7–40 hexadecimal characters), or null.
+          pattern: "^[0-9a-f]{7,40}$"
+        checks:
+          type: object
+          required:
+            - database
+          additionalProperties: false
+          properties:
+            database:
+              type: string
+              enum:
+                - ok
+                - unavailable
         timestamp:
           type: string
           format: date-time

@@ -1,0 +1,26 @@
+{
+  "displayName": "AcademiaPath API not ready (uptime check)",
+  "documentation": {
+    "content": "GET /api/v1/ready failed from more than one region. Either the API does not answer or its database check fails (503). Check the latest academiapath-api revision and Cloud SQL academiapath-db, and the API logs with severity>=ERROR (filter by reqId). AP-OPS-04.",
+    "mimeType": "text/markdown"
+  },
+  "userLabels": { "app": "academiapath" },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "Readiness uptime check failing",
+      "conditionThreshold": {
+        "filter": "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND resource.type=\"uptime_url\" AND metric.label.check_id=\"CHECK_ID\"",
+        "aggregations": [
+          { "alignmentPeriod": "1200s", "perSeriesAligner": "ALIGN_NEXT_OLDER", "crossSeriesReducer": "REDUCE_COUNT_FALSE", "groupByFields": ["resource.label.project_id", "resource.label.host"] }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 1,
+        "duration": "60s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "1800s" },
+  "notificationChannels": ["projects/elearning-514315/notificationChannels/CHANNEL_ID"]
+}

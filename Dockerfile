@@ -37,6 +37,11 @@ COPY --from=build /repo/apps/api/dist ./apps/api/dist
 COPY apps/api/package.json ./apps/api/
 WORKDIR /repo/apps/api
 USER node
+# AP-OPS-04: the commit this image was built from (deploy.yml passes github.sha), reported by /api/v1/ready and logged
+# at startup. It is part of the image, so `gcloud run deploy --set-env-vars` (which replaces the service's own
+# variables) leaves it in place. Last, so it never invalidates the cached layers above.
+ARG APP_BUILD_SHA=
+ENV APP_BUILD_SHA=${APP_BUILD_SHA}
 # Cloud Run sets PORT; server.ts reads API_PORT, then PORT.
 CMD ["node", "dist/server.js"]
 

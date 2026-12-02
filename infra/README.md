@@ -6,6 +6,7 @@ The demo runs on Cloud Run in project `elearning-514315` (region `us-central1`).
 | --- | --- |
 | Web | https://academiapath-web-871079669510.us-central1.run.app |
 | API health | https://academiapath-api-871079669510.us-central1.run.app/api/v1/health |
+| API readiness (database and build) | https://academiapath-api-871079669510.us-central1.run.app/api/v1/ready |
 
 The same GCP project will also host the migrated ITIL eLearning platform. Everything that belongs to AcademiaPath uses the `academiapath` prefix and the label `app=academiapath`; ITIL uses `itil-`. Filter Billing reports by that label to see each platform's cost.
 
@@ -35,7 +36,7 @@ Environment variables for each service, and where each value comes from, are lis
 2. It builds the `api`, `migrate` and `web` images and pushes them to Artifact Registry. `API_ORIGIN` is passed at build time because Next.js fixes its rewrites when it builds.
 3. It runs the `academiapath-migrate` job and waits for it. A failed migration stops the deployment before the API changes.
 4. It deploys `academiapath-api`, then `academiapath-web`.
-5. It smoke-tests `/api/v1/health` and the web `/login` page.
+5. It smoke-tests `/api/v1/health`, `/api/v1/ready` (must answer 200 and report the commit being deployed as `buildSha`) and the web `/login` page.
 
 A full run takes about 5 minutes. The first one succeeded on November 10, 2026 (commit `98996d1`).
 
@@ -267,3 +268,4 @@ pending account on its page (this revokes its open links; after reactivation a n
 - [ ] Vertex AI for the tutor and document summaries (the API uses a local mock today)
 - [ ] Workload Identity Federation instead of the JSON key
 - [ ] Load balancer, custom domain and Cloud Armor before production
+- [ ] AP-OPS-04: apply the proposed uptime check, logs-based metrics and alert policies in [`monitoring/`](monitoring/README.md) (needs Sagar's and Claudio's approval: small monthly cost)
