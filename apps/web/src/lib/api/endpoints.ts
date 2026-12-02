@@ -104,6 +104,8 @@ import type {
   MessagePage,
   MessagingSummary,
   NotificationPage,
+  NotificationPreference,
+  NotificationPreferences,
   AdminCourseConversationList,
   LockResult,
   AdminForumCourseList,
@@ -413,6 +415,10 @@ export const api = {
   markNotificationRead: (notificationId: string, csrfToken: string) =>
     apiRequest<void>('PUT', `/me/notifications/${encodeURIComponent(notificationId)}/read`, { csrfToken }),
   markAllNotificationsRead: (csrfToken: string) => apiRequest<{ updated: number }>('POST', '/me/notifications/read-all', { csrfToken }),
+  // AP-NOTIF-01: the caller's own notification preferences (in-app channel).
+  myNotificationPreferences: () => apiRequest<NotificationPreferences>('GET', '/me/notification-preferences'),
+  updateNotificationPreferences: (preferences: NotificationPreference[], csrfToken: string) =>
+    apiRequest<NotificationPreferences>('PUT', '/me/notification-preferences', { csrfToken, body: { preferences } }),
 
   // Course discussion forums (AP-027): access, visibility, edit windows and moderation are decided by the API.
   forumTopics: (courseId: string, filter: { cursor?: string | null; q?: string | null } = {}) =>

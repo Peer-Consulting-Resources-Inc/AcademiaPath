@@ -1,8 +1,8 @@
 import { sql } from 'drizzle-orm';
-import { bigint, check, index, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, index, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { primaryId, timestamps } from './columns.js';
 import { courses } from './courses.js';
-import { conversationKindEnum, notificationTypeEnum } from './enums.js';
+import { conversationKindEnum, notificationChannelEnum, notificationTypeEnum } from './enums.js';
 import { users } from './users.js';
 
 /**
@@ -126,4 +126,24 @@ export const notifications = pgTable(
     index('notifications_dedupe_idx').on(t.dedupeKey),
     check('notifications_dedupe_check', sql`char_length(${t.dedupeKey}) BETWEEN 1 AND 200`),
   ],
+);
+
+/**
+ * AP-NOTIF-01: a person's choice for one notification type on one channel. Sparse: no row means the default, on, so
+ * new people and new types need no rows. One row per person, type and channel; a future channel is a new enum value,
+ * not a new table. Removed with the person.
+ */
+export const notificationPreferences = pgTable(
+  'notification_preferences',
+  {
+    id: primaryId(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    type: notificationTypeEnum('type').notNull(),
+    channel: notificationChannelEnum('channel').notNull(),
+    enabled: boolean('enabled').notNull(),
+    ...timestamps(),
+  },
+  (t) => [uniqueIndex('notification_preferences_user_type_channel_unique').on(t.userId, t.type, t.channel)],
 );

@@ -1,4 +1,9 @@
 // JSON schemas mirroring the messaging and notification operations in packages/contract/openapi.yaml (AP-026).
+import { notificationChannelEnum, notificationTypeEnum } from '../db/schema/index.js';
+
+/** Every notification type and channel, straight from the database enums (AP-NOTIF-01). */
+export const NOTIFICATION_TYPES = notificationTypeEnum.enumValues;
+export const NOTIFICATION_CHANNELS = notificationChannelEnum.enumValues;
 const uuid = { type: 'string', format: 'uuid' } as const;
 const dateTime = { type: 'string', format: 'date-time' } as const;
 const nullableDateTime = { type: ['string', 'null'], format: 'date-time' } as const;
@@ -163,7 +168,7 @@ export const notificationSchema = {
   additionalProperties: false,
   properties: {
     id: uuid,
-    type: { type: 'string', enum: ['direct_message', 'course_message', 'announcement', 'grade_released', 'certificate_issued', 'forum_reply', 'forum_topic'] },
+    type: { type: 'string', enum: [...NOTIFICATION_TYPES] },
     course: { ...courseRef, type: ['object', 'null'] },
     data: notificationData,
     link: { type: 'string' },
@@ -171,6 +176,40 @@ export const notificationSchema = {
     read: { type: 'boolean' },
   },
 } as const;
+
+/** AP-NOTIF-01: one person's choice for one type on one channel. Unknown types or channels are rejected. */
+const notificationPreferenceSchema = {
+  type: 'object',
+  required: ['type', 'channel', 'enabled'],
+  additionalProperties: false,
+  properties: {
+    type: { type: 'string', enum: [...NOTIFICATION_TYPES] },
+    channel: { type: 'string', enum: [...NOTIFICATION_CHANNELS] },
+    enabled: { type: 'boolean' },
+  },
+} as const;
+
+/** The caller's preferences: every type on every active channel (no stored choice = on). */
+export const notificationPreferencesSchema = {
+  type: 'object',
+  required: ['channels', 'preferences'],
+  additionalProperties: false,
+  properties: {
+    channels: { type: 'array', items: { type: 'string', enum: [...NOTIFICATION_CHANNELS] } },
+    preferences: { type: 'array', items: notificationPreferenceSchema },
+  },
+} as const;
+
+/** Changes to the caller's preferences; each type and channel at most once. */
+export const notificationPreferencesUpdateSchema = {
+  type: 'object',
+  required: ['preferences'],
+  additionalProperties: false,
+  properties: { preferences: { type: 'array', minItems: 1, maxItems: 50, items: notificationPreferenceSchema } },
+} as const;
+
+/** No query parameters (in particular, never another person's id). */
+export const noQuerySchema = { type: 'object', additionalProperties: false, properties: {} } as const;
 
 export const notificationPageSchema = {
   type: 'object',

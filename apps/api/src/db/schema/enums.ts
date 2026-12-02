@@ -68,7 +68,16 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   // instructor announced to the course.
   'forum_reply',
   'forum_topic',
+  // AP-NOTIF-01: an approved assignment of a student's course is due within 24 hours and not yet submitted
+  // (created when the student loads their notifications; see messaging/reminders.ts).
+  'deadline_reminder',
 ]);
+
+/**
+ * AP-NOTIF-01: how a notification reaches a person. Only `in_app` exists today; another channel (e.g. `email`) is
+ * added later with `ALTER TYPE ... ADD VALUE`, without changing the preferences table.
+ */
+export const notificationChannelEnum = pgEnum('notification_channel', ['in_app']);
 
 /** Tutor usage accounting: request kind and grounding outcome (never the question text). */
 export const tutorRequestKindEnum = pgEnum('tutor_request_kind', ['message', 'practice']);
@@ -100,3 +109,5 @@ export type DocumentSummaryStatus = (typeof documentSummaryStatusEnum.enumValues
 
 /** The five AcademiaPath role categories: one system-level, four course-level. */
 export type RoleCategory = Extract<SystemRole, 'administrator'> | CourseRole;
+
+export type NotificationChannel = (typeof notificationChannelEnum.enumValues)[number];

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.36.0
+  version: 0.38.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -5520,7 +5520,8 @@ paths:
       summary: Unread messages and notifications (for polling)
       description: |
         Counts unread messages in the conversations the caller can read now and unread visible notifications.
-        Cheap enough to poll; rate-limited per person.
+        Cheap enough to poll; rate-limited per person. Like the notification list, it first creates the caller's
+        missing deadline reminders (AP-NOTIF-01; see `listMyNotifications`).
       tags: [Messaging]
       security:
         - sessionCookie: []
@@ -5922,7 +5923,15 @@ paths:
     get:
       operationId: listMyNotifications
       summary: The caller's notifications, newest first
-      description: Only the caller's own, not withdrawn, available, and for courses they can still access.
+      description: |
+        Only the caller's own, not withdrawn, available, and for courses they can still access.
+
+        Deadline reminders (AP-NOTIF-01) are computed on read: before answering, this creates a `deadline_reminder`
+        for each assignment of a published course where the caller is an active student that is approved, visible,
+        not locked by a prerequisite, due (approved due date) within the next 24 hours and not yet submitted by them,
+        unless they turned deadline reminders off. One per assignment: repeated or concurrent reads never duplicate
+        it or mark it unread again. Reminders therefore appear only when the student opens the app; e-mail or
+        scheduled delivery is not offered (it awaits a decision).
       tags: [Notifications]
       security:
         - sessionCookie: []
@@ -5985,6 +5994,60 @@ paths:
                 $ref: "#/components/schemas/ReadAllResult"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/me/notification-preferences:
+    get:
+      operationId: getMyNotificationPreferences
+      summary: The caller's notification preferences
+      description: |
+        AP-NOTIF-01. Every notification type on every active channel, with whether it is on. Only the `in_app`
+        channel exists today (another one, such as e-mail, can be added later without changing this shape). A type
+        the caller never changed is on. Only the caller's own preferences: no query parameters are accepted and no
+        route reads anyone else's.
+      tags: [Notifications]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPreferences"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      operationId: updateMyNotificationPreferences
+      summary: Turn notification types on or off for the caller
+      description: |
+        AP-NOTIF-01. Sets the listed types on or off for the listed channels; the others keep their state. A type
+        that is off creates no new notifications for the caller (existing ones stay). Unknown types or channels,
+        extra fields, an empty list or a type and channel listed twice are refused with `400 VALIDATION_ERROR` and
+        change nothing. Returns the full, updated preferences.
+      tags: [Notifications]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationPreferencesUpdate"
+      responses:
+        "200":
+          description: The updated preferences.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPreferences"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/courses/{id}/forum/topics:
     get:
       operationId: listForumTopics
@@ -13937,7 +14000,7 @@ components:
           format: uuid
         type:
           type: string
-          enum: [direct_message, course_message, announcement, grade_released, certificate_issued, forum_reply, forum_topic]
+          enum: [direct_message, course_message, announcement, grade_released, certificate_issued, forum_reply, forum_topic, deadline_reminder]
         course:
           oneOf:
             - $ref: "#/components/schemas/CourseRef"
@@ -13950,7 +14013,8 @@ components:
           description: |
             Display values the recipient may see: `senderName`, `courseCode`, `title` (announcements),
             `activityTitle` (grades), `courseTitle` (certificates), `topicTitle`, `authorName` and `postId`
-            (forums), `groupName` (group discussions). Never message or post text, or grade values.
+            (forums), `groupName` (group discussions), `activityTitle` (approved title), `courseCode` and `dueAt`
+            (deadline reminders). Never message or post text, or grade values.
         link:
           type: string
           description: Application path of the destination (which checks access again).
@@ -13959,6 +14023,46 @@ components:
           format: date-time
         read:
           type: boolean
+    NotificationPreference:
+      type: object
+      required: [type, channel, enabled]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [direct_message, course_message, announcement, grade_released, certificate_issued, forum_reply, forum_topic, deadline_reminder]
+        channel:
+          type: string
+          enum: [in_app]
+          description: Only `in_app` today; a later channel (e.g. `email`) is a new value here.
+        enabled:
+          type: boolean
+    NotificationPreferences:
+      type: object
+      required: [channels, preferences]
+      additionalProperties: false
+      properties:
+        channels:
+          type: array
+          items:
+            type: string
+            enum: [in_app]
+        preferences:
+          type: array
+          description: Every type on every channel in `channels`.
+          items:
+            $ref: "#/components/schemas/NotificationPreference"
+    NotificationPreferencesUpdate:
+      type: object
+      required: [preferences]
+      additionalProperties: false
+      properties:
+        preferences:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/NotificationPreference"
     NotificationPage:
       type: object
       required: [items, nextCursor]

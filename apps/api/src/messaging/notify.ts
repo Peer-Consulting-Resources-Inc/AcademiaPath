@@ -7,10 +7,13 @@
  * new time) instead of adding a duplicate. Whether a notification is shown is decided when it is read
  * (`visibleTo`): withdrawn and not-yet-available ones are hidden, and course notifications only appear while
  * the recipient still has access to the course.
+ *
+ * AP-NOTIF-01: a person who turned a type off (`notification_preferences`, in_app channel) gets no new notification of
+ * that type; the check runs in the caller's transaction, like the insert. Existing notifications are left as they are.
  */
 import { and, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { courses, enrollments, forumPosts, forumTopics, notifications, notificationTypeEnum, studentGroupMembers, users } from '../db/schema/index.js';
+import { courses, enrollments, forumPosts, forumTopics, notificationPreferences, notifications, notificationTypeEnum, studentGroupMembers, users } from '../db/schema/index.js';
 
 export type NotificationType = (typeof notificationTypeEnum.enumValues)[number];
 type Executor = Pick<Database, 'insert' | 'update' | 'select'>;
@@ -29,14 +32,37 @@ export type NotificationEvent = {
 
 const BATCH = 500;
 
-/** Records (or refreshes) the notification of one event for each recipient. */
+/** AP-NOTIF-01: which of these people turned this type off for in-app notifications. */
+export async function mutedUserIds(tx: Pick<Database, 'select'>, userIds: string[], type: NotificationType): Promise<Set<string>> {
+  if (!userIds.length) return new Set();
+  const rows = await tx
+    .select({ userId: notificationPreferences.userId })
+    .from(notificationPreferences)
+    .where(
+      and(
+        inArray(notificationPreferences.userId, userIds),
+        eq(notificationPreferences.type, type),
+        eq(notificationPreferences.channel, 'in_app'),
+        eq(notificationPreferences.enabled, false),
+      ),
+    );
+  return new Set(rows.map((row) => row.userId));
+}
+
+/** Records (or refreshes) the notification of one event for each recipient who has not muted its type. */
 export async function notifyUsers(tx: Executor, userIds: Iterable<string>, event: NotificationEvent): Promise<number> {
   const recipients = [...new Set(userIds)];
+  let notified = 0;
   for (let i = 0; i < recipients.length; i += BATCH) {
+    const batch = recipients.slice(i, i + BATCH);
+    const muted = await mutedUserIds(tx, batch, event.type);
+    const wanted = batch.filter((userId) => !muted.has(userId));
+    if (!wanted.length) continue;
+    notified += wanted.length;
     await tx
       .insert(notifications)
       .values(
-        recipients.slice(i, i + BATCH).map((userId) => ({
+        wanted.map((userId) => ({
           userId,
           type: event.type,
           courseId: event.courseId,
@@ -61,7 +87,7 @@ export async function notifyUsers(tx: Executor, userIds: Iterable<string>, event
         },
       });
   }
-  return recipients.length;
+  return notified;
 }
 
 /** The event no longer applies (e.g. an announcement was archived): its notifications are hidden, not deleted. */
@@ -147,5 +173,7 @@ export function notificationLink(row: { type: NotificationType; courseId: string
     case 'forum_reply':
     case 'forum_topic':
       return row.courseId ? `/courses/${row.courseId}/forum/${row.entityId}` : '/dashboard';
+    case 'deadline_reminder':
+      return row.courseId ? `/courses/${row.courseId}/activities/${row.entityId}` : '/dashboard';
   }
 }

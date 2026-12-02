@@ -71,6 +71,9 @@ function Notifications() {
           <input type="checkbox" checked={unreadOnly} onChange={(event) => setUnreadOnly(event.target.checked)} />
           {n.unreadOnly}
         </label>
+        <Link href="/notifications/preferences" className="text-sm font-medium text-brand-700 hover:underline">
+          {n.settings}
+        </Link>
         <Button
           size="sm"
           variant="secondary"
