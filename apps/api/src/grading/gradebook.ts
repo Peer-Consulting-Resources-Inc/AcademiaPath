@@ -216,7 +216,7 @@ export async function releaseGradeRows(tx: Executor, releasedBy: string, pending
   if (released.length) {
     const activityIds = [...new Set(released.map((grade) => grade.activityId))];
     const titles = await tx
-      .select({ id: activities.id, title: activities.title, courseCode: courses.code })
+      .select({ id: activities.id, title: activities.approvedTitle, courseCode: courses.code })
       .from(activities)
       .innerJoin(sections, eq(sections.id, activities.sectionId))
       .innerJoin(courses, eq(courses.id, sections.courseId))
