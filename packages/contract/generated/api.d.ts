@@ -94,7 +94,9 @@ export interface paths {
          * Sign in with email and password
          * @description Verifies the credentials and starts a server-side session, set as an HttpOnly cookie.
          *     Unknown emails, wrong passwords and inactive accounts all receive the same `401` response.
-         *     Rate limited per client IP address and email. Any session cookie already presented is revoked.
+         *     Rate limited per client IP address and email (`LOGIN_RATE_LIMIT_MAX` attempts per
+         *     `LOGIN_RATE_LIMIT_WINDOW_MINUTES`), counted across all API instances (AP-P1-CLOSE); beyond it `429 RATE_LIMITED`.
+         *     Any session cookie already presented is revoked.
          */
         post: operations["login"];
         delete?: never;
@@ -157,7 +159,8 @@ export interface paths {
          * @description Returns the name and email of the pending account an activation token belongs to, so the
          *     activation page can show whom it activates. The token is sent in the body, never in a URL,
          *     so it does not appear in server or proxy logs. Invalid, expired, used and revoked tokens all
-         *     receive the same `400 INVITATION_INVALID`. Rate limited per client IP address.
+         *     receive the same `400 INVITATION_INVALID`. Rate limited per client IP address, counted across all API
+         *     instances.
          */
         post: operations["previewAccountActivation"];
         delete?: never;
@@ -182,7 +185,8 @@ export interface paths {
          *     without a password; the token is claimed atomically, so it can never be used twice. Other
          *     open activation links of the account are revoked. Does not sign in: the user then signs in
          *     normally. Audited as `account.activated` (never with the token or password). Rate limited per
-         *     client IP address. Activation never resets the password of an activated account.
+         *     client IP address, counted across all API instances. Activation never resets the password of an activated
+         *     account.
          */
         post: operations["activateAccount"];
         delete?: never;
@@ -1921,8 +1925,14 @@ export interface paths {
          *     authoring limits (text lengths, https links on a domain name, quiz settings, answer keys that name options of
          *     their own question, rubric points); every package-local key (unique, and references only to units, folders
          *     and assets of the same package, folders of the activity's own unit); prerequisite cycles; at most 200 units,
-         *     100 folders per unit and 1000 activities. Fields this version does not know are listed in
+         *     100 folders per unit and 1000 activities. Fields this version does not know inside the package are listed in
          *     `unsupportedFields` and ignored.
+         *
+         *     The body must be a JSON object with only the top-level fields of `CoursePackageUpload`, each of its JSON type,
+         *     checked as sent (no type conversion). Anything else (another JSON value, an unknown top-level field, a
+         *     top-level field of another type) gets `400 VALIDATION_ERROR` with `errors` naming the field (AP-P1-CLOSE; before,
+         *     unknown top-level fields were listed in `unsupportedFields`). Missing fields and unsupported values are
+         *     explained in the preview.
          *
          *     The preview lists what cannot be imported (`skipped`): document activities (version 1 packages never
          *     contain files; see AP-040) and activity types that are not portable yet. An import with skipped
@@ -3949,6 +3959,36 @@ export interface components {
             csrfToken: string;
         };
         /**
+         * @description One request-schema failure (AP-P1-CLOSE). Never contains the value sent, the name of an unknown property
+         *     (that is reported on the object holding it) or the validator's own message.
+         */
+        FieldError: {
+            /**
+             * @description JSON Pointer (RFC 6901) into the request, starting with the part: `/body`, `/querystring`, `/params` or
+             *     `/headers` (for example `/body/password` or `/body/preferences/0/enabled`).
+             */
+            field: string;
+            /** @description The schema rule that failed, for example `required`, `type`, `minLength`, `maxLength`, `format`, `enum` or `additionalProperties`. */
+            code: string;
+        };
+        /**
+         * @description The course package file sent to the import preview (AP-P1-CLOSE): a `CoursePackage` as exported, limited to
+         *     its version 1 top-level fields, each of its JSON type. Nothing is required here; the preview explains what is
+         *     missing or unsupported, and checks every nested value.
+         */
+        CoursePackageUpload: {
+            format?: string;
+            formatVersion?: number;
+            exportedAt?: string;
+            contentHash?: string;
+            source?: Record<string, never>;
+            course?: Record<string, never>;
+            assets?: unknown[];
+            warnings?: unknown[];
+            excludedData?: unknown[];
+            counts?: Record<string, never>;
+        };
+        /**
          * @description RFC 9457 Problem Details, served as `application/problem+json`. `type` is `about:blank`, so
          *     `title` is the HTTP status phrase. `code` is an application-specific extension member for
          *     programmatic handling. Clients must ignore unknown members.
@@ -3965,6 +4005,11 @@ export interface components {
             detail: string;
             /** Format: uri-reference */
             instance?: string;
+            /**
+             * @description AP-P1-CLOSE: present on `400 VALIDATION_ERROR` responses from request-schema validation (not on other
+             *     problems): which fields failed and which rule, at most 20 entries.
+             */
+            errors?: components["schemas"]["FieldError"][];
             /**
              * @description Application-specific error code.
              * @enum {string}
@@ -7498,7 +7543,13 @@ export interface components {
                  *       "title": "Bad Request",
                  *       "status": 400,
                  *       "detail": "Request validation failed.",
-                 *       "code": "VALIDATION_ERROR"
+                 *       "code": "VALIDATION_ERROR",
+                 *       "errors": [
+                 *         {
+                 *           "field": "/body/password",
+                 *           "code": "minLength"
+                 *         }
+                 *       ]
                  *     }
                  */
                 "application/problem+json": components["schemas"]["ProblemDetails"];
@@ -10534,7 +10585,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": unknown;
+                "application/json": components["schemas"]["CoursePackageUpload"];
             };
         };
         responses: {

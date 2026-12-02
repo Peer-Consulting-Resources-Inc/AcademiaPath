@@ -131,7 +131,11 @@ events and teaching sessions, certificates and their policies, grading policies.
 - Keys are unique, and every reference resolves inside the package: prerequisites to other units (no cycles), folders
   to folders of the activity's own unit (reading activities only), assets to listed assets.
 - Limits: at most 20 MB per package, 200 units, 100 folders per unit, 1000 activities, 100 questions per quiz.
-- Fields this version does not know are reported in the preview and ignored, never imported.
+- Fields this version does not know inside the package are reported in the preview and ignored, never imported.
+- The preview accepts only a JSON object with the top-level fields listed above, each of its JSON type, checked as sent
+  (no type conversion). Another value, an unknown top-level field (for example `enrollments` or `grades` added to a
+  file) or a top-level field of another type is refused with `400 VALIDATION_ERROR`, whose `errors` name the field
+  (AP-P1-CLOSE; before, unknown top-level fields were reported and ignored). The import itself still ignores them.
 - Malformed JSON is refused with `400`; anything else with `422 IMPORT_PACKAGE_INVALID` naming the first problem (the
   preview lists them all).
 

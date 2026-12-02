@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { primaryId, timestamps } from './columns.js';
 import { users } from './users.js';
 
@@ -76,5 +76,26 @@ export const accountInvitations = pgTable(
     check('account_invitations_token_hash_format_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
     check('account_invitations_expiry_check', sql`${t.expiresAt} > ${t.createdAt}`),
     check('account_invitations_used_or_revoked_check', sql`${t.usedAt} IS NULL OR ${t.revokedAt} IS NULL`),
+  ],
+);
+
+/**
+ * AP-P1-CLOSE: attempt counters of the sign-in and account-activation rate limits, shared by every API instance (each
+ * instance used to count in its own memory). One row per limited route and client key, in fixed windows: `hits`
+ * attempts since the window opened, which ends at `expires_at`. `key` is the SHA-256 hex digest of the route and the
+ * client key, so no email address or IP address is stored. Expired rows are reset in place by the next attempt, or
+ * deleted by later attempts on other keys (no scheduled job).
+ */
+export const authRateLimits = pgTable(
+  'auth_rate_limits',
+  {
+    key: text('key').primaryKey(),
+    hits: integer('hits').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index('auth_rate_limits_expires_at_idx').on(t.expiresAt),
+    check('auth_rate_limits_key_format_check', sql`${t.key} ~ '^[0-9a-f]{64}$'`),
+    check('auth_rate_limits_hits_check', sql`${t.hits} >= 1`),
   ],
 );

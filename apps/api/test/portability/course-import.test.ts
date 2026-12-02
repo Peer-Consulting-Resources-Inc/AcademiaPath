@@ -80,6 +80,7 @@ describe('course import API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
   const problem = (res: LightMyRequestResponse, status: number, code: string) => {
     assert.equal(res.statusCode, status, res.body);
     assert.equal(res.json().code, code, res.body);
+    return res.json();
   };
   const exportOf = async (who: Person, courseId: string) => ok(await call(who, 'GET', `/courses/${courseId}/export`)) as CoursePackage;
   const preview = async (pkg: unknown, who: Person = 'admin') => ok(await call(who, 'POST', '/course-imports/preview', pkg)) as ImportPreview;
@@ -369,12 +370,46 @@ describe('course import API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
       assert.equal(result.valid, false, name);
       assert.ok(result.errors.some((e) => e.code === code), `${name}: ${JSON.stringify(result.errors)}`);
     }
-    // Unknown fields (for example people or grades smuggled into a package) are reported and never imported.
+    // AP-P1-CLOSE: unknown top-level fields (for example people or grades smuggled into a package) are refused by the
+    // request schema, naming only where (never the field names or values sent).
     const extra = { ...structuredClone(source), enrollments: [{ email: EMAILS.student, role: 'student' }], grades: [{ score: 20 }] };
-    (extra.course.units[0]!.activities[0] as unknown as Record<string, unknown>).submissions = ['STUDENT-ESSAY-PRIVATE'];
-    const result = await preview(extra);
+    const refused = await call('admin', 'POST', '/course-imports/preview', extra);
+    assert.deepEqual(problem(refused, 400, 'VALIDATION_ERROR').errors, [{ field: '/body', code: 'additionalProperties' }]);
+    assert.ok(!refused.body.includes(EMAILS.student) && !refused.body.includes('enrollments'), refused.body);
+    // Unknown fields inside the content are still reported and never imported.
+    const nested = structuredClone(source);
+    (nested.course.units[0]!.activities[0] as unknown as Record<string, unknown>).submissions = ['STUDENT-ESSAY-PRIVATE'];
+    const result = await preview(nested);
     assert.equal(result.valid, true, 'unknown fields outside the hashed content do not invalidate a package');
-    assert.deepEqual(result.unsupportedFields, ['$.enrollments', '$.grades', '$.course.units[0].activities[0].submissions']);
+    assert.deepEqual(result.unsupportedFields, ['$.course.units[0].activities[0].submissions']);
+  });
+
+  it('AP-P1-CLOSE: the preview body is a package object with known, correctly typed top-level fields (no type coercion)', async () => {
+    const refusedWith = async (body: unknown, errors: Array<{ field: string; code: string }>) => {
+      const res = await call('admin', 'POST', '/course-imports/preview', JSON.stringify(body), { 'content-type': 'application/json' });
+      assert.deepEqual(problem(res, 400, 'VALIDATION_ERROR').errors, errors, JSON.stringify(body).slice(0, 80));
+      assert.ok(!res.body.includes('STUDENT-ESSAY-PRIVATE'), res.body);
+    };
+    await refusedWith([source], [{ field: '/body', code: 'type' }]);
+    await refusedWith('academiapath.course-package', [{ field: '/body', code: 'type' }]);
+    await refusedWith({ ...source, notes: 'STUDENT-ESSAY-PRIVATE' }, [{ field: '/body', code: 'additionalProperties' }]);
+    // Values a schema validator would otherwise coerce ("1" to 1, a string to a one-item array) are refused as sent.
+    await refusedWith({ ...source, formatVersion: '1' }, [{ field: '/body/formatVersion', code: 'type' }]);
+    await refusedWith({ ...source, formatVersion: 1.5 }, [{ field: '/body/formatVersion', code: 'type' }]);
+    await refusedWith({ ...source, excludedData: 'STUDENT-ESSAY-PRIVATE' }, [{ field: '/body/excludedData', code: 'type' }]);
+    await refusedWith({ ...source, course: 'STUDENT-ESSAY-PRIVATE', contentHash: 7 }, [
+      { field: '/body/contentHash', code: 'type' },
+      { field: '/body/course', code: 'type' },
+    ]);
+    await refusedWith({ ...source, counts: null, source: [] }, [
+      { field: '/body/source', code: 'type' },
+      { field: '/body/counts', code: 'type' },
+    ]);
+    // Correctly typed but unsupported values are still explained by the preview itself (unchanged).
+    assert.deepEqual((await preview({ ...source, format: 'imscc' })).errors.map((e) => e.code), ['UNSUPPORTED_FORMAT']);
+    assert.equal((await preview({})).valid, false, 'an empty object is a package with everything missing, explained in the preview');
+    // Today's packages are accepted as they are.
+    assert.equal((await preview(source)).valid, true);
   });
 
   it('enforces size limits: the largest supported package imports, larger ones are refused', async () => {
