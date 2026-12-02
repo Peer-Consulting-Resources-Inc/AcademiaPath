@@ -42,8 +42,8 @@ export const courseImportRoutes: FastifyPluginAsync = async (app) => {
   const { db } = app;
   const adminWrite = { preValidation: [app.requireAuth, app.requireCsrf, app.requireAdministrator], bodyLimit: BODY_LIMIT };
 
-  // AP-P1-CLOSE: the body is a package object with known, correctly typed top-level fields (checked without type
-  // coercion); analyzePackage still checks everything in it.
+  // AP-P1-CLOSE: the body is a package object whose known top-level fields have their JSON types (checked without type
+  // coercion); analyzePackage still checks everything in it and lists unknown fields in `unsupportedFields`.
   const packageBody = coursePackageBodyValidator();
   app.post(
     '/course-imports/preview',

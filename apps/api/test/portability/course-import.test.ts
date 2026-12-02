@@ -370,21 +370,29 @@ describe('course import API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
       assert.equal(result.valid, false, name);
       assert.ok(result.errors.some((e) => e.code === code), `${name}: ${JSON.stringify(result.errors)}`);
     }
-    // AP-P1-CLOSE: unknown top-level fields (for example people or grades smuggled into a package) are refused by the
-    // request schema, naming only where (never the field names or values sent).
+    // Unknown fields (for example people or grades smuggled into a package) are reported and never imported.
     const extra = { ...structuredClone(source), enrollments: [{ email: EMAILS.student, role: 'student' }], grades: [{ score: 20 }] };
-    const refused = await call('admin', 'POST', '/course-imports/preview', extra);
-    assert.deepEqual(problem(refused, 400, 'VALIDATION_ERROR').errors, [{ field: '/body', code: 'additionalProperties' }]);
-    assert.ok(!refused.body.includes(EMAILS.student) && !refused.body.includes('enrollments'), refused.body);
-    // Unknown fields inside the content are still reported and never imported.
-    const nested = structuredClone(source);
-    (nested.course.units[0]!.activities[0] as unknown as Record<string, unknown>).submissions = ['STUDENT-ESSAY-PRIVATE'];
-    const result = await preview(nested);
+    (extra.course.units[0]!.activities[0] as unknown as Record<string, unknown>).submissions = ['STUDENT-ESSAY-PRIVATE'];
+    const result = await preview(extra);
     assert.equal(result.valid, true, 'unknown fields outside the hashed content do not invalidate a package');
-    assert.deepEqual(result.unsupportedFields, ['$.course.units[0].activities[0].submissions']);
+    assert.deepEqual(result.unsupportedFields, ['$.enrollments', '$.grades', '$.course.units[0].activities[0].submissions']);
   });
 
-  it('AP-P1-CLOSE: the preview body is a package object with known, correctly typed top-level fields (no type coercion)', async () => {
+  it('AP-P1-CLOSE: an unknown top-level field is accepted (200) and listed in unsupportedFields, whatever its value', async () => {
+    for (const value of ['STUDENT-ESSAY-PRIVATE', 7, null, [1], { nested: true }]) {
+      const res = await call('admin', 'POST', '/course-imports/preview', { ...structuredClone(source), notes: value });
+      assert.equal(res.statusCode, 200, res.body);
+      const result = res.json() as ImportPreview;
+      assert.equal(result.valid, true, JSON.stringify(value));
+      assert.deepEqual(result.unsupportedFields, ['$.notes']);
+      assert.ok(!res.body.includes('STUDENT-ESSAY-PRIVATE'), 'only the path is listed, never the value');
+    }
+    // An unknown field never hides a wrongly typed known one, and is not itself named in the errors.
+    const res = await call('admin', 'POST', '/course-imports/preview', JSON.stringify({ ...source, notes: 'x', formatVersion: '1' }), { 'content-type': 'application/json' });
+    assert.deepEqual(problem(res, 400, 'VALIDATION_ERROR').errors, [{ field: '/body/formatVersion', code: 'type' }]);
+  });
+
+  it('AP-P1-CLOSE: the preview body is a package object whose known top-level fields have their types (no type coercion)', async () => {
     const refusedWith = async (body: unknown, errors: Array<{ field: string; code: string }>) => {
       const res = await call('admin', 'POST', '/course-imports/preview', JSON.stringify(body), { 'content-type': 'application/json' });
       assert.deepEqual(problem(res, 400, 'VALIDATION_ERROR').errors, errors, JSON.stringify(body).slice(0, 80));
@@ -392,7 +400,7 @@ describe('course import API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
     };
     await refusedWith([source], [{ field: '/body', code: 'type' }]);
     await refusedWith('academiapath.course-package', [{ field: '/body', code: 'type' }]);
-    await refusedWith({ ...source, notes: 'STUDENT-ESSAY-PRIVATE' }, [{ field: '/body', code: 'additionalProperties' }]);
+    await refusedWith(null, [{ field: '/body', code: 'type' }]);
     // Values a schema validator would otherwise coerce ("1" to 1, a string to a one-item array) are refused as sent.
     await refusedWith({ ...source, formatVersion: '1' }, [{ field: '/body/formatVersion', code: 'type' }]);
     await refusedWith({ ...source, formatVersion: 1.5 }, [{ field: '/body/formatVersion', code: 'type' }]);

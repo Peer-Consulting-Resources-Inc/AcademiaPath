@@ -1925,14 +1925,13 @@ export interface paths {
          *     authoring limits (text lengths, https links on a domain name, quiz settings, answer keys that name options of
          *     their own question, rubric points); every package-local key (unique, and references only to units, folders
          *     and assets of the same package, folders of the activity's own unit); prerequisite cycles; at most 200 units,
-         *     100 folders per unit and 1000 activities. Fields this version does not know inside the package are listed in
+         *     100 folders per unit and 1000 activities. Fields this version does not know are listed in
          *     `unsupportedFields` and ignored.
          *
-         *     The body must be a JSON object with only the top-level fields of `CoursePackageUpload`, each of its JSON type,
-         *     checked as sent (no type conversion). Anything else (another JSON value, an unknown top-level field, a
-         *     top-level field of another type) gets `400 VALIDATION_ERROR` with `errors` naming the field (AP-P1-CLOSE; before,
-         *     unknown top-level fields were listed in `unsupportedFields`). Missing fields and unsupported values are
-         *     explained in the preview.
+         *     The body must be a JSON object whose known top-level fields (`CoursePackageUpload`) each have their JSON type,
+         *     checked as sent (no type conversion). Another JSON value, or a known top-level field of another type, gets
+         *     `400 VALIDATION_ERROR` with `errors` naming the field (AP-P1-CLOSE). Unknown top-level fields are accepted and
+         *     listed in `unsupportedFields`. Missing fields and unsupported values are explained in the preview.
          *
          *     The preview lists what cannot be imported (`skipped`): document activities (version 1 packages never
          *     contain files; see AP-040) and activity types that are not portable yet. An import with skipped
@@ -3972,9 +3971,10 @@ export interface components {
             code: string;
         };
         /**
-         * @description The course package file sent to the import preview (AP-P1-CLOSE): a `CoursePackage` as exported, limited to
-         *     its version 1 top-level fields, each of its JSON type. Nothing is required here; the preview explains what is
-         *     missing or unsupported, and checks every nested value.
+         * @description The course package file sent to the import preview (AP-P1-CLOSE): a `CoursePackage` as exported, whose
+         *     version 1 top-level fields each have their JSON type. Nothing is required here; the preview explains what is
+         *     missing or unsupported, and checks every nested value. Other top-level fields are accepted and listed in the
+         *     preview's `unsupportedFields`, never imported.
          */
         CoursePackageUpload: {
             format?: string;
@@ -3987,6 +3987,8 @@ export interface components {
             warnings?: unknown[];
             excludedData?: unknown[];
             counts?: Record<string, never>;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * @description RFC 9457 Problem Details, served as `application/problem+json`. `type` is `about:blank`, so

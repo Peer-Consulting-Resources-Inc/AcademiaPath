@@ -5,14 +5,15 @@ import { codeSchema } from './course-schemas.js';
 const uuid = { type: 'string', format: 'uuid' } as const;
 
 /**
- * AP-P1-CLOSE: the preview request body. A package object with only the top-level fields of format version 1, each of
- * the JSON type the exporter writes (none is required: a missing field is explained in the preview). Their content
- * (supported format and version, every nested field, the content hash) is still checked by analyzePackage, which
- * reports unknown nested fields and ignores them. Must stay in sync with CoursePackageUpload in openapi.yaml.
+ * AP-P1-CLOSE: the preview request body. A package object whose known top-level fields (format version 1) each have
+ * the JSON type the exporter writes (none is required: a missing field is explained in the preview). Fields this
+ * version does not know, at the top level or nested, are accepted and listed in the preview's `unsupportedFields`
+ * by analyzePackage, never imported. analyzePackage still checks the content (supported format and version, every
+ * nested field, the content hash). Must stay in sync with CoursePackageUpload in openapi.yaml.
  */
 export const coursePackageBodySchema = {
   type: 'object',
-  additionalProperties: false,
+  additionalProperties: true,
   properties: {
     format: { type: 'string' },
     formatVersion: { type: 'integer' },
@@ -39,8 +40,8 @@ type SchemaError = { keyword: string; instancePath: string; schemaPath: string; 
 /**
  * Checks a body against coursePackageBodySchema exactly as sent. Fastify's default validator coerces types (it would
  * turn "1" into 1, or a string into a one-item array), which would change the package before it is analysed. Failures
- * use the schema validator's error shape, so they become the usual 400 VALIDATION_ERROR with field errors; an unknown
- * field is reported once, on the body.
+ * use the schema validator's error shape, so they become the usual 400 VALIDATION_ERROR with field errors. Unknown
+ * fields pass through unchanged, for analyzePackage to list in `unsupportedFields`.
  */
 export function coursePackageBodyValidator() {
   const { properties } = coursePackageBodySchema;
@@ -51,9 +52,6 @@ export function coursePackageBodyValidator() {
         errors.push({ keyword: 'type', instancePath: '', schemaPath: '#/type', params: { type: 'object' }, message: 'must be object' });
       } else {
         const body = data as Record<string, unknown>;
-        if (Object.keys(body).some((key) => !Object.hasOwn(properties, key))) {
-          errors.push({ keyword: 'additionalProperties', instancePath: '', schemaPath: '#/additionalProperties', params: {}, message: 'must NOT have additional properties' });
-        }
         for (const [name, { type }] of Object.entries(properties)) {
           if (Object.hasOwn(body, name) && !hasType[type](body[name])) {
             errors.push({ keyword: 'type', instancePath: `/${name}`, schemaPath: `#/properties/${name}/type`, params: { type }, message: `must be ${type}` });
