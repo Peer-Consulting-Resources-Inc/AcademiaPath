@@ -167,4 +167,40 @@ describe('AP-QA-07 answer keys and unapproved content in student payloads (Postg
     assert.doesNotMatch(res.body, UNAPPROVED, 'the notification leaks the unapproved working title');
     assert.equal(grade.data.activityTitle, 'Approved quiz');
   });
+
+  it('no grade, and so no grade notification, can exist for an activity without an approved title', async () => {
+    const { pool } = w.database;
+    const count = async (sql: string, params: unknown[]) => Number((await pool.query<{ n: string }>(sql, params)).rows[0]!.n);
+    const draftQuiz = await w.quiz('A', 'NEVER-APPROVED quiz for grades');
+    const draftEssay = await w.createActivity('A', {
+      type: 'assignment',
+      title: 'NEVER-APPROVED essay for grades',
+      instructions: 'Never approved.',
+      dueAt: new Date(w.app.now().getTime() + 7 * 86_400_000).toISOString(),
+      rubric: [{ title: 'Content', maxPoints: 5 }],
+    });
+    const drafts = [draftQuiz.id, draftEssay.id];
+    assert.equal(await count('SELECT count(*) AS n FROM activities WHERE id = ANY($1::uuid[]) AND approved_title IS NULL', [drafts]), 2);
+    const notifications = await count('SELECT count(*) AS n FROM notifications', []);
+    // Every grade comes from a quiz attempt or an assignment submission, and neither can be created without an approved version.
+    expectProblem(await w.call('student', 'POST', `${w.activityUrl('A', draftQuiz.id)}/attempts`), 404, 'NOT_FOUND');
+    expectProblem(await w.call('student', 'POST', `${w.activityUrl('A', draftEssay.id)}/submissions`, { payload: { body: 'My work.' } }), 404, 'NOT_FOUND');
+    // Releasing such an activity, per activity or per course, releases nothing.
+    for (const activityId of drafts) {
+      assert.deepEqual(expectStatus(await w.call('instructor', 'POST', `${w.activityUrl('A', activityId)}/grades/release`), 200), { activityId, releasedCount: 0, releasedAt: null });
+    }
+    const release = expectStatus(
+      await w.call('instructor', 'POST', `${A()}/grades/release`, { payload: { items: drafts.map((activityId) => ({ activityId, userId: w.userId('student'), revision: 1 })) } }),
+      200,
+    );
+    assert.deepEqual([release.releasedCount, release.results.map((item: { outcome: string }) => item.outcome)], [0, ['not_graded', 'not_graded']]);
+    assert.equal(await count('SELECT count(*) AS n FROM grades WHERE activity_id = ANY($1::uuid[])', [drafts]), 0);
+    assert.equal(await count('SELECT count(*) AS n FROM notifications', []), notifications);
+    // The database refuses to clear the approved title of an approved activity that already has grades.
+    assert.ok((await count('SELECT count(*) AS n FROM grades WHERE activity_id = $1', [quiz.id])) > 0);
+    await assert.rejects(pool.query('UPDATE activities SET approved_title = NULL WHERE id = $1', [quiz.id]), (error: { code?: string; constraint?: string }) => {
+      assert.deepEqual([error.code, error.constraint], ['23514', 'activities_approved_version_check']);
+      return true;
+    });
+  });
 });
