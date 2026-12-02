@@ -1,0 +1,12 @@
+# AP-OPS-04 (proposed, NOT applied): logs-based counter of the API's error log lines.
+# Relies on the `severity` field the API writes since AP-OPS-04 (pino error -> ERROR, fatal -> CRITICAL).
+# Create: gcloud logging metrics create academiapath_api_error_logs --config-from-file=infra/monitoring/metric-api-error-logs.yaml --project=elearning-514315
+description: AcademiaPath API log lines with severity ERROR or higher (AP-OPS-04).
+filter: >-
+  resource.type="cloud_run_revision"
+  AND resource.labels.service_name="academiapath-api"
+  AND severity>=ERROR
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64
+  unit: "1"

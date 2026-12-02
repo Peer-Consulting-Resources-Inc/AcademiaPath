@@ -11,8 +11,37 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Service health check */
+        /**
+         * Service health check
+         * @description Liveness: the process answers. Never touches the database or any other dependency, so a dependency outage
+         *     never makes the platform restart healthy instances. Use `/api/v1/ready` to check that requests can be served.
+         */
         get: operations["getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Service readiness and build (public)
+         * @description AP-OPS-04. Whether this API instance can serve requests that need the database, and which build it runs.
+         *     The database check is a `SELECT 1` with a 2-second timeout; its result (success or failure) is reused for at
+         *     most 5 seconds and shared by concurrent requests, so polling adds at most one query per instance every few
+         *     seconds. No reason for a failure is ever returned (it is logged on the server). `buildSha` is the commit the
+         *     API image was built from, or null for an image built without it; the deployment checks it equals the commit
+         *     being deployed. Public, like `/api/v1/health`, for uptime checks.
+         */
+        get: operations["getReadiness"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3845,6 +3874,20 @@ export interface components {
             status: "ok";
             /** @example academiapath-api */
             service: string;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        ReadinessResponse: {
+            /** @enum {string} */
+            status: "ready" | "unavailable";
+            /** @example academiapath-api */
+            service: string;
+            /** @description The commit the API image was built from (7–40 hexadecimal characters), or null. */
+            buildSha: string | null;
+            checks: {
+                /** @enum {string} */
+                database: "ok" | "unavailable";
+            };
             /** Format: date-time */
             timestamp: string;
         };
@@ -7739,6 +7782,11 @@ export interface components {
     headers: {
         /** @description Authenticated responses must not be cached. */
         NoStore: "no-store";
+        /**
+         * @description The request's correlation id (sent on every response): the incoming `X-Request-Id` when well formed, else the
+         *     request's trace id, else a new UUID. Also on every server log line of the request.
+         */
+        RequestId: string;
     };
     pathItems: never;
 }
@@ -7756,10 +7804,44 @@ export interface operations {
             /** @description The API is running. */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    getReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ready; the database answered. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessResponse"];
+                };
+            };
+            /** @description Not ready; the database check failed or timed out. Same body, with `status` `unavailable`. */
+            503: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessResponse"];
                 };
             };
         };

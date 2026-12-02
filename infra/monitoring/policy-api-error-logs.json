@@ -1,0 +1,26 @@
+{
+  "displayName": "AcademiaPath API error log rate",
+  "documentation": {
+    "content": "More than 10 API log lines with severity ERROR or higher in 5 minutes (logs-based metric academiapath_api_error_logs). Open Logs Explorer with resource.labels.service_name=\"academiapath-api\" AND severity>=ERROR. AP-OPS-04.",
+    "mimeType": "text/markdown"
+  },
+  "userLabels": { "app": "academiapath" },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "Error log lines > 10 in 5 minutes",
+      "conditionThreshold": {
+        "filter": "metric.type=\"logging.googleapis.com/user/academiapath_api_error_logs\" AND resource.type=\"cloud_run_revision\"",
+        "aggregations": [
+          { "alignmentPeriod": "300s", "perSeriesAligner": "ALIGN_SUM", "crossSeriesReducer": "REDUCE_SUM", "groupByFields": ["resource.label.service_name"] }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 10,
+        "duration": "0s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "1800s" },
+  "notificationChannels": ["projects/elearning-514315/notificationChannels/CHANNEL_ID"]
+}

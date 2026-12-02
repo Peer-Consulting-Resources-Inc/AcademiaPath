@@ -1,0 +1,26 @@
+{
+  "displayName": "AcademiaPath API 5xx responses",
+  "documentation": {
+    "content": "More than 5 responses with a 5xx status from academiapath-api in 5 minutes (Cloud Run request_count). Each one has an X-Request-Id; find its log lines with jsonPayload.reqId. AP-OPS-04.",
+    "mimeType": "text/markdown"
+  },
+  "userLabels": { "app": "academiapath" },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "5xx responses > 5 in 5 minutes",
+      "conditionThreshold": {
+        "filter": "metric.type=\"run.googleapis.com/request_count\" AND resource.type=\"cloud_run_revision\" AND resource.label.service_name=\"academiapath-api\" AND metric.label.response_code_class=\"5xx\"",
+        "aggregations": [
+          { "alignmentPeriod": "300s", "perSeriesAligner": "ALIGN_SUM", "crossSeriesReducer": "REDUCE_SUM", "groupByFields": ["resource.label.service_name"] }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 5,
+        "duration": "0s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "1800s" },
+  "notificationChannels": ["projects/elearning-514315/notificationChannels/CHANNEL_ID"]
+}

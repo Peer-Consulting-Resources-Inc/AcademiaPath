@@ -1,10 +1,13 @@
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
+import { sql } from 'drizzle-orm';
 import Fastify from 'fastify';
 import { createAuthHooks, createOriginCheck } from './auth/hooks.js';
 import type { AppConfig } from './config.js';
 import type { Database } from './db/client.js';
 import { registerErrorHandling } from './http/errors.js';
+import { loggerOptions, REQUEST_ID_HEADER, requestIdOf, traceLogFields } from './http/observability.js';
+import { createReadiness } from './http/readiness.js';
 import { academicRoutes } from './routes/academic.js';
 import { activityRoutes } from './routes/activities.js';
 import { qualityRoutes } from './routes/quality.js';
@@ -49,16 +52,7 @@ import { resourceRoutes } from './routes/resources.js';
 export const API_PREFIX = '/api/v1';
 
 /** Defense in depth: credentials, cookies and tokens are redacted even if a serializer starts logging them. */
-export const LOG_REDACT_PATHS = [
-  'req.headers.cookie',
-  'req.headers.authorization',
-  'req.headers["x-csrf-token"]',
-  'res.headers["set-cookie"]',
-  '*.password',
-  '*.passwordHash',
-  '*.token',
-  '*.csrfToken',
-];
+export { LOG_REDACT_PATHS } from './http/observability.js';
 
 export type BuildAppOptions = {
   config: AppConfig;
@@ -70,6 +64,8 @@ export type BuildAppOptions = {
   clock?: () => Date;
   /** AP-040B: mount detection used by the storage readiness check (tests replace it; default: the mount table). */
   isMountPoint?: (path: string) => Promise<boolean>;
+  /** AP-OPS-04: the readiness database check (default: SELECT 1 on `database`) and its timeout; tests replace them. */
+  readiness?: { probe?: () => Promise<unknown>; timeoutMs?: number };
 };
 
 /** AP-040B: how long `enforce` waits for the startup storage check before refusing to start. */
@@ -110,12 +106,23 @@ function signatureLogger(app: { log: { info: LogFn; warn: LogFn; error: LogFn } 
 }
 type LogFn = (details: object, message: string) => void;
 
-export function buildApp({ config, database, logger = false, documents = {}, clock = () => new Date(), isMountPoint = detectMountPoint }: BuildAppOptions) {
+export function buildApp({ config, database, logger = false, documents = {}, clock = () => new Date(), isMountPoint = detectMountPoint, readiness = {} }: BuildAppOptions) {
   const app = Fastify({
-    logger: logger === false ? false : { ...logger, redact: { paths: LOG_REDACT_PATHS, censor: '[REDACTED]' } },
+    logger: logger === false ? false : loggerOptions(logger),
+    // AP-OPS-04: one id per request (incoming X-Request-Id, Cloud Run trace id or a new UUID), bound to its log lines
+    // as `reqId`, plus Cloud Logging's trace fields when a project is configured.
+    requestIdHeader: false,
+    genReqId: (request) => requestIdOf(request.headers),
+    childLoggerFactory: (logger, bindings, options, request) =>
+      logger.child({ ...bindings, ...traceLogFields(request.headers, config.observability.gcpProjectId) }, options),
     trustProxy: config.trustProxy,
     // Reject unexpected request properties instead of silently dropping them.
     ajv: { customOptions: { removeAdditional: false } },
+  });
+
+  // AP-OPS-04: first hook, so every response carries the id, including early refusals, 404s and errors.
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header(REQUEST_ID_HEADER, request.id);
   });
 
   app.decorate('config', config);
@@ -190,6 +197,17 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
     }
   });
 
+  // AP-OPS-04: the build this instance runs, once at startup.
+  app.addHook('onReady', async () => {
+    app.log.info({ buildSha: config.observability.buildSha, traceProject: config.observability.gcpProjectId }, 'AcademiaPath API build');
+  });
+  const databaseReady = createReadiness({
+    probe: readiness.probe ?? (() => database.execute(sql`select 1`)),
+    now: () => clock().getTime(),
+    ...(readiness.timeoutMs ? { timeoutMs: readiness.timeoutMs } : {}),
+    onFailure: (error) => app.log.error({ err: error }, 'Readiness: the database check failed'),
+  });
+
   registerErrorHandling(app);
   app.addHook('onRequest', createOriginCheck(config));
 
@@ -199,7 +217,7 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
     errorResponseBuilder: () => ({ statusCode: 429, message: 'Too many attempts. Try again later.' }),
   });
 
-  app.register(healthRoutes, { prefix: API_PREFIX });
+  app.register(healthRoutes, { prefix: API_PREFIX, databaseReady, buildSha: config.observability.buildSha });
   app.register(authRoutes, { prefix: API_PREFIX });
   app.register(meRoutes, { prefix: API_PREFIX });
   app.register(academicRoutes, { prefix: API_PREFIX });
