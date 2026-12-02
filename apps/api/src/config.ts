@@ -120,6 +120,15 @@ export type AppConfig = {
     invitationDelivery: InvitationDelivery;
     invitationTtlHours: number;
   };
+  /**
+   * AP-OPS-04 operational visibility. `buildSha` is the commit the API image was built from (`APP_BUILD_SHA`, baked
+   * into the image at build time; null for builds without it), reported by /api/v1/ready and logged at startup.
+   * `gcpProjectId` (`GOOGLE_CLOUD_PROJECT`, optional) links request log lines to Cloud Trace.
+   */
+  observability: {
+    buildSha: string | null;
+    gcpProjectId: string | null;
+  };
 };
 
 export type InvitationDelivery = 'local_link' | 'disabled' | 'administrator_handoff';
@@ -390,5 +399,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
           ? readPositiveInt(env, 'ACCOUNT_INVITATION_TTL_HOURS', HANDOFF_MAX_TTL_HOURS, HANDOFF_MAX_TTL_HOURS)
           : readPositiveInt(env, 'ACCOUNT_INVITATION_TTL_HOURS', 72, 24 * 7),
     },
+    observability: {
+      buildSha: parseOptional(env.APP_BUILD_SHA, /^[0-9a-f]{7,40}$/, 'APP_BUILD_SHA must be a git commit SHA (7 to 40 lowercase hexadecimal characters)'),
+      gcpProjectId: parseOptional(env.GOOGLE_CLOUD_PROJECT, /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, 'GOOGLE_CLOUD_PROJECT must be a Google Cloud project id'),
+    },
   };
+}
+
+/** An optional setting: unset or empty is null; anything else must match exactly (no surrounding spaces). */
+function parseOptional(raw: string | undefined, pattern: RegExp, message: string): string | null {
+  if (raw === undefined || raw === '') return null;
+  if (!pattern.test(raw)) throw new Error(message);
+  return raw;
 }

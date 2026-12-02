@@ -60,7 +60,8 @@ jobs:
 
       - name: Build and push images
         run: |
-          docker build --target api -t "$API_IMAGE" .
+          # AP-OPS-04: the API image carries the commit it was built from (reported by /api/v1/ready).
+          docker build --target api --build-arg APP_BUILD_SHA="$GITHUB_SHA" -t "$API_IMAGE" .
           docker build --target migrate -t "$MIGRATE_IMAGE" .
           docker build --target web --build-arg API_ORIGIN="$API_URL" -t "$WEB_IMAGE" .
           docker push "$API_IMAGE"
@@ -94,6 +95,7 @@ jobs:
           # ^@^ makes @ the separator between variables, because APP_ORIGINS is a comma-separated list.
           # ACCOUNT_INVITATION_DELIVERY=administrator_handoff (AP-DEMO-02): administrators may issue identity-confirmed,
           # single-use activation links (24 h at most) for pending accounts; see infra/README.md to switch it off.
+          # GOOGLE_CLOUD_PROJECT (AP-OPS-04, not a secret): request log lines link to Cloud Trace in this project.
           gcloud run deploy "$API_SERVICE" \
             --image="$API_IMAGE" \
             --region="$REGION" \
@@ -101,7 +103,7 @@ jobs:
             --execution-environment=gen2 \
             --add-cloudsql-instances="$SQL_INSTANCE" \
             --set-secrets=DATABASE_URL=academiapath-db-url:latest \
-            --set-env-vars="^@^NODE_ENV=production@API_HOST=0.0.0.0@LOG_LEVEL=info@APP_ORIGINS=${APP_ORIGINS}@SESSION_TTL_HOURS=8@DOCUMENT_STORAGE_DIR=/mnt/documents@DOCUMENT_MAX_UPLOAD_MB=10@ACCOUNT_INVITATION_DELIVERY=administrator_handoff" \
+            --set-env-vars="^@^NODE_ENV=production@API_HOST=0.0.0.0@LOG_LEVEL=info@APP_ORIGINS=${APP_ORIGINS}@SESSION_TTL_HOURS=8@DOCUMENT_STORAGE_DIR=/mnt/documents@DOCUMENT_MAX_UPLOAD_MB=10@ACCOUNT_INVITATION_DELIVERY=administrator_handoff@GOOGLE_CLOUD_PROJECT=${PROJECT_ID}" \
             --clear-volume-mounts --clear-volumes \
             --add-volume=name=documents,type=cloud-storage,bucket="$DOCUMENTS_BUCKET" \
             --add-volume-mount=volume=documents,mount-path=/mnt/documents \
@@ -126,5 +128,14 @@ jobs:
       - name: Smoke test
         run: |
           curl --fail --silent --show-error "${API_URL}/api/v1/health"
+          # AP-OPS-04: readiness must answer 200 (the database is reachable) from the image built from this commit.
+          # A few retries cover a cold start; a 503 that persists fails the deployment.
+          READY="$(curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "${API_URL}/api/v1/ready")"
+          echo "Readiness: ${READY}"
+          DEPLOYED_SHA="$(printf '%s' "$READY" | jq -r '.buildSha')"
+          if [ "$DEPLOYED_SHA" != "$GITHUB_SHA" ]; then
+            echo "::error::The API reports build ${DEPLOYED_SHA}, but this deployment is ${GITHUB_SHA}."
+            exit 1
+          fi
           curl --fail --silent --show-error --output /dev/null "${WEB_URL}/login"
           echo "Web: ${WEB_URL}"

@@ -1,0 +1,13 @@
+{
+  "displayName": "academiapath-api-ready",
+  "monitoredResource": {
+    "type": "uptime_url",
+    "labels": { "project_id": "elearning-514315", "host": "academiapath-api-871079669510.us-central1.run.app" }
+  },
+  "httpCheck": { "path": "/api/v1/ready", "port": 443, "useSsl": true, "validateSsl": true, "requestMethod": "GET", "acceptedResponseStatusCodes": [{ "statusValue": 200 }] },
+  "contentMatchers": [{ "content": "\"status\":\"ready\"", "matcher": "CONTAINS_STRING" }],
+  "period": "300s",
+  "timeout": "10s",
+  "selectedRegions": ["USA_OREGON", "USA_IOWA", "USA_VIRGINIA"],
+  "userLabels": { "app": "academiapath" }
+}

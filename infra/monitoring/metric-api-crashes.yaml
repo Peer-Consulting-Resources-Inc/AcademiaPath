@@ -1,0 +1,15 @@
+# AP-OPS-04 (proposed, NOT applied): logs-based counter of API instance crashes and restarts:
+#  - the API's own CRITICAL line, written by the crash handlers before exiting (unhandled rejection, uncaught exception);
+#  - Cloud Run's system log line when a container exits on its own (e.g. "Container called exit(1).").
+# Create: gcloud logging metrics create academiapath_api_crashes --config-from-file=infra/monitoring/metric-api-crashes.yaml --project=elearning-514315
+description: AcademiaPath API crashes (CRITICAL crash log lines and container exits reported by Cloud Run) (AP-OPS-04).
+filter: >-
+  resource.type="cloud_run_revision"
+  AND resource.labels.service_name="academiapath-api"
+  AND (severity=CRITICAL
+       OR (logName="projects/elearning-514315/logs/run.googleapis.com%2Fvarlog%2Fsystem"
+           AND textPayload:"Container called exit"))
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64
+  unit: "1"
