@@ -249,10 +249,10 @@ Browsers reach the API only through the web app (`/api/*`), so the API's own vie
 Sign-in and activation limits, audit records and API request logs use the browser's real address instead, like this:
 
 - When a request reaches the web service's run.app URL, Google's front end appends the browser's address to
-  `X-Forwarded-For`. The web app (`apps/web/src/proxy.ts`) takes the entry `CLIENT_IP_PROXY_HOPS` places from the
-  right (`1`, the right-most entry) and sends it to the API as `X-AP-Client-IP`, with `X-AP-Proxy-Token`
-  (`API_PROXY_TOKEN`). It always removes those two headers when a browser sends them. Entries further left are written
-  by the client and never used.
+  `X-Forwarded-For`. For every `/api/*` request except uploads (see "Uploads are not touched" below), the web app
+  (`apps/web/src/proxy.ts`) takes the entry `CLIENT_IP_PROXY_HOPS` places from the right (`1`, the right-most entry)
+  and sends it to the API as `X-AP-Client-IP`, with `X-AP-Proxy-Token` (`API_PROXY_TOKEN`). It removes those two
+  headers when a browser sends them. Entries further left are written by the client and never used.
 - The API uses `X-AP-Client-IP` only when `X-AP-Proxy-Token` matches its own `API_PROXY_TOKEN` (at least 32 bytes,
   compared in constant time) and the value is a plain IPv4/IPv6 address. Otherwise it ignores both headers and uses
   the address that connected to it. `TRUST_PROXY` stays unset: the API never reads `X-Forwarded-For` itself.
@@ -263,7 +263,7 @@ Sign-in and activation limits, audit records and API request logs use the browse
 | `API_PROXY_TOKEN` GitHub secret | Behaviour |
 | --- | --- |
 | Missing or empty | Neither service gets the variable. Every proxied request is counted under the web app's address, as before AP-SEC-06: activation limits are shared by everyone, a sign-in lockout applies to every client using that email, and audit records hold the web app's address. |
-| Set (64+ hex characters) | Per-client sign-in and activation limits, and per-client audit records and API request logs. |
+| Set (64+ hex characters) | Per-client sign-in and activation limits, and per-client audit records and API request logs, except for uploads (multipart requests), which keep the shared address. |
 | Set but not hexadecimal, or shorter than 64 characters | The deployment stops at "Check the optional API proxy token", before anything is deployed. The value is never printed. |
 
 **Create the secret** (once). The value goes straight from `openssl` to GitHub, never to the screen, a file or a chat:
@@ -289,10 +289,20 @@ its own. Any value other than 1–9 stops the web app at start.
 - API: `Client addresses: addresses forwarded by the web proxy are used`.
 - Web: `Client addresses: forwarded to the API (API_PROXY_TOKEN is set; CLIENT_IP_PROXY_HOPS=1)`.
 
-**Side effect of the web proxy step:** because `src/proxy.ts` exists, Next.js receives a request's whole body before
-forwarding it to the API. In a local measurement, a 26 MB upload reached the API only after its last byte. There is no
-new size limit (still 27 MB), downloads still stream, and memory use was unchanged. A refusal that comes before the
-body is read (for example a 401 with an expired session) now arrives after the upload ends.
+**Uploads are not touched.** For every request that `src/proxy.ts` runs for, Next.js holds the whole request body
+in memory (up to `experimental.proxyClientMaxBodySize`, 27 MiB) before forwarding it to the API. The proxy therefore
+never runs for multipart requests (uploads), and their behaviour matches `main`:
+- They stream to the API, and an unauthorized upload is refused before it is sent. Measured with an unauthenticated
+  26 MiB upload: `401` after 13–18 ms, once 1 MiB had been sent.
+- Their audit records keep the web app's shared address.
+- `X-AP-*` headers a browser adds to an upload reach the API, which ignores them without the token.
+
+**Remaining risk (follow-up).** Other `/api/*` requests with a body (JSON) are still held in memory before
+forwarding, up to 27 MiB each. Nothing requires a session first, so a client can make the web app hold that much per
+request. A JSON body over 27 MiB is cut off and answered `500` by the web proxy, after it has been held; `main` refuses
+it with the API's `413` as soon as the headers arrive. The limit cannot be lowered to the largest JSON body (20 MiB +
+64 KiB for course imports): it applies to every forwarded body, and a cut-off upload fails with `500` (measured). The
+fix is to replace the rewrite and `src/proxy.ts` with a streaming route handler that adds the headers itself.
 
 ### Verifying it in production (after a deployment with the secret set)
 
@@ -352,5 +362,5 @@ attempts per address and email in 15 minutes (`LOGIN_RATE_LIMIT_MAX`). The count
 - [ ] Workload Identity Federation instead of the JSON key
 - [ ] Load balancer, custom domain and Cloud Armor before production (then `CLIENT_IP_PROXY_HOPS=2` for the web service; see "Client addresses")
 - [ ] AP-SEC-06: create the `API_PROXY_TOKEN` secret, redeploy and run the verification above
-- [ ] AP-SEC-06 follow-ups: restrict the API's ingress to the web service (networking and cost approval), and add a per-email sign-in limit across all addresses
+- [ ] AP-SEC-06 follow-ups: replace the `/api/*` rewrite and `src/proxy.ts` with a streaming route handler, so no request body is held in memory before forwarding; restrict the API's ingress to the web service (networking and cost approval); add a per-email sign-in limit across all addresses
 - [ ] AP-OPS-04: apply the proposed uptime check, logs-based metrics and alert policies in [`monitoring/`](monitoring/README.md) (needs Sagar's and Claudio's approval: small monthly cost)

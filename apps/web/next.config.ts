@@ -23,6 +23,10 @@ const SCORM_PACKAGE_MAX_MB = 25;
  * rejecting them, so this stays above the largest API upload limit — documents (DOCUMENT_MAX_UPLOAD_MB,
  * default 10) or SCORM packages (25 MB) — plus multipart overhead; the API then answers oversized
  * uploads with 413. 27 MB by default, below Cloud Run's 32 MiB HTTP/1 request limit.
+ *
+ * AP-SEC-06: it is also the most Next.js holds in memory for a request that src/proxy.ts runs for (every /api/*
+ * request except multipart uploads). It cannot be lowered to the largest JSON body (course imports, 20 MiB + 64 KiB):
+ * this limit applies to every forwarded body, uploads included, and a cut-off upload fails with 500 (measured).
  */
 function proxyBodyLimitBytes(): number {
   const uploadMb = Number(process.env.DOCUMENT_MAX_UPLOAD_MB ?? 10);

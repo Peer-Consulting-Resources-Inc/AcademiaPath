@@ -1,18 +1,23 @@
 /**
  * AP-SEC-06, web side. The browser reaches the API only through the web app's `/api/*` rewrite (JSON calls, uploads
  * and downloads alike; there are no route handlers, server actions or server-side API calls), and `src/proxy.ts` runs
- * on every one of those requests. It removes any X-AP-Client-IP / X-AP-Proxy-Token the browser sent and, with
+ * on those that are not multipart uploads. It removes any X-AP-Client-IP / X-AP-Proxy-Token the browser sent and, with
  * API_PROXY_TOKEN configured, sends the X-Forwarded-For entry CLIENT_IP_PROXY_HOPS places from the right (default 1,
  * the one Google's front end appends; never a client-supplied one further left) with the token.
  *
+ * The proxy step never runs for multipart uploads (Next.js would hold their bodies in memory first): uploads stream to
+ * the API as before, an unauthorized one is refused before it is sent, and its audit record carries the shared address.
+ *
  * Unit tests of the header rules and of the proxy matcher; then the same rules through the real web proxy and API
  * (e2e/run.sh gives both the same random token; the API's audit records show which address arrived), a second web
- * server from the same build with CLIENT_IP_PROXY_HOPS=2, uploads near the proxy's 27 MB body limit and a download.
+ * server from the same build with CLIENT_IP_PROXY_HOPS=2, uploads near the proxy's 27 MiB body limit, an unauthorized
+ * 26 MiB upload, an oversized JSON body and a download.
  */
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -27,7 +32,7 @@ import { API, BASE } from './support.ts';
 
 const WEB_DIR = fileURLToPath(new URL('../apps/web/', import.meta.url));
 const { unstable_doesMiddlewareMatch: matches } = createRequire(join(WEB_DIR, 'package.json'))('next/experimental/testing/server') as {
-  unstable_doesMiddlewareMatch: (options: { config: unknown; url: string }) => boolean;
+  unstable_doesMiddlewareMatch: (options: { config: unknown; url: string; headers?: Record<string, string> }) => boolean;
 };
 
 const TOKEN = 'f'.repeat(64);
@@ -104,12 +109,17 @@ describe('web → API request headers (AP-SEC-06, unit)', () => {
     assert.deepEqual(forwarded(outgoing), { client: CLIENT, token: TOKEN }, 'surrounding whitespace is not part of the token');
   });
 
-  it('the proxy runs on every /api request and on nothing else', () => {
+  it('the proxy runs on /api requests that are not multipart uploads, and on nothing else', () => {
     for (const path of ['/api', '/api/v1/auth/login', '/api/v1/courses/1/sections/2/documents', '/api/v1/certificates/c/pdf', '/api/v1/me?x=1']) {
-      assert.equal(matches({ config: proxyConfig, url: path }), true, path);
+      assert.equal(matches({ config: proxyConfig, url: path }), true, `${path} (no body)`);
+      assert.equal(matches({ config: proxyConfig, url: path, headers: { 'content-type': 'application/json' } }), true, `${path} (JSON)`);
     }
     for (const path of ['/', '/login', '/courses/1', '/_next/static/chunks/app.js', '/apiv1', '/favicon.ico']) {
       assert.equal(matches({ config: proxyConfig, url: path }), false, path);
+    }
+    // Uploads stream to the API untouched: Next.js holds the body of every request this proxy runs for in memory.
+    for (const type of ['multipart/form-data; boundary=----b', 'multipart/form-data']) {
+      assert.equal(matches({ config: proxyConfig, url: '/api/v1/courses/1/scorm-inspections', headers: { 'content-type': type } }), false, type);
     }
   });
 });
@@ -224,21 +234,58 @@ describe('web → API request headers through the real web proxy (AP-SEC-06)', (
     assert.equal(await signInFrom({ ...browser, 'x-forwarded-for': '203.0.113.83' }), '203.0.113.83');
   });
 
-  it('multipart uploads through the proxy carry the client address too', async () => {
+  it('multipart uploads skip the proxy step: audited with the shared address, browser X-AP-* headers ignored by the API', async () => {
     await signInFrom({});
     const fileName = `client-address-check-${randomBytes(4).toString('hex')}.txt`;
-    const res = await upload(`/courses/${courseId}/sections/${sectionId}/documents`, Buffer.from('not a course document'), fileName, { 'x-forwarded-for': '192.0.2.201, 203.0.113.84', 'x-ap-client-ip': '192.0.2.66' });
+    const forged = { 'x-forwarded-for': '192.0.2.201, 203.0.113.84', 'x-ap-client-ip': '192.0.2.66', 'x-ap-proxy-token': 'forged-token-forged-token-forged-token' };
+    const res = await upload(`/courses/${courseId}/sections/${sectionId}/documents`, Buffer.from('not a course document'), fileName, forged);
     assert.equal(res.status, 415, 'refused as a .txt file (nothing is stored), and audited');
     const audited = await sql<{ ip: string }>(`SELECT host(ip_address) AS ip FROM audit_log WHERE action = 'document.upload_rejected' AND metadata->'after'->>'fileName' = $1`, [fileName]);
-    assert.deepEqual(audited, [{ ip: '203.0.113.84' }]);
+    // The API's own peer, the web app (the API listens on 127.0.0.1): neither the browser's claim nor X-Forwarded-For.
+    assert.deepEqual(audited, [{ ip: '127.0.0.1' }]);
   });
 
-  it('uploads near the 27 MB proxy body limit arrive whole: a 24 MB package is inspected, a 26 MB one reaches the API (413)', async () => {
+  it('an unauthenticated 26 MiB upload is refused before it is sent (streamed, as on main)', async (t) => {
+    // 26 chunks of 1 MiB, 100 ms apart, with a raw HTTP client, which reads a response that arrives mid-upload.
+    const prefix = Buffer.from('--b\r\nContent-Disposition: form-data; name="file"; filename="big.zip"\r\nContent-Type: application/zip\r\n\r\n');
+    const suffix = Buffer.from('\r\n--b--\r\n');
+    const chunk = Buffer.alloc(1024 * 1024, 7);
+    const started = performance.now();
+    let sent = 0;
+    const outcome = await new Promise<{ status: number; afterMs: number; sentMiB: number }>((resolve, reject) => {
+      const req = request(`${BASE}/api/v1/courses/${courseId}/scorm-inspections`, {
+        method: 'POST',
+        headers: { 'content-type': 'multipart/form-data; boundary=b', 'content-length': prefix.length + 26 * chunk.length + suffix.length, origin: BASE },
+      });
+      req.on('response', (res) => {
+        resolve({ status: res.statusCode!, afterMs: Math.round(performance.now() - started), sentMiB: sent / chunk.length });
+        res.resume();
+      });
+      // Once the API has answered, the proxy may close the connection while this client is still writing.
+      req.on('error', (error) => setTimeout(() => reject(error), 1_000));
+      void (async () => {
+        const write = (data: Buffer) => new Promise<void>((done) => (req.write(data) ? done() : req.once('drain', done)));
+        await write(prefix);
+        for (let i = 0; i < 26 && !req.destroyed && !req.writableEnded; i += 1) {
+          await write(chunk);
+          sent += chunk.length;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        if (!req.destroyed) req.end(suffix);
+      })().catch(() => undefined);
+    });
+    t.diagnostic(`refused with ${outcome.status} after ${outcome.afterMs} ms, with ${outcome.sentMiB} of 26 MiB sent`);
+    assert.equal(outcome.status, 401);
+    assert.ok(outcome.sentMiB < 26, `refused before the upload ended (${outcome.sentMiB} MiB sent)`);
+  });
+
+  it('authenticated uploads near the 27 MiB proxy body limit arrive whole: 24 MiB is inspected, 26 MiB reaches the API (its own 413)', async () => {
     await signInFrom({ 'x-forwarded-for': '203.0.113.85' });
     const inspected = await upload(`/courses/${courseId}/scorm-inspections`, largeValidPackage(24), 'large-package.zip', { 'x-forwarded-for': '203.0.113.85' });
     assert.equal(inspected.status, 200, await inspected.clone().text());
     assert.equal(((await inspected.json()) as { status: string }).status, 'valid');
-    // Above the API's 25 MB package limit but below the proxy's 27 MB: the API itself refuses it (not the proxy).
+    // Above the API's 25 MiB package limit (its largest upload) but below the proxy's 27 MiB: it reaches the API whole and
+    // the API refuses it. A proxy limit below the upload size would truncate it instead (Next.js then answers 500).
     const tooLarge = await upload(`/courses/${courseId}/scorm-inspections`, largeValidPackage(26), 'too-large-package.zip');
     assert.equal(tooLarge.status, 413);
     assert.equal(((await tooLarge.json()) as { code: string }).code, 'PAYLOAD_TOO_LARGE');
@@ -254,6 +301,22 @@ describe('web → API request headers through the real web proxy (AP-SEC-06)', (
     assert.equal(download.status, 200);
     const bytes = Buffer.from(await download.arrayBuffer());
     assert.equal(createHash('sha256').update(bytes).digest('hex'), createHash('sha256').update(pdf).digest('hex'));
+  });
+
+  it('a JSON body above the proxy body limit (27 MiB) is refused, and the web app keeps serving', async (t) => {
+    // The proxy step runs for JSON, so Next.js holds the body in memory, cuts it off at the limit and forwards that; the
+    // API refuses anything over its 1 MiB JSON limit (20 MiB for course imports), and forwarding the cut-off body fails
+    // in the web proxy, which then answers 500 itself (measured). Either way it is refused and nothing breaks.
+    const res = await fetch(`${API}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: BASE },
+      body: JSON.stringify({ email: 'oversized@example.invalid', password: 'p'.repeat(28 * 1024 * 1024) }),
+    });
+    responses.push(res);
+    t.diagnostic(`28 MiB JSON body: ${res.status} ${(await res.clone().text()).slice(0, 80)}`);
+    assert.ok([413, 500].includes(res.status), `refused (${res.status})`);
+    assert.equal((await fetch(`${API}/health`)).status, 200, 'the web app and the API still answer');
+    assert.equal(await signInFrom({ 'x-forwarded-for': '203.0.113.86' }), '203.0.113.86', 'and sign-in still forwards the client address');
   });
 
   it('CLIENT_IP_PROXY_HOPS=2 (a second web server from the same build): the entry before the right-most one', async () => {

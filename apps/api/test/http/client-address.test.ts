@@ -14,6 +14,9 @@
  */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { and, eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
@@ -23,7 +26,9 @@ import { loadConfig } from '../../src/config.js';
 import { createDatabase } from '../../src/db/client.js';
 import { auditLog, userCredentials, users } from '../../src/db/schema/index.js';
 import { clientAddress } from '../../src/http/client-address.js';
+import { createWorld, type World } from '../helpers/authz.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
+import { multipartBody } from '../helpers/documents.js';
 
 const ORIGIN = 'http://localhost:3000';
 const TOKEN = randomBytes(32).toString('hex');
@@ -253,5 +258,56 @@ describe('client address for rate limits and audit records (AP-SEC-06, PostgreSQ
     assert.deepEqual(await auditedIps('auth.login', admin.id), ['198.51.100.71']);
     assert.deepEqual(await auditedIps('user.reactivated', inactive.id), [V6]);
     assert.deepEqual(await auditedIps('auth.logout', admin.id), [PEER], 'a wrong token: the connecting peer is recorded');
+  });
+});
+
+describe('multipart uploads: browser X-AP-* headers reach the API and are ignored without the token (AP-SEC-06, PostgreSQL)', { skip: testServerUrl ? false : 'TEST_DATABASE_URL not set' }, () => {
+  // The web app's proxy step does not run for multipart requests (so uploads stream to the API), which means it neither
+  // removes X-AP-* headers a browser adds to an upload nor adds its own: the API's token check is what protects them.
+  let world: World;
+  let storage: string;
+  let tokenApp: ReturnType<typeof buildApp>;
+  before(async () => {
+    world = await createWorld();
+    storage = await mkdtemp(join(tmpdir(), 'ap-client-address-'));
+    tokenApp = buildApp({ config: loadConfig({ NODE_ENV: 'test', APP_ORIGINS: ORIGIN, API_PROXY_TOKEN: TOKEN, DOCUMENT_STORAGE_DIR: storage }), database: world.database.db });
+    await tokenApp.ready();
+  });
+  after(async () => {
+    await tokenApp?.close();
+    await world?.close();
+    if (storage) await rm(storage, { recursive: true, force: true });
+  });
+
+  /** A refused upload (a .txt file: 415, nothing stored), which is audited with the client address. */
+  const auditedUploadAddress = async (headers: Record<string, string>) => {
+    const instructor = world.sessionOf('instructor');
+    const fileName = `client-address-${randomBytes(4).toString('hex')}.txt`;
+    const { payload, contentType } = multipartBody([{ name: 'title', value: 'Client address check' }, { name: 'file', filename: fileName, data: Buffer.from('not a course document') }]);
+    const res = await tokenApp.inject({
+      method: 'POST',
+      url: `/api/v1/courses/${world.courses.A.id}/sections/${world.courses.A.sectionId}/documents`,
+      payload,
+      cookies: { ap_session: instructor.token },
+      headers: { 'content-type': contentType, 'x-csrf-token': instructor.csrfToken, origin: ORIGIN, ...headers },
+    });
+    assert.equal(res.statusCode, 415, res.body);
+    const { rows } = await world.database.pool.query<{ ip: string }>(
+      `SELECT host(ip_address) AS ip FROM audit_log WHERE action = 'document.upload_rejected' AND metadata->'after'->>'fileName' = $1`,
+      [fileName],
+    );
+    assert.equal(rows.length, 1);
+    return rows[0]!.ip;
+  };
+
+  it('a forged or missing token: the browser-supplied address is ignored and the connecting peer is audited', async () => {
+    assert.equal(await auditedUploadAddress({ 'x-ap-client-ip': '192.0.2.66', 'x-ap-proxy-token': 'forged-token-forged-token-forged-token' }), PEER);
+    assert.equal(await auditedUploadAddress({ 'x-ap-client-ip': '192.0.2.66', 'x-ap-proxy-token': OTHER_TOKEN }), PEER);
+    assert.equal(await auditedUploadAddress({ 'x-ap-client-ip': '192.0.2.66' }), PEER);
+    assert.equal(await auditedUploadAddress({}), PEER);
+  });
+
+  it('only the holder of the token can set it (the web app no longer does, for uploads)', async () => {
+    assert.equal(await auditedUploadAddress(proxied('192.0.2.67')), '192.0.2.67');
   });
 });
