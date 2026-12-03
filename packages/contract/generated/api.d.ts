@@ -2852,6 +2852,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendar/events/{eventId}/recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The recordings of one teaching session
+         * @description AP-MEET-01. Course staff with `calendar.viewAll` (instructors, non-editing instructors, administrators) see
+         *     the recordings of any session of their course; students with an active enrollment in the published course
+         *     and the design team only those of published sessions. Hidden or cancelled sessions (for them), ordinary
+         *     events, other courses' events and unknown ids respond `404`.
+         */
+        get: operations["listSessionRecordings"];
+        put?: never;
+        /**
+         * Add a recording link to a teaching session
+         * @description AP-MEET-01. `calendar.manage` in the event's course (instructors, administrators); others who can see the
+         *     session get `403`, everyone else `404`. Teaching sessions only (`422 RECORDING_SESSION_REQUIRED`), not
+         *     cancelled ones (`409 EVENT_CANCELLED`), at most 10 per session (`409 RECORDING_LIMIT`); the link follows
+         *     the classroom-link rules (`422 RECORDING_URL_INVALID`). Added last. Audited (`recording.added`; the
+         *     link's host, never the link). When the session and course are published, the course's students with an
+         *     active enrollment who have not turned the type off get one `recording_available` notification, in the
+         *     same transaction.
+         */
+        post: operations["addSessionRecording"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/events/{eventId}/recordings/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Reorder a session's recordings
+         * @description AP-MEET-01. Same permission as adding (cancelled sessions included). The list must name every recording
+         *     of the session exactly once (`422 RECORDING_ORDER_INVALID`). Each moved recording is audited
+         *     (`recording.updated`).
+         */
+        put: operations["reorderSessionRecordings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/events/{eventId}/recordings/{recordingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a recording's title and link
+         * @description AP-MEET-01. Same permission as adding (cancelled sessions included). Does not notify again. Audited
+         *     (`recording.updated`).
+         */
+        put: operations["updateSessionRecording"];
+        post?: never;
+        /**
+         * Remove a recording
+         * @description AP-MEET-01. Same permission as adding (cancelled sessions included). The others move up; its notification
+         *     is withdrawn. Audited (`recording.removed`).
+         */
+        delete: operations["removeSessionRecording"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The course's class recordings, by session
+         * @description AP-MEET-01. Any caller with access to the course (students: an active enrollment in the published course);
+         *     others `404`. Lists only sessions with recordings the caller may see (see `CourseRecordings`).
+         */
+        get: operations["listCourseRecordings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/progress": {
         parameters: {
             query?: never;
@@ -5842,7 +5944,8 @@ export interface components {
         } | null;
         /**
          * @description AP-045. Session details as the caller may see them: students see only visible units, only activities they
-         *     can open, and the classroom link of published sessions only. Null for ordinary events.
+         *     can open, and the classroom link of published sessions only. Null for ordinary events. AP-MEET-01:
+         *     `recordings` is empty for callers without `calendar.viewAll` unless the session is published.
          */
         TeachingSession: {
             number: number;
@@ -5860,7 +5963,73 @@ export interface components {
                 title: string;
                 type: string;
             } | null;
+            /** @description In display order. */
+            recordings: components["schemas"]["SessionRecording"][];
         } | null;
+        /**
+         * @description AP-MEET-01. A link to a class recording hosted elsewhere (AcademiaPath stores no video and calls no
+         *     external service). `host` is the link's host name, for display.
+         */
+        SessionRecording: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            eventId: string;
+            title: string;
+            url: string;
+            host: string;
+            position: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SessionRecordingInput: {
+            title: string;
+            /**
+             * @description An absolute https:// address with a host name, without a user name, password or spaces, at most 2,000
+             *     characters (the classroom-link rules); otherwise `422 RECORDING_URL_INVALID`.
+             */
+            url: string;
+        };
+        SessionRecordingOrder: {
+            /** @description Every recording of the session, each exactly once, in the new order. */
+            recordingIds: string[];
+        };
+        SessionRecordingList: {
+            items: components["schemas"]["SessionRecording"][];
+        };
+        /**
+         * @description AP-MEET-01. The teaching sessions of one course that have recordings the caller may see, by session number
+         *     (then start). Staff with `calendar.viewAll` see every session (hidden and cancelled ones included);
+         *     students and the design team only published ones.
+         */
+        CourseRecordings: {
+            items: {
+                /** Format: uuid */
+                eventId: string;
+                number: number;
+                deliveryMode: components["schemas"]["TeachingSessionMode"];
+                title: string;
+                /** @enum {string} */
+                status: "hidden" | "published" | "cancelled";
+                allDay: boolean;
+                /** Format: date-time */
+                startsAt: string;
+                /** Format: date-time */
+                endsAt: string;
+                startDate: string | null;
+                endDate: string | null;
+                timeZone: string;
+                /** @description In course order (visible units only, for students). */
+                units: {
+                    /** Format: uuid */
+                    id: string;
+                    title: string;
+                }[];
+                recordings: components["schemas"]["SessionRecording"][];
+            }[];
+        };
         CalendarEvent: {
             /** Format: uuid */
             id: string;
@@ -7179,13 +7348,14 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            type: "direct_message" | "course_message" | "announcement" | "grade_released" | "certificate_issued" | "forum_reply" | "forum_topic" | "deadline_reminder";
+            type: "direct_message" | "course_message" | "announcement" | "grade_released" | "certificate_issued" | "forum_reply" | "forum_topic" | "deadline_reminder" | "recording_available";
             course: components["schemas"]["CourseRef"] | null;
             /**
              * @description Display values the recipient may see: `senderName`, `courseCode`, `title` (announcements),
              *     `activityTitle` (grades), `courseTitle` (certificates), `topicTitle`, `authorName` and `postId`
              *     (forums), `groupName` (group discussions), `activityTitle` (approved title), `courseCode` and `dueAt`
-             *     (deadline reminders). Never message or post text, or grade values.
+             *     (deadline reminders), `courseCode`, `sessionNumber` and `recordingTitle` (class recordings, AP-MEET-01).
+             *     Never message or post text, or grade values.
              */
             data: {
                 [key: string]: string;
@@ -7198,7 +7368,7 @@ export interface components {
         };
         NotificationPreference: {
             /** @enum {string} */
-            type: "direct_message" | "course_message" | "announcement" | "grade_released" | "certificate_issued" | "forum_reply" | "forum_topic" | "deadline_reminder";
+            type: "direct_message" | "course_message" | "announcement" | "grade_released" | "certificate_issued" | "forum_reply" | "forum_topic" | "deadline_reminder" | "recording_available";
             /**
              * @description Only `in_app` today; a later channel (e.g. `email`) is a new value here.
              * @enum {string}
@@ -7692,7 +7862,8 @@ export interface components {
          *     announcement or calendar rule: `ANNOUNCEMENT_ARCHIVED`, `ANNOUNCEMENT_NOT_SCHEDULED`, `EVENT_CANCELLED`,
          *     `EVENT_WAS_PUBLISHED`; or a messaging rule: `CONVERSATION_LOCKED`, `RECIPIENT_UNAVAILABLE`; or a forum
          *     rule: `TOPIC_LOCKED`, `TOPIC_HIDDEN`, `POST_HIDDEN`, `EDIT_NOT_ALLOWED` (hidden, or already answered),
-         *     `EDIT_WINDOW_CLOSED`, `IDEMPOTENCY_KEY_REUSED`; or a group rule: `GROUP_ARCHIVED`, `GROUP_NAME_TAKEN`.
+         *     `EDIT_WINDOW_CLOSED`, `IDEMPOTENCY_KEY_REUSED`; or a group rule: `GROUP_ARCHIVED`, `GROUP_NAME_TAKEN`; or a
+         *     class recording rule: `RECORDING_LIMIT` (at most 10 per session).
          */
         Conflict: {
             headers: {
@@ -7739,7 +7910,8 @@ export interface components {
          *     `PUBLISH_AT_INVALID`, `EVENT_TIME_INVALID`, `INVALID_TIME_ZONE` or `RANGE_INVALID`; or
          *     `RECIPIENT_NOT_ALLOWED` (a direct conversation that is not between a student and the course's teaching
          *     staff); or `REPLY_NESTING_LIMIT` (a forum reply to a reply to a reply); or `MEMBER_NOT_ELIGIBLE` (only
-         *     active students of the group's course can join it).
+         *     active students of the group's course can join it); or a class recording rule: `RECORDING_URL_INVALID`,
+         *     `RECORDING_SESSION_REQUIRED` or `RECORDING_ORDER_INVALID`.
          */
         UnprocessableContent: {
             headers: {
@@ -7821,6 +7993,7 @@ export interface components {
         SubmissionId: string;
         AnnouncementId: string;
         EventId: string;
+        RecordingId: string;
         ConversationId: string;
         MessageId: string;
         NotificationId: string;
@@ -11847,6 +12020,173 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listSessionRecordings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In display order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionRecordingList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addSessionRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionRecordingInput"];
+            };
+        };
+        responses: {
+            /** @description Added. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionRecording"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    reorderSessionRecordings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionRecordingOrder"];
+            };
+        };
+        responses: {
+            /** @description The recordings in their new order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionRecordingList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    updateSessionRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+                recordingId: components["parameters"]["RecordingId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionRecordingInput"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionRecording"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    removeSessionRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+                recordingId: components["parameters"]["RecordingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed (no content). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listCourseRecordings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseRecordings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
         };
     };

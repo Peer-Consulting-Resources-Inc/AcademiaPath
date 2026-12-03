@@ -73,6 +73,8 @@ const en = {
       forum_topic: (d: Record<string, string>) =>
         d.groupName ? `New topic in your group ${d.groupName}${d.courseCode ? ` (${d.courseCode})` : ''}: ${d.topicTitle ?? ''}` : `New forum topic${d.courseCode ? ` in ${d.courseCode}` : ''}: ${d.topicTitle ?? ''}`,
       deadline_reminder: (d: Record<string, string>) => `Due within 24 hours${d.courseCode ? ` in ${d.courseCode}` : ''}: ${d.activityTitle ?? ''}`,
+      recording_available: (d: Record<string, string>) =>
+        `New class recording${d.courseCode ? ` in ${d.courseCode}` : ''}${d.sessionNumber ? ` (session ${d.sessionNumber})` : ''}: ${d.recordingTitle ?? ''}`,
     },
     settings: 'Notification settings',
     // AP-NOTIF-01: the caller's own notification preferences (in-app only).
@@ -94,6 +96,7 @@ const en = {
         forum_reply: 'Replies in the forum',
         forum_topic: 'New forum topics',
         deadline_reminder: 'Assignment deadline reminders',
+        recording_available: 'New class recordings',
       },
     },
   },
@@ -192,6 +195,8 @@ const es: MessagingMessages = {
       forum_topic: (d: Record<string, string>) =>
         d.groupName ? `Nuevo tema en tu grupo ${d.groupName}${d.courseCode ? ` (${d.courseCode})` : ''}: ${d.topicTitle ?? ''}` : `Nuevo tema en el foro${d.courseCode ? ` de ${d.courseCode}` : ''}: ${d.topicTitle ?? ''}`,
       deadline_reminder: (d: Record<string, string>) => `Vence en menos de 24 horas${d.courseCode ? ` en ${d.courseCode}` : ''}: ${d.activityTitle ?? ''}`,
+      recording_available: (d: Record<string, string>) =>
+        `Nueva grabación de clase${d.courseCode ? ` en ${d.courseCode}` : ''}${d.sessionNumber ? ` (sesión ${d.sessionNumber})` : ''}: ${d.recordingTitle ?? ''}`,
     },
     settings: 'Configuración de notificaciones',
     preferences: {
@@ -212,6 +217,7 @@ const es: MessagingMessages = {
         forum_reply: 'Respuestas en el foro',
         forum_topic: 'Temas nuevos del foro',
         deadline_reminder: 'Recordatorios de entrega de tareas',
+        recording_available: 'Nuevas grabaciones de clase',
       },
     },
   },

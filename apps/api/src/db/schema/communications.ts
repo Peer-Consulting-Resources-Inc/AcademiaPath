@@ -150,3 +150,33 @@ export const calendarEventUnits = pgTable(
     foreignKey({ name: 'calendar_event_units_section_fk', columns: [t.sectionId, t.courseId], foreignColumns: [sections.id, sections.courseId] }).onDelete('cascade'),
   ],
 );
+
+/**
+ * AP-MEET-01 class recordings: links (https only, hosted elsewhere; nothing is uploaded) attached to a course teaching
+ * session, shown in `position` order (0–9: at most 10 per session, kept contiguous by the API under a lock on the
+ * event). The composite foreign key keeps a recording in its event's course, and deleting the event removes them.
+ * Who may see them follows the session (routes/recordings.ts).
+ */
+export const sessionRecordings = pgTable(
+  'session_recordings',
+  {
+    id: primaryId(),
+    eventId: uuid('event_id').notNull(),
+    courseId: uuid('course_id').notNull(),
+    title: text('title').notNull(),
+    url: text('url').notNull(),
+    position: integer('position').notNull(),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    ...timestamps(),
+  },
+  (t) => [
+    index('session_recordings_event_position_idx').on(t.eventId, t.position),
+    index('session_recordings_course_idx').on(t.courseId),
+    foreignKey({ name: 'session_recordings_event_fk', columns: [t.eventId, t.courseId], foreignColumns: [calendarEvents.id, calendarEvents.courseId] }).onDelete('cascade'),
+    check('session_recordings_title_check', sql`char_length(${t.title}) BETWEEN 1 AND 200`),
+    check('session_recordings_url_check', sql`${t.url} LIKE 'https://%' AND char_length(${t.url}) <= 2000`),
+    check('session_recordings_position_check', sql`${t.position} BETWEEN 0 AND 9`),
+  ],
+);

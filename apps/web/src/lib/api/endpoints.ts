@@ -94,6 +94,10 @@ import type {
   AnnouncementUpdate,
   UnreadCount,
   Calendar,
+  CourseRecordings,
+  SessionRecording,
+  SessionRecordingInput,
+  SessionRecordingList,
   CalendarEvent,
   CalendarEventInput,
   CalendarEventList,
@@ -383,6 +387,16 @@ export const api = {
     apiRequest<CalendarEvent>('PUT', `/calendar/events/${encodeURIComponent(eventId)}`, { body, csrfToken }),
   cancelEvent: (eventId: string, csrfToken: string) => apiRequest<CalendarEvent>('POST', `/calendar/events/${encodeURIComponent(eventId)}/cancel`, { csrfToken }),
   deleteEvent: (eventId: string, csrfToken: string) => apiRequest<void>('DELETE', `/calendar/events/${encodeURIComponent(eventId)}`, { csrfToken }),
+  // AP-MEET-01 class recordings (links hosted elsewhere); the API decides who may see or manage them.
+  courseRecordings: (courseId: string) => apiRequest<CourseRecordings>('GET', `${course(courseId)}/recordings`),
+  addRecording: (eventId: string, body: SessionRecordingInput, csrfToken: string) =>
+    apiRequest<SessionRecording>('POST', `/calendar/events/${encodeURIComponent(eventId)}/recordings`, { body, csrfToken }),
+  updateRecording: (eventId: string, recordingId: string, body: SessionRecordingInput, csrfToken: string) =>
+    apiRequest<SessionRecording>('PUT', `/calendar/events/${encodeURIComponent(eventId)}/recordings/${encodeURIComponent(recordingId)}`, { body, csrfToken }),
+  removeRecording: (eventId: string, recordingId: string, csrfToken: string) =>
+    apiRequest<void>('DELETE', `/calendar/events/${encodeURIComponent(eventId)}/recordings/${encodeURIComponent(recordingId)}`, { csrfToken }),
+  reorderRecordings: (eventId: string, recordingIds: string[], csrfToken: string) =>
+    apiRequest<SessionRecordingList>('PUT', `/calendar/events/${encodeURIComponent(eventId)}/recordings/order`, { body: { recordingIds }, csrfToken }),
 
   // Messaging and notifications (AP-026): who may read or write is decided by the API on every request.
   messagingSummary: () => apiRequest<MessagingSummary>('GET', '/me/messaging/summary'),

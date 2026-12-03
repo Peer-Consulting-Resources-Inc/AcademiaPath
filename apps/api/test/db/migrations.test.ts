@@ -128,6 +128,7 @@ describe('database migrations (PostgreSQL)', { skip: testServerUrl ? false : 'TE
         'resource_folders',
         'section_prerequisites',
         'sections',
+        'session_recordings',
         'sessions',
         'student_group_members',
         'student_groups',

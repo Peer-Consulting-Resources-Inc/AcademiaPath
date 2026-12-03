@@ -116,6 +116,10 @@ export type TeachingSessionMode = Schemas['TeachingSessionMode'];
 export type CalendarEventList = Schemas['CalendarEventList'];
 export type CalendarDueDate = Schemas['CalendarDueDate'];
 export type Calendar = Schemas['Calendar'];
+export type SessionRecording = Schemas['SessionRecording'];
+export type SessionRecordingInput = Schemas['SessionRecordingInput'];
+export type SessionRecordingList = Schemas['SessionRecordingList'];
+export type CourseRecordings = Schemas['CourseRecordings'];
 
 export type TutorLanguage = Schemas['TutorLanguage'];
 export type TutorGuideAction = Schemas['TutorGuideAction'];

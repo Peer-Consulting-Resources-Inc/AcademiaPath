@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.39.0
+  version: 0.40.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -5148,6 +5148,192 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/calendar/events/{eventId}/recordings:
+    get:
+      operationId: listSessionRecordings
+      summary: The recordings of one teaching session
+      description: |
+        AP-MEET-01. Course staff with `calendar.viewAll` (instructors, non-editing instructors, administrators) see
+        the recordings of any session of their course; students with an active enrollment in the published course
+        and the design team only those of published sessions. Hidden or cancelled sessions (for them), ordinary
+        events, other courses' events and unknown ids respond `404`.
+      tags: [Calendar]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: In display order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionRecordingList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: addSessionRecording
+      summary: Add a recording link to a teaching session
+      description: |
+        AP-MEET-01. `calendar.manage` in the event's course (instructors, administrators); others who can see the
+        session get `403`, everyone else `404`. Teaching sessions only (`422 RECORDING_SESSION_REQUIRED`), not
+        cancelled ones (`409 EVENT_CANCELLED`), at most 10 per session (`409 RECORDING_LIMIT`); the link follows
+        the classroom-link rules (`422 RECORDING_URL_INVALID`). Added last. Audited (`recording.added`; the
+        link's host, never the link). When the session and course are published, the course's students with an
+        active enrollment who have not turned the type off get one `recording_available` notification, in the
+        same transaction.
+      tags: [Calendar]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionRecordingInput"
+      responses:
+        "201":
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionRecording"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/calendar/events/{eventId}/recordings/order:
+    put:
+      operationId: reorderSessionRecordings
+      summary: Reorder a session's recordings
+      description: |
+        AP-MEET-01. Same permission as adding (cancelled sessions included). The list must name every recording
+        of the session exactly once (`422 RECORDING_ORDER_INVALID`). Each moved recording is audited
+        (`recording.updated`).
+      tags: [Calendar]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionRecordingOrder"
+      responses:
+        "200":
+          description: The recordings in their new order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionRecordingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/calendar/events/{eventId}/recordings/{recordingId}:
+    put:
+      operationId: updateSessionRecording
+      summary: Change a recording's title and link
+      description: |
+        AP-MEET-01. Same permission as adding (cancelled sessions included). Does not notify again. Audited
+        (`recording.updated`).
+      tags: [Calendar]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/RecordingId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionRecordingInput"
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionRecording"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+    delete:
+      operationId: removeSessionRecording
+      summary: Remove a recording
+      description: |
+        AP-MEET-01. Same permission as adding (cancelled sessions included). The others move up; its notification
+        is withdrawn. Audited (`recording.removed`).
+      tags: [Calendar]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/RecordingId"
+      responses:
+        "204":
+          description: Removed (no content).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/recordings:
+    get:
+      operationId: listCourseRecordings
+      summary: The course's class recordings, by session
+      description: |
+        AP-MEET-01. Any caller with access to the course (students: an active enrollment in the published course);
+        others `404`. Lists only sessions with recordings the caller may see (see `CourseRecordings`).
+      tags: [Calendar]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseRecordings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/courses/{id}/progress:
     get:
       operationId: getMyCourseProgress
@@ -6942,6 +7128,13 @@ components:
       schema:
         type: string
         format: uuid
+    RecordingId:
+      name: recordingId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     ConversationId:
       name: conversationId
       in: path
@@ -7160,7 +7353,8 @@ components:
         announcement or calendar rule: `ANNOUNCEMENT_ARCHIVED`, `ANNOUNCEMENT_NOT_SCHEDULED`, `EVENT_CANCELLED`,
         `EVENT_WAS_PUBLISHED`; or a messaging rule: `CONVERSATION_LOCKED`, `RECIPIENT_UNAVAILABLE`; or a forum
         rule: `TOPIC_LOCKED`, `TOPIC_HIDDEN`, `POST_HIDDEN`, `EDIT_NOT_ALLOWED` (hidden, or already answered),
-        `EDIT_WINDOW_CLOSED`, `IDEMPOTENCY_KEY_REUSED`; or a group rule: `GROUP_ARCHIVED`, `GROUP_NAME_TAKEN`.
+        `EDIT_WINDOW_CLOSED`, `IDEMPOTENCY_KEY_REUSED`; or a group rule: `GROUP_ARCHIVED`, `GROUP_NAME_TAKEN`; or a
+        class recording rule: `RECORDING_LIMIT` (at most 10 per session).
       content:
         application/problem+json:
           schema:
@@ -7200,7 +7394,8 @@ components:
         `PUBLISH_AT_INVALID`, `EVENT_TIME_INVALID`, `INVALID_TIME_ZONE` or `RANGE_INVALID`; or
         `RECIPIENT_NOT_ALLOWED` (a direct conversation that is not between a student and the course's teaching
         staff); or `REPLY_NESTING_LIMIT` (a forum reply to a reply to a reply); or `MEMBER_NOT_ELIGIBLE` (only
-        active students of the group's course can join it).
+        active students of the group's course can join it); or a class recording rule: `RECORDING_URL_INVALID`,
+        `RECORDING_SESSION_REQUIRED` or `RECORDING_ORDER_INVALID`.
       content:
         application/problem+json:
           schema:
@@ -11414,8 +11609,9 @@ components:
       type: [object, "null"]
       description: |
         AP-045. Session details as the caller may see them: students see only visible units, only activities they
-        can open, and the classroom link of published sessions only. Null for ordinary events.
-      required: [number, deliveryMode, joinUrl, units, activity]
+        can open, and the classroom link of published sessions only. Null for ordinary events. AP-MEET-01:
+        `recordings` is empty for callers without `calendar.viewAll` unless the session is published.
+      required: [number, deliveryMode, joinUrl, units, activity, recordings]
       additionalProperties: false
       properties:
         number:
@@ -11449,6 +11645,144 @@ components:
               type: string
             type:
               type: string
+        recordings:
+          type: array
+          maxItems: 10
+          description: In display order.
+          items:
+            $ref: "#/components/schemas/SessionRecording"
+    SessionRecording:
+      type: object
+      description: |
+        AP-MEET-01. A link to a class recording hosted elsewhere (AcademiaPath stores no video and calls no
+        external service). `host` is the link's host name, for display.
+      required: [id, eventId, title, url, host, position, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        url:
+          type: string
+        host:
+          type: string
+        position:
+          type: integer
+          minimum: 0
+          maximum: 9
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    SessionRecordingInput:
+      type: object
+      required: [title, url]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: |
+            An absolute https:// address with a host name, without a user name, password or spaces, at most 2,000
+            characters (the classroom-link rules); otherwise `422 RECORDING_URL_INVALID`.
+    SessionRecordingOrder:
+      type: object
+      required: [recordingIds]
+      additionalProperties: false
+      properties:
+        recordingIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          uniqueItems: true
+          description: Every recording of the session, each exactly once, in the new order.
+          items:
+            type: string
+            format: uuid
+    SessionRecordingList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/SessionRecording"
+    CourseRecordings:
+      type: object
+      description: |
+        AP-MEET-01. The teaching sessions of one course that have recordings the caller may see, by session number
+        (then start). Staff with `calendar.viewAll` see every session (hidden and cancelled ones included);
+        students and the design team only published ones.
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [eventId, number, deliveryMode, title, status, allDay, startsAt, endsAt, startDate, endDate, timeZone, units, recordings]
+            additionalProperties: false
+            properties:
+              eventId:
+                type: string
+                format: uuid
+              number:
+                type: integer
+              deliveryMode:
+                $ref: "#/components/schemas/TeachingSessionMode"
+              title:
+                type: string
+              status:
+                type: string
+                enum: [hidden, published, cancelled]
+              allDay:
+                type: boolean
+              startsAt:
+                type: string
+                format: date-time
+              endsAt:
+                type: string
+                format: date-time
+              startDate:
+                type: [string, "null"]
+              endDate:
+                type: [string, "null"]
+              timeZone:
+                type: string
+              units:
+                type: array
+                description: In course order (visible units only, for students).
+                items:
+                  type: object
+                  required: [id, title]
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    title:
+                      type: string
+              recordings:
+                type: array
+                minItems: 1
+                maxItems: 10
+                items:
+                  $ref: "#/components/schemas/SessionRecording"
     CalendarEvent:
       type: object
       required: [id, scope, course, title, description, allDay, startsAt, endsAt, startDate, endDate, timeZone, status, publishedAt, cancelledAt, session, createdAt, updatedAt]
@@ -14163,7 +14497,7 @@ components:
           format: uuid
         type:
           type: string
-          enum: [direct_message, course_message, announcement, grade_released, certificate_issued, forum_reply, forum_topic, deadline_reminder]
+          enum: [direct_message, course_message, announcement, grade_released, certificate_issued, forum_reply, forum_topic, deadline_reminder, recording_available]
         course:
           oneOf:
             - $ref: "#/components/schemas/CourseRef"
@@ -14177,7 +14511,8 @@ components:
             Display values the recipient may see: `senderName`, `courseCode`, `title` (announcements),
             `activityTitle` (grades), `courseTitle` (certificates), `topicTitle`, `authorName` and `postId`
             (forums), `groupName` (group discussions), `activityTitle` (approved title), `courseCode` and `dueAt`
-            (deadline reminders). Never message or post text, or grade values.
+            (deadline reminders), `courseCode`, `sessionNumber` and `recordingTitle` (class recordings, AP-MEET-01).
+            Never message or post text, or grade values.
         link:
           type: string
           description: Application path of the destination (which checks access again).
@@ -14193,7 +14528,7 @@ components:
       properties:
         type:
           type: string
-          enum: [direct_message, course_message, announcement, grade_released, certificate_issued, forum_reply, forum_topic, deadline_reminder]
+          enum: [direct_message, course_message, announcement, grade_released, certificate_issued, forum_reply, forum_topic, deadline_reminder, recording_available]
         channel:
           type: string
           enum: [in_app]

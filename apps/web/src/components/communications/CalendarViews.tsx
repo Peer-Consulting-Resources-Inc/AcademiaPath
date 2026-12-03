@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { contentAbilities } from '@/components/content/contentDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useLocalizedState } from '@/components/i18n/useLocalizedState';
@@ -18,7 +18,7 @@ import { SelectField, TextField } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { Calendar, CalendarDueDate, CalendarEvent, CalendarEventInput, Course, CurrentUser, TeachingSessionMode } from '@/lib/api/types';
+import type { Calendar, CalendarDueDate, CalendarEvent, CalendarEventInput, Course, CurrentUser, SessionRecording, TeachingSessionMode } from '@/lib/api/types';
 import {
   DEFAULT_TIME_ZONE,
   EventStatusBadge,
@@ -35,6 +35,7 @@ import {
   todayIn,
   wallTimeToInstant,
 } from './communicationDisplay';
+import { isGoogleMeet, joinPhase, linkHost } from './joinWindow';
 
 type Load<T> = { status: 'loading' } | { status: 'not-found' } | { status: 'error'; message: string } | { status: 'ready'; data: T };
 const WINDOW_DAYS = 30;
@@ -113,12 +114,15 @@ export function Agenda({
   zone,
   showCourse,
   renderActions,
+  staffFor,
 }: {
   events: CalendarEvent[];
   dueDates: CalendarDueDate[];
   zone: string;
   showCourse: boolean;
   renderActions?: (event: CalendarEvent) => ReactNode;
+  /** AP-MEET-01: whether the viewer is teaching staff of the event's course (they always see the join link). */
+  staffFor?: (event: CalendarEvent) => boolean;
 }) {
   const { t, locale } = useLocale();
   const c = t.communications.calendar;
@@ -147,7 +151,7 @@ export function Agenda({
                       {formatEventWhen(entry.event, locale, c.allDay)}
                     </p>
                     {entry.event.description ? <PlainText text={entry.event.description} className="mt-1 text-sm text-slate-700" /> : null}
-                    <SessionDetails event={entry.event} />
+                    <SessionDetails event={entry.event} staff={staffFor ? staffFor(entry.event) : false} />
                     {renderActions ? renderActions(entry.event) : null}
                   </li>
                 ) : (
@@ -200,10 +204,51 @@ function SessionBadges({ session }: { session: SessionView }) {
   );
 }
 
-/** Units (links to the course outline), the linked activity and the external classroom link of a session. */
-function SessionDetails({ event }: { event: CalendarEvent }) {
+/** The current time, refreshed every 30 seconds (so a join button appears on time without a reload). */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/** AP-MEET-01: a session's recordings (links hosted elsewhere), opened in a new tab; the API decides which are shown. */
+export function RecordingLinks({ recordings }: { recordings: SessionRecording[] }) {
   const { t } = useLocale();
   const s = t.communications.calendar.session;
+  const shown = recordings.filter((recording) => recording.url.startsWith('https://'));
+  if (shown.length === 0) return null;
+  return (
+    <div data-session-recordings={shown.length}>
+      <p className="font-medium text-slate-800">{s.recordingsHeading}</p>
+      <ul className="mt-1 space-y-1">
+        {shown.map((recording) => (
+          <li key={recording.id} className="break-words" data-recording={recording.title}>
+            <a href={recording.url} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline-offset-2 hover:underline">
+              {recording.title}
+              <span className="sr-only"> {s.newTab}</span>
+            </a>{' '}
+            <span className="text-slate-500" data-recording-host>
+              ({recording.host || linkHost(recording.url)})
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Units (links to the course outline), the linked activity, the recordings and the external classroom link of a
+ * session. AP-MEET-01: the join button reads "Join Google Meet" for meet.google.com links. Students get it from 15
+ * minutes before the start until the end (all-day sessions: on their dates); staff always see the link.
+ */
+function SessionDetails({ event, staff }: { event: CalendarEvent; staff: boolean }) {
+  const { t } = useLocale();
+  const s = t.communications.calendar.session;
+  const now = useNow();
   const session = event.session;
   if (!session) return null;
   const courseId = event.course?.id;
@@ -235,14 +280,48 @@ function SessionDetails({ event }: { event: CalendarEvent }) {
           </Link>
         </p>
       ) : null}
-      {joinUrl ? (
-        <a href={joinUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses({ size: 'sm' })} data-join-class>
-          {s.join}
-          <span className="sr-only"> {s.external}</span>
-        </a>
-      ) : null}
+      <RecordingLinks recordings={session.recordings} />
+      <JoinLink event={event} joinUrl={joinUrl} staff={staff} now={now} />
     </div>
   );
+}
+
+function JoinLink({ event, joinUrl, staff, now }: { event: CalendarEvent; joinUrl: string | null; staff: boolean; now: Date }) {
+  const { t } = useLocale();
+  const s = t.communications.calendar.session;
+  if (!joinUrl) return null;
+  const phase = joinPhase(event, now);
+  const meet = isGoogleMeet(joinUrl);
+  const link = (prominent: boolean) => (
+    <a
+      href={joinUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={buttonClasses({ size: prominent ? 'md' : 'sm', variant: prominent ? 'primary' : 'secondary' })}
+      data-join-class
+      data-join-meet={meet ? 'true' : 'false'}
+    >
+      {meet ? s.joinMeet : s.join}
+      <span className="sr-only"> {s.external}</span>
+    </a>
+  );
+  if (phase === 'open') {
+    return (
+      <div className="flex flex-wrap items-center gap-2" data-join-state="open">
+        {link(true)}
+        <Badge tone="success">{s.joinOpen}</Badge>
+      </div>
+    );
+  }
+  if (staff) return <div data-join-state={phase}>{link(false)}</div>;
+  if (phase === 'before') {
+    return (
+      <p className="text-slate-600" data-join-state="before">
+        {event.allDay ? s.joinLaterAllDay : s.joinLater}
+      </p>
+    );
+  }
+  return null;
 }
 
 const PLAN_PAST_DAYS = 180;
@@ -370,7 +449,16 @@ function MyCalendar() {
         ) : (
           <>
             <p className="text-xs text-slate-500">{c.timeZoneNote(state.data.timeZone)}</p>
-            <Agenda events={state.data.events} dueDates={state.data.dueDates} zone={state.data.timeZone} showCourse={!courseId} />
+            <Agenda
+              events={state.data.events}
+              dueDates={state.data.dueDates}
+              zone={state.data.timeZone}
+              showCourse={!courseId}
+              staffFor={(event) => {
+                const role = event.course ? workspace.roleByCourse.get(event.course.id) : null;
+                return role === 'instructor' || role === 'non_editing_instructor';
+              }}
+            />
           </>
         )}
       </Card>
@@ -458,7 +546,17 @@ export function EventCalendar({ target, staff, canManage }: { target: EventTarge
               dueDates={state.data.dueDates}
               zone={state.data.timeZone}
               showCourse={false}
-              renderActions={canManage ? (event) => <EventActions prefix={prefix} target={target} event={event} onChanged={reload} /> : undefined}
+              staffFor={() => staff}
+              renderActions={
+                canManage
+                  ? (event) => (
+                      <>
+                        <EventActions prefix={prefix} target={target} event={event} onChanged={reload} />
+                        {event.session ? <RecordingsManager event={event} onChanged={reload} /> : null}
+                      </>
+                    )
+                  : undefined
+              }
             />
           </>
         )}
@@ -546,6 +644,188 @@ function EventActions({ prefix, target, event, onChanged }: { prefix: string; ta
       ) : null}
       {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// AP-MEET-01 staff: a session's class recordings (instructors and administrators; the API checks every change)
+
+const MAX_RECORDINGS = 10;
+type RecordingMode = { kind: 'idle' } | { kind: 'edit'; id: string } | { kind: 'remove'; id: string };
+
+function RecordingsManager({ event, onChanged }: { event: CalendarEvent; onChanged: () => void }) {
+  const { t } = useLocale();
+  const s = t.communications.calendar.session;
+  const { run, pending, result, clearResult } = useCsrfAction();
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<RecordingMode>({ kind: 'idle' });
+  const recordings = event.session?.recordings ?? [];
+  const panelId = `recordings-${event.id}`;
+  const act = async <T,>(action: (csrf: string) => Promise<T>, message: string): Promise<boolean> => {
+    const done = await run(action, () => message);
+    if (done === null) return false;
+    setMode({ kind: 'idle' });
+    onChanged();
+    return true;
+  };
+  const choose = (next: RecordingMode) => {
+    clearResult();
+    setMode(next);
+  };
+  const move = (index: number, delta: -1 | 1) => {
+    const ids = recordings.map((recording) => recording.id);
+    const [moved] = ids.splice(index, 1);
+    ids.splice(index + delta, 0, moved!);
+    void act((csrf) => api.reorderRecordings(event.id, ids, csrf), s.recordingsReordered);
+  };
+  return (
+    <div className="mt-2" data-recordings-manager={event.title}>
+      <Button
+        size="sm"
+        variant="secondary"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => {
+          clearResult();
+          setMode({ kind: 'idle' });
+          setOpen(!open);
+        }}
+      >
+        {open ? s.closeRecordings : s.manageRecordings(recordings.length)}
+      </Button>
+      {open ? (
+        <div id={panelId} className="mt-2 space-y-3 rounded-lg border border-slate-200 p-3">
+          {recordings.length > 0 ? (
+            <ol className="space-y-2">
+              {recordings.map((recording, index) => (
+                <li key={recording.id} className="space-y-2" data-manage-recording={recording.title}>
+                  {mode.kind === 'edit' && mode.id === recording.id ? (
+                    <RecordingForm
+                      idPrefix={`${panelId}-edit-${recording.id}`}
+                      initial={recording}
+                      submitLabel={s.save}
+                      pending={pending}
+                      onSubmit={(body) => act((csrf) => api.updateRecording(event.id, recording.id, body, csrf), s.recordingSaved)}
+                      onClose={() => choose({ kind: 'idle' })}
+                    />
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0 text-sm break-words text-slate-800">
+                        {recording.title} <span className="text-slate-500">({recording.host})</span>
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        <Button size="sm" variant="ghost" aria-label={s.moveUp(recording.title)} disabled={pending || index === 0} onClick={() => move(index, -1)}>
+                          {s.up}
+                        </Button>
+                        <Button size="sm" variant="ghost" aria-label={s.moveDown(recording.title)} disabled={pending || index === recordings.length - 1} onClick={() => move(index, 1)}>
+                          {s.down}
+                        </Button>
+                        <Button size="sm" variant="secondary" aria-label={s.editRecording(recording.title)} disabled={pending} onClick={() => choose({ kind: 'edit', id: recording.id })}>
+                          {s.edit}
+                        </Button>
+                        <Button size="sm" variant="ghost" aria-label={s.removeRecording(recording.title)} disabled={pending} onClick={() => choose({ kind: 'remove', id: recording.id })}>
+                          {s.remove}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                  {mode.kind === 'remove' && mode.id === recording.id ? (
+                    <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                      <p className="text-sm text-amber-900">{s.removeConfirm(recording.title)}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button size="sm" disabled={pending} onClick={() => void act((csrf) => api.removeRecording(event.id, recording.id, csrf), s.recordingRemoved)}>
+                          {s.remove}
+                        </Button>
+                        <Button size="sm" variant="secondary" disabled={pending} onClick={() => choose({ kind: 'idle' })}>
+                          {s.keep}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          {event.status === 'cancelled' ? (
+            <p className="text-sm text-slate-600">{s.recordingCancelled}</p>
+          ) : recordings.length >= MAX_RECORDINGS ? (
+            <p className="text-sm text-slate-600">{s.recordingLimit}</p>
+          ) : (
+            <RecordingForm
+              idPrefix={`${panelId}-new`}
+              submitLabel={s.addRecording}
+              pending={pending}
+              resetOnSuccess
+              onSubmit={(body) => act((csrf) => api.addRecording(event.id, body, csrf), s.recordingAdded)}
+            />
+          )}
+          {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Title and https:// link of one recording; the API checks both again. */
+function RecordingForm({
+  idPrefix,
+  initial,
+  submitLabel,
+  pending,
+  resetOnSuccess,
+  onSubmit,
+  onClose,
+}: {
+  idPrefix: string;
+  initial?: SessionRecording;
+  submitLabel: string;
+  pending: boolean;
+  resetOnSuccess?: boolean;
+  onSubmit: (body: { title: string; url: string }) => Promise<boolean>;
+  onClose?: () => void;
+}) {
+  const { t } = useLocale();
+  const s = t.communications.calendar.session;
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [url, setUrl] = useState(initial?.url ?? '');
+  // Which fields are invalid (the messages follow the interface language).
+  const [invalid, setInvalid] = useState<{ title: boolean; url: boolean }>({ title: false, url: false });
+  const submit = async (formEvent: FormEvent<HTMLFormElement>) => {
+    formEvent.preventDefault();
+    const body = { title: title.trim(), url: url.trim() };
+    const next = { title: body.title.length === 0 || body.title.length > 200, url: !/^https:\/\/\S+$/i.test(body.url) || body.url.length > 2000 };
+    setInvalid(next);
+    if (next.title || next.url) return;
+    if ((await onSubmit(body)) && resetOnSuccess) {
+      setTitle('');
+      setUrl('');
+    }
+  };
+  return (
+    <form onSubmit={(formEvent) => void submit(formEvent)} noValidate className="space-y-2" data-recording-form>
+      <TextField id={`${idPrefix}-title`} label={s.recordingTitle} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} error={invalid.title ? s.recordingTitleInvalid : undefined} />
+      <TextField
+        id={`${idPrefix}-url`}
+        label={s.recordingUrl}
+        hint={s.recordingUrlHint}
+        type="url"
+        inputMode="url"
+        value={url}
+        maxLength={2000}
+        onChange={(e) => setUrl(e.target.value)}
+        error={invalid.url ? s.recordingUrlInvalid : undefined}
+      />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={pending}>
+          {submitLabel}
+        </Button>
+        {onClose ? (
+          <Button size="sm" variant="secondary" disabled={pending} onClick={onClose}>
+            {s.close}
+          </Button>
+        ) : null}
+      </div>
+    </form>
   );
 }
 

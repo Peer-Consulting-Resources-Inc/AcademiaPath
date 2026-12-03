@@ -1,0 +1,242 @@
+/**
+ * AP-MEET-01 class recordings on course teaching sessions (links to videos hosted elsewhere; nothing is uploaded and
+ * no external service is called). Managing them takes the permission that manages the course's sessions
+ * (`calendar.manage`: instructors and administrators). Viewing follows the session: staff who see every event
+ * (`calendar.viewAll`) always; students and the design team only while the session is published. Callers without
+ * course access, or who cannot see the session, get 404; those who see it but cannot manage it get 403.
+ *
+ * Adding a recording to a published session of a published course notifies the course's students with an active
+ * enrollment (`recording_available`, once per recording, respecting notification preferences), in the same
+ * transaction. Removing it withdraws that notification.
+ */
+import { and, asc, count, eq, gt, isNotNull, sql } from 'drizzle-orm';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { recordAudit } from '../audit.js';
+import { canInCourse, getCourseAccess, type CourseAccess } from '../auth/authorization.js';
+import { getAuth } from '../auth/hooks.js';
+import { checkRecordingUrl, MAX_RECORDINGS_PER_SESSION, recordingsOf, recordingsVisible, recordingView } from '../calendar/recordings.js';
+import { sessionViewerOf, sessionViews } from '../calendar/sessions.js';
+import type { Database } from '../db/client.js';
+import { calendarEvents, sessionRecordings } from '../db/schema/index.js';
+import { ApiProblem } from '../http/errors.js';
+import { courseMemberIds, notifyUsers, withdrawNotifications } from '../messaging/notify.js';
+import { courseRecordingsSchema, eventParamsSchema, recordingInputSchema, recordingListSchema, recordingOrderSchema, recordingParamsSchema, recordingSchema } from './communication-schemas.js';
+import { courseParamsSchema } from './grading-schemas.js';
+
+type EventRecord = typeof calendarEvents.$inferSelect;
+type RecordingRecord = typeof sessionRecordings.$inferSelect;
+type Reader = Pick<Database, 'select'>;
+type RecordingBody = { title: string; url: string };
+
+const sessionNotFound = () => new ApiProblem(404, 'NOT_FOUND', 'Teaching session not found.');
+const recordingNotFound = () => new ApiProblem(404, 'NOT_FOUND', 'Recording not found.');
+const forbidden = () => new ApiProblem(403, 'FORBIDDEN', 'Only instructors of this course and administrators can manage its class recordings.');
+const dedupeKey = (recordingId: string) => `recording_available:${recordingId}`;
+/** What the audit log keeps of a recording: never the link itself (it may carry an access key), only its host. */
+const auditView = (row: RecordingRecord) => ({ eventId: row.eventId, title: row.title, host: new URL(row.url).hostname, position: row.position });
+
+export const recordingRoutes: FastifyPluginAsync = async (app) => {
+  const { db } = app;
+  const authenticated = { preValidation: [app.requireAuth] };
+  const authenticatedWrite = { preValidation: [app.requireAuth, app.requireCsrf] };
+
+  /**
+   * The event and what the caller may do with its recordings. 404 when the caller has no access to the event's
+   * course or may not see its recordings (hidden or cancelled sessions for students and the design team).
+   */
+  async function sessionAccess(executor: Reader, request: FastifyRequest, eventId: string, lock: boolean) {
+    const query = executor.select().from(calendarEvents).where(eq(calendarEvents.id, eventId));
+    const [row] = lock ? await query.for('update') : await query;
+    if (!row?.courseId) throw sessionNotFound();
+    const access = await getCourseAccess(db, getAuth(request).user, row.courseId);
+    if (!access) throw sessionNotFound();
+    const manage = canInCourse(access, 'calendar.manage');
+    if (!recordingsVisible(manage || canInCourse(access, 'calendar.viewAll'), row.status)) throw sessionNotFound();
+    return { row, access, manage };
+  }
+
+  /** A write: the locked event, which the caller manages and which is a teaching session. */
+  async function managed(executor: Reader, request: FastifyRequest, eventId: string) {
+    const found = await sessionAccess(executor, request, eventId, true);
+    if (!found.manage) throw forbidden();
+    if (!found.row.sessionMode) throw new ApiProblem(422, 'RECORDING_SESSION_REQUIRED', 'Recordings can only be added to teaching sessions.');
+    return found;
+  }
+
+  const listOf = async (executor: Reader, eventId: string) => (await recordingsOf(executor, [eventId])).get(eventId) ?? [];
+
+  async function loadRecording(executor: Reader, eventId: string, recordingId: string) {
+    const [row] = await executor
+      .select()
+      .from(sessionRecordings)
+      .where(and(eq(sessionRecordings.id, recordingId), eq(sessionRecordings.eventId, eventId)));
+    if (!row) throw recordingNotFound();
+    return row;
+  }
+
+  /** Students with an active enrollment are told about a recording of a session they can see (published course). */
+  async function notifyStudents(tx: Parameters<Parameters<Database['transaction']>[0]>[0], access: CourseAccess, event: EventRecord, recording: RecordingRecord, at: Date) {
+    if (access.course.status !== 'published' || !recordingsVisible(false, event.status)) return;
+    const students = await courseMemberIds(tx, access.course.id, { roles: ['student'] });
+    await notifyUsers(tx, students, {
+      type: 'recording_available',
+      courseId: access.course.id,
+      entityId: recording.id,
+      dedupeKey: dedupeKey(recording.id),
+      data: { courseCode: access.course.code, sessionNumber: String(event.sessionNumber), recordingTitle: recording.title },
+      at,
+    });
+  }
+
+  // ---- Reading ----
+
+  app.get<{ Params: { eventId: string } }>(
+    '/calendar/events/:eventId/recordings',
+    { ...authenticated, schema: { params: eventParamsSchema, response: { 200: recordingListSchema } } },
+    async (request) => {
+      const { row } = await sessionAccess(db, request, request.params.eventId, false);
+      if (!row.sessionMode) throw sessionNotFound();
+      return { items: await listOf(db, row.id) };
+    },
+  );
+
+  /** The course's Class recordings page: every session the caller may see that has recordings, in session order. */
+  app.get<{ Params: { id: string } }>(
+    '/courses/:id/recordings',
+    { ...authenticated, schema: { params: courseParamsSchema, response: { 200: courseRecordingsSchema } } },
+    async (request) => {
+      const access = await getCourseAccess(db, getAuth(request).user, request.params.id);
+      if (!access) throw new ApiProblem(404, 'NOT_FOUND', 'Course not found.');
+      const seesAllEvents = canInCourse(access, 'calendar.viewAll');
+      const rows = (
+        await db
+          .select()
+          .from(calendarEvents)
+          .where(
+            and(
+              eq(calendarEvents.courseId, access.course.id),
+              isNotNull(calendarEvents.sessionMode),
+              sql`EXISTS (SELECT 1 FROM ${sessionRecordings} sr WHERE sr.event_id = ${calendarEvents.id})`,
+            ),
+          )
+          .orderBy(asc(calendarEvents.sessionNumber), asc(calendarEvents.startsAt), asc(calendarEvents.id))
+      ).filter((row) => recordingsVisible(seesAllEvents, row.status));
+      const viewer = await sessionViewerOf(db, access, false);
+      const sessions = await sessionViews(db, rows, () => viewer);
+      return {
+        items: rows.flatMap((row) => {
+          const session = sessions.get(row.id);
+          if (!session?.recordings.length) return [];
+          return [
+            {
+              eventId: row.id,
+              number: session.number,
+              deliveryMode: session.deliveryMode,
+              title: row.title,
+              status: row.status,
+              allDay: row.allDay,
+              startsAt: row.startsAt,
+              endsAt: row.endsAt,
+              startDate: row.startDate,
+              endDate: row.endDate,
+              timeZone: row.timeZone,
+              units: session.units,
+              recordings: session.recordings,
+            },
+          ];
+        }),
+      };
+    },
+  );
+
+  // ---- Writes (instructors of the course, administrators) ----
+
+  app.post<{ Params: { eventId: string }; Body: RecordingBody }>(
+    '/calendar/events/:eventId/recordings',
+    { ...authenticatedWrite, schema: { params: eventParamsSchema, body: recordingInputSchema, response: { 201: recordingSchema } } },
+    async (request, reply) => {
+      const created = await db.transaction(async (tx) => {
+        const { row: event, access } = await managed(tx, request, request.params.eventId);
+        const url = checkRecordingUrl(request.body.url);
+        if (event.status === 'cancelled') throw new ApiProblem(409, 'EVENT_CANCELLED', 'This session is cancelled; no recording can be added.');
+        const [{ n } = { n: 0 }] = await tx.select({ n: count() }).from(sessionRecordings).where(eq(sessionRecordings.eventId, event.id));
+        if (n >= MAX_RECORDINGS_PER_SESSION) throw new ApiProblem(409, 'RECORDING_LIMIT', `A session can have at most ${MAX_RECORDINGS_PER_SESSION} recordings.`);
+        const at = app.now();
+        const [row] = await tx
+          .insert(sessionRecordings)
+          .values({ eventId: event.id, courseId: event.courseId!, title: request.body.title.trim(), url, position: n, createdByUserId: getAuth(request).user.id, createdAt: at, updatedAt: at })
+          .returning();
+        if (!row) throw new Error('Recording was not recorded');
+        await recordAudit(tx, request, { action: 'recording.added', entityType: 'session_recording', entityId: row.id, before: null, after: auditView(row) });
+        await notifyStudents(tx, access, event, row, at);
+        return row;
+      });
+      return reply.code(201).send(recordingView(created));
+    },
+  );
+
+  app.put<{ Params: { eventId: string; recordingId: string }; Body: RecordingBody }>(
+    '/calendar/events/:eventId/recordings/:recordingId',
+    { ...authenticatedWrite, schema: { params: recordingParamsSchema, body: recordingInputSchema, response: { 200: recordingSchema } } },
+    async (request) => {
+      const updated = await db.transaction(async (tx) => {
+        const { row: event } = await managed(tx, request, request.params.eventId);
+        const current = await loadRecording(tx, event.id, request.params.recordingId);
+        const url = checkRecordingUrl(request.body.url);
+        const [row] = await tx
+          .update(sessionRecordings)
+          .set({ title: request.body.title.trim(), url, updatedAt: app.now() })
+          .where(eq(sessionRecordings.id, current.id))
+          .returning();
+        if (!row) throw recordingNotFound();
+        await recordAudit(tx, request, { action: 'recording.updated', entityType: 'session_recording', entityId: row.id, before: auditView(current), after: auditView(row) });
+        return row;
+      });
+      return recordingView(updated);
+    },
+  );
+
+  app.delete<{ Params: { eventId: string; recordingId: string } }>(
+    '/calendar/events/:eventId/recordings/:recordingId',
+    { ...authenticatedWrite, schema: { params: recordingParamsSchema } },
+    async (request, reply) => {
+      await db.transaction(async (tx) => {
+        const { row: event } = await managed(tx, request, request.params.eventId);
+        const current = await loadRecording(tx, event.id, request.params.recordingId);
+        await tx.delete(sessionRecordings).where(eq(sessionRecordings.id, current.id));
+        // Close the gap so positions stay 0..n-1.
+        await tx
+          .update(sessionRecordings)
+          .set({ position: sql`${sessionRecordings.position} - 1` })
+          .where(and(eq(sessionRecordings.eventId, event.id), gt(sessionRecordings.position, current.position)));
+        await withdrawNotifications(tx, dedupeKey(current.id), app.now());
+        await recordAudit(tx, request, { action: 'recording.removed', entityType: 'session_recording', entityId: current.id, before: auditView(current), after: null });
+      });
+      return reply.code(204).send();
+    },
+  );
+
+  /** Puts every recording of the session in the given order (each one exactly once). */
+  app.put<{ Params: { eventId: string }; Body: { recordingIds: string[] } }>(
+    '/calendar/events/:eventId/recordings/order',
+    { ...authenticatedWrite, schema: { params: eventParamsSchema, body: recordingOrderSchema, response: { 200: recordingListSchema } } },
+    async (request) =>
+      db.transaction(async (tx) => {
+        const { row: event } = await managed(tx, request, request.params.eventId);
+        const current = await tx.select().from(sessionRecordings).where(eq(sessionRecordings.eventId, event.id));
+        const wanted = request.body.recordingIds;
+        const byId = new Map(current.map((row) => [row.id, row]));
+        if (wanted.length !== current.length || !wanted.every((id) => byId.has(id))) {
+          throw new ApiProblem(422, 'RECORDING_ORDER_INVALID', 'List every recording of this session exactly once.');
+        }
+        const at = app.now();
+        for (const [position, id] of wanted.entries()) {
+          const before = byId.get(id)!;
+          if (before.position === position) continue;
+          const [row] = await tx.update(sessionRecordings).set({ position, updatedAt: at }).where(eq(sessionRecordings.id, id)).returning();
+          await recordAudit(tx, request, { action: 'recording.updated', entityType: 'session_recording', entityId: id, before: auditView(before), after: auditView(row!) });
+        }
+        return { items: await listOf(tx, event.id) };
+      }),
+  );
+};

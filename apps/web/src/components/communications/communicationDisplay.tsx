@@ -84,7 +84,7 @@ export function formatTimeInZone(iso: string, zone: string, locale: Locale): str
 }
 
 /** When an event happens: all-day dates, or start–end in the event's own zone (named). */
-export function formatEventWhen(event: CalendarEvent, locale: Locale, allDayLabel: string): string {
+export function formatEventWhen(event: Pick<CalendarEvent, 'allDay' | 'startDate' | 'endDate' | 'startsAt' | 'endsAt' | 'timeZone'>, locale: Locale, allDayLabel: string): string {
   if (event.allDay && event.startDate && event.endDate) {
     const start = formatPlainDate(event.startDate, locale);
     return event.startDate === event.endDate ? `${start} · ${allDayLabel}` : `${start} – ${formatPlainDate(event.endDate, locale)} · ${allDayLabel}`;

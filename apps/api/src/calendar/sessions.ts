@@ -6,9 +6,12 @@
  * cannot open are left out, and students only get the classroom link of a published session.
  */
 import { and, asc, eq, inArray } from 'drizzle-orm';
+import { canInCourse, type CourseAccess } from '../auth/authorization.js';
 import type { Database } from '../db/client.js';
 import { activities, calendarEvents, calendarEventUnits, sections, teachingSessionModeEnum } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
+import { lockedSectionIds } from '../progress/model.js';
+import { recordingsOf, recordingsVisible, type RecordingView } from './recordings.js';
 
 export type SessionMode = (typeof teachingSessionModeEnum.enumValues)[number];
 export type SessionInput = { number: number; deliveryMode: SessionMode; joinUrl?: string | null; unitIds?: string[]; activityId?: string | null };
@@ -18,11 +21,26 @@ export type SessionView = {
   joinUrl: string | null;
   units: Array<{ id: string; title: string }>;
   activity: { id: string; title: string; type: string } | null;
+  /** AP-MEET-01: the session's recordings this viewer may see (none while it is hidden or cancelled, for students). */
+  recordings: RecordingView[];
 };
 /** What one viewer may see in one course (derived from their course permissions). */
-export type SessionViewer = { hiddenUnits: boolean; unapprovedActivities: boolean; lockedSections: Set<string>; anyJoinUrl: boolean };
+export type SessionViewer = { hiddenUnits: boolean; unapprovedActivities: boolean; lockedSections: Set<string>; anyJoinUrl: boolean; anyRecordings: boolean };
 /** Course staff and administrators who manage the calendar see everything. */
-export const FULL_VIEWER: SessionViewer = { hiddenUnits: true, unapprovedActivities: true, lockedSections: new Set(), anyJoinUrl: true };
+export const FULL_VIEWER: SessionViewer = { hiddenUnits: true, unapprovedActivities: true, lockedSections: new Set(), anyJoinUrl: true, anyRecordings: true };
+
+/** What the caller may see of sessions in this course (prerequisite locks are only read when an activity is linked). */
+export async function sessionViewerOf(reader: Reader, access: CourseAccess, needLocks: boolean): Promise<SessionViewer> {
+  const unapprovedActivities = canInCourse(access, 'content.viewUnapproved');
+  const seesAllEvents = canInCourse(access, 'calendar.viewAll');
+  return {
+    hiddenUnits: canInCourse(access, 'sections.viewHidden'),
+    unapprovedActivities,
+    lockedSections: unapprovedActivities || !needLocks ? new Set() : await lockedSectionIds(reader, access.course.id, access.userId),
+    anyJoinUrl: seesAllEvents,
+    anyRecordings: seesAllEvents,
+  };
+}
 
 type EventRecord = typeof calendarEvents.$inferSelect;
 type Reader = Pick<Database, 'select'>;
@@ -34,23 +52,28 @@ const LIVE_MODES: readonly SessionMode[] = ['live_online', 'presentation'];
 const joinUrlInvalid = (detail: string) => new ApiProblem(422, 'SESSION_JOIN_URL_INVALID', detail);
 
 /**
- * An external classroom link: an absolute https:// URL with a host name, without embedded credentials or spaces,
- * at most 2,000 characters. Returned normalized (lower-case scheme and host). Empty means no link.
+ * An external link (`noun`, e.g. "classroom link"): an absolute https:// URL with a host name, without embedded
+ * credentials or spaces, at most 2,000 characters. Returned normalized (lower-case scheme and host). Empty: null.
  */
-export function checkJoinUrl(value: string): string | null {
+export function checkHttpsLink(value: string, noun: string, invalid: (detail: string) => ApiProblem): string | null {
   const text = value.trim();
   if (!text) return null;
-  if (text.length > 2000 || /\s/.test(text)) throw joinUrlInvalid('The classroom link must be a single https:// address of at most 2,000 characters.');
+  if (text.length > 2000 || /\s/.test(text)) throw invalid(`The ${noun} must be a single https:// address of at most 2,000 characters.`);
   let url: URL;
   try {
     url = new URL(text);
   } catch {
-    throw joinUrlInvalid('The classroom link must be a full https:// address.');
+    throw invalid(`The ${noun} must be a full https:// address.`);
   }
-  if (url.protocol !== 'https:' || !url.hostname) throw joinUrlInvalid('The classroom link must use https://.');
-  if (url.username || url.password) throw joinUrlInvalid('The classroom link must not contain a user name or password.');
-  if (url.href.length > 2000) throw joinUrlInvalid('The classroom link must be at most 2,000 characters.');
+  if (url.protocol !== 'https:' || !url.hostname) throw invalid(`The ${noun} must use https://.`);
+  if (url.username || url.password) throw invalid(`The ${noun} must not contain a user name or password.`);
+  if (url.href.length > 2000) throw invalid(`The ${noun} must be at most 2,000 characters.`);
   return url.href;
+}
+
+/** An external classroom link (see checkHttpsLink). Empty means no link. */
+export function checkJoinUrl(value: string): string | null {
+  return checkHttpsLink(value, 'classroom link', joinUrlInvalid);
 }
 
 /**
@@ -119,6 +142,7 @@ export async function sessionViews(reader: Reader, rows: readonly EventRecord[],
         .where(inArray(activities.id, activityIds))
     : [];
   const activityById = new Map(linked.map((row) => [row.id, row]));
+  const recordings = await recordingsOf(reader, sessions.map((row) => row.id));
   for (const row of sessions) {
     const viewer = viewerFor(row.courseId!);
     const activity = row.sessionActivityId ? activityById.get(row.sessionActivityId) : undefined;
@@ -137,6 +161,7 @@ export async function sessionViews(reader: Reader, rows: readonly EventRecord[],
       joinUrl: viewer.anyJoinUrl || row.status === 'published' ? row.joinUrl : null,
       units: units.filter((unit) => unit.eventId === row.id && (viewer.hiddenUnits || unit.visible)).map((unit) => ({ id: unit.id, title: unit.title })),
       activity: shownActivity,
+      recordings: recordingsVisible(viewer.anyRecordings, row.status) ? (recordings.get(row.id) ?? []) : [],
     });
   }
   return result;

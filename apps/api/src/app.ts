@@ -37,6 +37,7 @@ import { gradebookRoutes } from './routes/gradebook.js';
 import { certificateRoutes } from './routes/certificates.js';
 import { announcementRoutes } from './routes/announcements.js';
 import { calendarRoutes } from './routes/calendar.js';
+import { recordingRoutes } from './routes/recordings.js';
 import { messagingRoutes } from './routes/messaging.js';
 import { courseEmailRoutes } from './routes/course-email.js';
 import { notificationRoutes } from './routes/notifications.js';
@@ -260,6 +261,7 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   app.register(certificateRoutes, { prefix: API_PREFIX });
   app.register(announcementRoutes, { prefix: API_PREFIX });
   app.register(calendarRoutes, { prefix: API_PREFIX });
+  app.register(recordingRoutes, { prefix: API_PREFIX });
   app.register(messagingRoutes, { prefix: API_PREFIX });
   app.register(courseEmailRoutes, { prefix: API_PREFIX });
   app.register(notificationRoutes, { prefix: API_PREFIX });
