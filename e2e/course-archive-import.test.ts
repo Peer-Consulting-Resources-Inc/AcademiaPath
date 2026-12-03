@@ -110,6 +110,9 @@ describe('course archive import confirmation (AP-038C2F)', () => {
     const imports = countImports(page);
     await page.route(`**${AVAILABILITY_URL}`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: false }) }));
     await check(page, await exported());
+    // The import section asks whether imports are enabled only once the report is shown, and is 'checking' until the
+    // answer arrives: wait for the settled state before reading it (AP-QA-08).
+    await page.locator('[data-archive-import="unavailable"]').waitFor();
     assert.equal(await importState(page), 'unavailable');
     await page.locator('[data-archive-import-unavailable]').getByText(EN.archive.import.unavailable).waitFor();
     for (const name of [EN.archive.import.review, EN.archive.import.confirm]) assert.equal(await page.getByRole('button', { name }).count(), 0, name);
