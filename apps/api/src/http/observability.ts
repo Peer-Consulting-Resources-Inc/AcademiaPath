@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
+import type { FastifyRequest } from 'fastify';
+import { clientAddress } from './client-address.js';
 
 /**
  * AP-OPS-04 operational visibility: log format for Cloud Logging and request correlation.
@@ -16,6 +18,10 @@ export const LOG_REDACT_PATHS = [
   'req.headers.cookie',
   'req.headers.authorization',
   'req.headers["x-csrf-token"]',
+  // AP-SEC-06: the web proxy's shared token, in request headers wherever a log call puts them.
+  'req.headers["x-ap-proxy-token"]',
+  'headers["x-ap-proxy-token"]',
+  '*.headers["x-ap-proxy-token"]',
   'res.headers["set-cookie"]',
   '*.password',
   '*.passwordHash',
@@ -37,12 +43,28 @@ export function severityOf(label: string): string {
 
 export type LoggerBase = { level: string; stream?: { write(message: string): void } };
 
+/**
+ * Fastify's own request serializer (the `incoming request` line), except that `remoteAddress` is the client address
+ * (AP-SEC-06, http/client-address.ts) instead of the connecting peer. Headers are still never logged.
+ */
+function serializeRequest(request: FastifyRequest) {
+  return {
+    method: request.method,
+    url: request.url,
+    version: typeof request.headers?.['accept-version'] === 'string' ? request.headers['accept-version'] : undefined,
+    host: request.host,
+    remoteAddress: request.server ? clientAddress(request) : request.ip,
+    remotePort: request.socket ? request.socket.remotePort : undefined,
+  };
+}
+
 /** Pino options for the API: the caller's level and stream, the redaction above, and `severity` on every line. */
 export function loggerOptions(base: LoggerBase) {
   return {
     ...base,
     redact: { paths: LOG_REDACT_PATHS, censor: '[REDACTED]' },
     formatters: { level: (label: string, level: number) => ({ severity: severityOf(label), level }) },
+    serializers: { req: serializeRequest },
   };
 }
 

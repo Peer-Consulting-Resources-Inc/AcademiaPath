@@ -12,7 +12,7 @@ import { after, describe, it } from 'node:test';
 import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
 import { createDatabase } from '../../src/db/client.js';
-import { requestIdOf, severityOf, traceContextOf } from '../../src/http/observability.js';
+import { LOG_REDACT_PATHS, requestIdOf, severityOf, traceContextOf } from '../../src/http/observability.js';
 import { testServerUrl } from '../helpers/database.js';
 
 const ORIGIN = 'http://localhost:3000';
@@ -194,6 +194,8 @@ describe('request correlation and log format', () => {
     const made = makeApp({ env, lines, readiness: { probe: async () => {} } });
     made.app.get('/api/v1/__test/log', async (request) => {
       request.log.info({ password: 'p4ss', token: 't0k', nested: { passwordHash: 'h4sh', csrfToken: 'c5rf' } }, 'sensitive fields');
+      // AP-SEC-06: the web proxy's shared token, wherever request headers end up in a log call.
+      request.log.info({ headers: { 'x-ap-proxy-token': 'pr0xy-top' }, upstream: { headers: { 'x-ap-proxy-token': 'pr0xy-nested', 'x-ap-client-ip': '203.0.113.5' } } }, 'proxy headers');
       return { ok: true };
     });
     made.app.get('/api/v1/__test/fail', async () => {
@@ -284,8 +286,15 @@ describe('request correlation and log format', () => {
     assert.equal(line.password, '[REDACTED]');
     assert.equal(line.token, '[REDACTED]');
     assert.deepEqual(line.nested, { passwordHash: '[REDACTED]', csrfToken: '[REDACTED]' });
+    const proxy = lines.find((entry) => entry.msg === 'proxy headers') as LogLine & { headers: Record<string, string>; upstream: { headers: Record<string, string> } };
+    assert.equal(proxy.headers['x-ap-proxy-token'], '[REDACTED]');
+    assert.deepEqual(proxy.upstream.headers, { 'x-ap-proxy-token': '[REDACTED]', 'x-ap-client-ip': '203.0.113.5' }, 'the client address itself is not secret');
     const all = JSON.stringify(lines);
-    for (const secret of ['p4ss', 't0k', 'h4sh', 'c5rf', 'secret-cookie', 'secret-bearer']) assert.ok(!all.includes(secret), secret);
+    for (const secret of ['p4ss', 't0k', 'h4sh', 'c5rf', 'secret-cookie', 'secret-bearer', 'pr0xy-top', 'pr0xy-nested']) assert.ok(!all.includes(secret), secret);
+  });
+
+  it('AP-SEC-06: the redaction list names the proxy token in request headers', () => {
+    assert.ok(LOG_REDACT_PATHS.includes('req.headers["x-ap-proxy-token"]'));
   });
 });
 

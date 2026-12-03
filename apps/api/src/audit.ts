@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import type { FastifyRequest } from 'fastify';
+import { clientAddress } from './http/client-address.js';
 import type { Database } from './db/client.js';
 import { auditLog } from './db/schema/index.js';
 
@@ -19,7 +20,7 @@ export type AuditChange = {
  * before/after data. Callers pass business fields only, never credentials or tokens.
  */
 export async function recordAudit(db: Pick<Database, 'insert'>, request: FastifyRequest, change: AuditChange) {
-  await recordAuditAs(db, { userId: request.auth?.user.id ?? null, ip: request.ip }, change);
+  await recordAuditAs(db, { userId: request.auth?.user.id ?? null, ip: clientAddress(request) }, change);
 }
 
 /** The same record for work that runs outside a request handler (AP-038C2B archive import), with an explicit actor. */

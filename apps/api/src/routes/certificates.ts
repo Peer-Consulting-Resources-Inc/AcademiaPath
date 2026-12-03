@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { clientAddress } from '../http/client-address.js';
 import { recordAudit } from '../audit.js';
 import { notifyUsers } from '../messaging/notify.js';
 import { canAsCourseRole, canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
@@ -525,7 +526,7 @@ export const certificateRoutes: FastifyPluginAsync = async (app) => {
     '/certificates/verify/:token',
     {
       schema: { params: verifyParamsSchema, response: { 200: verificationSchema } },
-      config: { rateLimit: { max: 60, timeWindow: 60_000, keyGenerator: (request: { ip: string }) => `verify:${request.ip}` } },
+      config: { rateLimit: { max: 60, timeWindow: 60_000, keyGenerator: (request: FastifyRequest) => `verify:${clientAddress(request)}` } },
     },
     async (request, reply) => {
       reply.header('cache-control', 'no-store');
