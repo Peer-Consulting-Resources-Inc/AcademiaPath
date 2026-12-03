@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.38.0
+  version: 0.39.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -402,7 +402,9 @@ paths:
       description: |
         Verifies the credentials and starts a server-side session, set as an HttpOnly cookie.
         Unknown emails, wrong passwords and inactive accounts all receive the same `401` response.
-        Rate limited per client IP address and email. Any session cookie already presented is revoked.
+        Rate limited per client IP address and email (`LOGIN_RATE_LIMIT_MAX` attempts per
+        `LOGIN_RATE_LIMIT_WINDOW_MINUTES`), counted across all API instances (AP-P1-CLOSE); beyond it `429 RATE_LIMITED`.
+        Any session cookie already presented is revoked.
       tags:
         - Authentication
       security: []
@@ -485,7 +487,8 @@ paths:
         Returns the name and email of the pending account an activation token belongs to, so the
         activation page can show whom it activates. The token is sent in the body, never in a URL,
         so it does not appear in server or proxy logs. Invalid, expired, used and revoked tokens all
-        receive the same `400 INVITATION_INVALID`. Rate limited per client IP address.
+        receive the same `400 INVITATION_INVALID`. Rate limited per client IP address, counted across all API
+        instances.
       tags:
         - Authentication
       security: []
@@ -521,7 +524,8 @@ paths:
         without a password; the token is claimed atomically, so it can never be used twice. Other
         open activation links of the account are revoked. Does not sign in: the user then signs in
         normally. Audited as `account.activated` (never with the token or password). Rate limited per
-        client IP address. Activation never resets the password of an activated account.
+        client IP address, counted across all API instances. Activation never resets the password of an activated
+        account.
       tags:
         - Authentication
       security: []
@@ -3580,6 +3584,11 @@ paths:
         100 folders per unit and 1000 activities. Fields this version does not know are listed in
         `unsupportedFields` and ignored.
 
+        The body must be a JSON object whose known top-level fields (`CoursePackageUpload`) each have their JSON type,
+        checked as sent (no type conversion). Another JSON value, or a known top-level field of another type, gets
+        `400 VALIDATION_ERROR` with `errors` naming the field (AP-P1-CLOSE). Unknown top-level fields are accepted and
+        listed in `unsupportedFields`. Missing fields and unsupported values are explained in the preview.
+
         The preview lists what cannot be imported (`skipped`): document activities (version 1 packages never
         contain files; see AP-040) and activity types that are not portable yet. An import with skipped
         activities needs `acknowledgeSkipped`. Malformed JSON gets 400 `BAD_REQUEST`; a larger body 413.
@@ -3592,7 +3601,7 @@ paths:
         content:
           application/json:
             schema:
-              description: The course package file (any JSON value is accepted and validated).
+              $ref: "#/components/schemas/CoursePackageUpload"
       responses:
         "200":
           description: The preview (`valid` false lists every problem in `errors`).
@@ -7047,6 +7056,9 @@ components:
             status: 400
             detail: Request validation failed.
             code: VALIDATION_ERROR
+            errors:
+              - field: /body/password
+                code: minLength
     Unauthorized:
       description: |
         `code` is `INVALID_CREDENTIALS` for failed sign-in (generic; does not reveal whether the email
@@ -7398,6 +7410,56 @@ components:
       properties:
         csrfToken:
           type: string
+    FieldError:
+      type: object
+      description: |
+        One request-schema failure (AP-P1-CLOSE). Never contains the value sent, the name of an unknown property
+        (that is reported on the object holding it) or the validator's own message.
+      required:
+        - field
+        - code
+      additionalProperties: false
+      properties:
+        field:
+          type: string
+          description: |
+            JSON Pointer (RFC 6901) into the request, starting with the part: `/body`, `/querystring`, `/params` or
+            `/headers` (for example `/body/password` or `/body/preferences/0/enabled`).
+        code:
+          type: string
+          description: The schema rule that failed, for example `required`, `type`, `minLength`, `maxLength`, `format`, `enum` or `additionalProperties`.
+    CoursePackageUpload:
+      type: object
+      description: |
+        The course package file sent to the import preview (AP-P1-CLOSE): a `CoursePackage` as exported, whose
+        version 1 top-level fields each have their JSON type. Nothing is required here; the preview explains what is
+        missing or unsupported, and checks every nested value. Other top-level fields are accepted and listed in the
+        preview's `unsupportedFields`, never imported.
+      additionalProperties: true
+      properties:
+        format:
+          type: string
+        formatVersion:
+          type: integer
+        exportedAt:
+          type: string
+        contentHash:
+          type: string
+        source:
+          type: object
+        course:
+          type: object
+        assets:
+          type: array
+          items: {}
+        warnings:
+          type: array
+          items: {}
+        excludedData:
+          type: array
+          items: {}
+        counts:
+          type: object
     ProblemDetails:
       type: object
       description: |
@@ -7427,6 +7489,14 @@ components:
         instance:
           type: string
           format: uri-reference
+        errors:
+          type: array
+          maxItems: 20
+          description: |
+            AP-P1-CLOSE: present on `400 VALIDATION_ERROR` responses from request-schema validation (not on other
+            problems): which fields failed and which rule, at most 20 entries.
+          items:
+            $ref: "#/components/schemas/FieldError"
         code:
           type: string
           description: Application-specific error code.

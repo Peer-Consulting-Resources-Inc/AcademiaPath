@@ -175,7 +175,10 @@ describe('cloud demo seed on PostgreSQL', { skip: testServerUrl ? false : 'TEST_
     output.push(...lines);
     return { code, text: lines.join('\n'), lines };
   };
-  /** Row count and content hash of every table except those listed. */
+  /**
+   * Row count and content hash of every table except those listed. Sign-ins (by the seed itself and by the checks
+   * here) leave sessions, audit entries and, since AP-P1-CLOSE, shared sign-in attempt counters (`auth_rate_limits`).
+   */
   const fingerprint = async (except: string[] = []) => {
     const rows = await q<{ table_name: string; h: string }>(
       `SELECT t.table_name,
@@ -293,12 +296,12 @@ describe('cloud demo seed on PostgreSQL', { skip: testServerUrl ? false : 'TEST_
   });
 
   it('a second create run creates nothing, changes no record and keeps every password', async () => {
-    const before = await fingerprint(['audit_log', 'sessions']);
+    const before = await fingerprint(['audit_log', 'sessions', 'auth_rate_limits']);
     const result = await run('create');
     assert.equal(result.code, EXIT.ok, result.text);
     assert.ok(counts(result.text).length > 10 && counts(result.text).every((created) => created === 0), 'nothing created');
     assert.match(result.text, /admin@academiapath\.example.*existing, password unchanged/);
-    assert.deepEqual(await fingerprint(['audit_log', 'sessions']), before);
+    assert.deepEqual(await fingerprint(['audit_log', 'sessions', 'auth_rate_limits']), before);
   });
 
   it('create never replaces an existing password: new credentials are reported as not applied', async () => {
@@ -315,7 +318,7 @@ describe('cloud demo seed on PostgreSQL', { skip: testServerUrl ? false : 'TEST_
   it('reset-credentials replaces only the five role passwords and ends their open sessions', async () => {
     const open = await signInAs('student@academiapath.example', credentials['student@academiapath.example']!);
     assert.equal((await open.call('GET', '/me')).status, 200);
-    const before = await fingerprint(['user_credentials', 'sessions', 'audit_log']);
+    const before = await fingerprint(['user_credentials', 'sessions', 'audit_log', 'auth_rate_limits']);
     const [learners] = await q<{ n: number }>("SELECT count(*)::int AS n FROM user_credentials c JOIN users u ON u.id = c.user_id WHERE u.email LIKE 'learner.%'");
     const previous = credentials;
     credentials = newCredentials();
@@ -329,7 +332,7 @@ describe('cloud demo seed on PostgreSQL', { skip: testServerUrl ? false : 'TEST_
       assert.equal(await statusOf(email, previous[email]!), 401, `${email}: old password rejected`);
       assert.equal(await statusOf(email, credentials[email]!), 200, `${email}: new password accepted`);
     }
-    assert.deepEqual(await fingerprint(['user_credentials', 'sessions', 'audit_log']), before, 'nothing else changed');
+    assert.deepEqual(await fingerprint(['user_credentials', 'sessions', 'audit_log', 'auth_rate_limits']), before, 'nothing else changed');
     const [learnersAfter] = await q<{ n: number }>("SELECT count(*)::int AS n FROM user_credentials c JOIN users u ON u.id = c.user_id WHERE u.email LIKE 'learner.%'");
     assert.equal(learnersAfter!.n, learners!.n);
   });

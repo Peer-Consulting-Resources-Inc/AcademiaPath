@@ -3,6 +3,68 @@ import { codeSchema } from './course-schemas.js';
 // JSON schemas mirroring the AP-038B course import endpoints in packages/contract/openapi.yaml.
 
 const uuid = { type: 'string', format: 'uuid' } as const;
+
+/**
+ * AP-P1-CLOSE: the preview request body. A package object whose known top-level fields (format version 1) each have
+ * the JSON type the exporter writes (none is required: a missing field is explained in the preview). Fields this
+ * version does not know, at the top level or nested, are accepted and listed in the preview's `unsupportedFields`
+ * by analyzePackage, never imported. analyzePackage still checks the content (supported format and version, every
+ * nested field, the content hash). Must stay in sync with CoursePackageUpload in openapi.yaml.
+ */
+export const coursePackageBodySchema = {
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    format: { type: 'string' },
+    formatVersion: { type: 'integer' },
+    exportedAt: { type: 'string' },
+    contentHash: { type: 'string' },
+    source: { type: 'object' },
+    course: { type: 'object' },
+    assets: { type: 'array' },
+    warnings: { type: 'array' },
+    excludedData: { type: 'array' },
+    counts: { type: 'object' },
+  },
+} as const;
+
+type TopLevelType = (typeof coursePackageBodySchema.properties)[keyof typeof coursePackageBodySchema.properties]['type'];
+const hasType: Record<TopLevelType, (value: unknown) => boolean> = {
+  string: (value) => typeof value === 'string',
+  integer: (value) => Number.isInteger(value),
+  object: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
+  array: (value) => Array.isArray(value),
+};
+type SchemaError = { keyword: string; instancePath: string; schemaPath: string; params: Record<string, unknown>; message: string };
+
+/**
+ * Checks a body against coursePackageBodySchema exactly as sent. Fastify's default validator coerces types (it would
+ * turn "1" into 1, or a string into a one-item array), which would change the package before it is analysed. Failures
+ * use the schema validator's error shape, so they become the usual 400 VALIDATION_ERROR with field errors. Unknown
+ * fields pass through unchanged, for analyzePackage to list in `unsupportedFields`.
+ */
+export function coursePackageBodyValidator() {
+  const { properties } = coursePackageBodySchema;
+  const validate = Object.assign(
+    (data: unknown): boolean => {
+      const errors: SchemaError[] = [];
+      if (!hasType.object(data)) {
+        errors.push({ keyword: 'type', instancePath: '', schemaPath: '#/type', params: { type: 'object' }, message: 'must be object' });
+      } else {
+        const body = data as Record<string, unknown>;
+        for (const [name, { type }] of Object.entries(properties)) {
+          if (Object.hasOwn(body, name) && !hasType[type](body[name])) {
+            errors.push({ keyword: 'type', instancePath: `/${name}`, schemaPath: `#/properties/${name}/type`, params: { type }, message: `must be ${type}` });
+          }
+        }
+      }
+      validate.errors = errors.length > 0 ? errors : null;
+      return errors.length === 0;
+    },
+    { errors: null as SchemaError[] | null },
+  );
+  return validate;
+}
 const nullableString = { type: ['string', 'null'] } as const;
 const issue = {
   type: 'object',

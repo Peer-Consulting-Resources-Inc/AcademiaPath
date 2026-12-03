@@ -567,7 +567,10 @@ describe('user management API (PostgreSQL)', { skip: testServerUrl ? false : 'TE
   it('rate limits activation attempts per client address', async () => {
     const limited = makeApp({ LOGIN_RATE_LIMIT_MAX: '1' });
     try {
-      const attempt = () => request(limited, 'POST', '/auth/activation/preview', { body: { token: 'y'.repeat(43) } });
+      // AP-P1-CLOSE: attempts are counted across instances (in the database), so this file's other activation
+      // requests from the default address would count here too; this client has its own address.
+      const attempt = () =>
+        limited.inject({ method: 'POST', url: '/api/v1/auth/activation/preview', headers: { origin: ORIGIN }, payload: { token: 'y'.repeat(43) }, remoteAddress: '198.51.100.31' });
       expectProblem(await attempt(), 400, 'INVITATION_INVALID');
       expectProblem(await attempt(), 400, 'INVITATION_INVALID');
       assert.equal((await attempt()).statusCode, 429);

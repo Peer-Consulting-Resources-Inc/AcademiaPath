@@ -124,6 +124,8 @@ export const notifications = pgTable(
     uniqueIndex('notifications_user_dedupe_unique').on(t.userId, t.dedupeKey),
     index('notifications_user_event_idx').on(t.userId, t.eventAt),
     index('notifications_dedupe_idx').on(t.dedupeKey),
+    // AP-P1-CLOSE: a course's notifications (and the course foreign key) without scanning everyone's notifications.
+    index('notifications_course_id_idx').on(t.courseId),
     check('notifications_dedupe_check', sql`char_length(${t.dedupeKey}) BETWEEN 1 AND 200`),
   ],
 );

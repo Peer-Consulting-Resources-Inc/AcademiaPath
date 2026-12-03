@@ -7,7 +7,7 @@ import { courses, programs, terms } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
 import { analyzePackage, IMPORT_MAX_BYTES, type PackageAnalysis, type VersionPreference } from '../portability/course-import.js';
 import { reconstructCourse } from '../portability/course-reconstruct.js';
-import { importCreateSchema, importPreviewSchema, importResultSchema } from './course-import-schemas.js';
+import { coursePackageBodySchema, coursePackageBodyValidator, importCreateSchema, importPreviewSchema, importResultSchema } from './course-import-schemas.js';
 
 type CreateBody = {
   package: Record<string, unknown>;
@@ -42,7 +42,14 @@ export const courseImportRoutes: FastifyPluginAsync = async (app) => {
   const { db } = app;
   const adminWrite = { preValidation: [app.requireAuth, app.requireCsrf, app.requireAdministrator], bodyLimit: BODY_LIMIT };
 
-  app.post('/course-imports/preview', { ...adminWrite, schema: { response: { 200: importPreviewSchema } } }, async (request) => analyzePackage(request.body).preview);
+  // AP-P1-CLOSE: the body is a package object whose known top-level fields have their JSON types (checked without type
+  // coercion); analyzePackage still checks everything in it and lists unknown fields in `unsupportedFields`.
+  const packageBody = coursePackageBodyValidator();
+  app.post(
+    '/course-imports/preview',
+    { ...adminWrite, schema: { body: coursePackageBodySchema, response: { 200: importPreviewSchema } }, validatorCompiler: () => packageBody },
+    async (request) => analyzePackage(request.body).preview,
+  );
 
   app.post<{ Body: CreateBody }>(
     '/course-imports',
