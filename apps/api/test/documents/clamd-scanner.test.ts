@@ -122,7 +122,7 @@ describe('clamd adapter (AP-040E, synthetic daemon)', () => {
     assert.equal(daemon.connections, 0);
   });
 
-  it('concurrent scans: at most maxConcurrent at once, every result correct; a scan that cannot get a slot in time times out', async () => {
+  it('concurrent scans: at most maxConcurrent at once, every result correct; a scan that cannot get a slot in time times out', { timeout: 15_000 }, async () => {
     daemon.reset();
     daemon.delayMs = 120;
     const shared = scanner({ maxConcurrent: 2, timeoutMs: 5_000 });
@@ -135,27 +135,46 @@ describe('clamd adapter (AP-040E, synthetic daemon)', () => {
     assert.ok(daemon.maxActive <= 2, `never more than two scans at once (saw ${daemon.maxActive})`);
     assert.equal(daemon.streams.length, 6);
 
-    // Deterministic: with two slots and a daemon that never answers, exactly two scans connect; the third waits for a
-    // slot until its deadline and never connects.
+    // Deterministic whatever the load (AP-QA-08): with a daemon that never answers, the scans holding the slots end only
+    // when the test releases them, after the daemon has received them, so a scan waiting for a slot always reaches its
+    // own deadline first and never connects. (Before, every scan had the same 300 ms timeout and the waiting scan had to
+    // time out before a holder freed its slot. Node may run a timer up to 1 ms before Date.now() reaches its target, so a
+    // holder could free its slot while the waiting scan still had time left; that scan then connected, about once in a
+    // hundred runs.)
+    const timedOut = { status: 'timeout', scanner: 'clamd', reason: 'deadline' };
     daemon.reset();
     daemon.behaviour = 'hang';
-    const twoSlots = scanner({ maxConcurrent: 2, timeoutMs: 300 });
-    const stuck = await Promise.all([twoSlots.scan(clean), twoSlots.scan(clean), twoSlots.scan(clean)]);
+    const twoSlots = scanner({ maxConcurrent: 2, timeoutMs: 5_000 });
+    const releaseBoth = new AbortController();
+    const holders = Promise.all([twoSlots.scan(clean, undefined, { signal: releaseBoth.signal }), twoSlots.scan(clean, undefined, { signal: releaseBoth.signal })]);
+    await daemon.scansStarted(2);
+    const started = Date.now();
+    assert.deepEqual(await twoSlots.scan(clean, undefined, { deadline: started + 200 }), timedOut, 'no slot within its deadline');
+    assert.ok(Date.now() - started < 3_000, 'it gave up at its own deadline, not when a slot was freed');
+    releaseBoth.abort();
     assert.deepEqual(
-      stuck.map((result) => result.status),
-      ['timeout', 'timeout', 'timeout'],
+      (await holders).map((result) => result.status),
+      ['timeout', 'timeout'],
     );
     assert.equal(daemon.scans, 2, 'both slots were used at once, and no more');
 
+    // A slot freed after a waiting scan's deadline, before that scan's own timer could run, is not used: no connection
+    // is opened that could not finish. Holding the event loop past the deadline makes that order certain.
     daemon.reset();
     daemon.behaviour = 'hang';
-    const busy = scanner({ maxConcurrent: 1, timeoutMs: 300 });
-    const outcomes = await Promise.all([busy.scan(clean), busy.scan(clean)]);
-    assert.deepEqual(
-      outcomes.map((result) => result.status),
-      ['timeout', 'timeout'],
-    );
-    assert.equal(daemon.connections, 1, 'the second scan never got a slot');
+    const busy = scanner({ maxConcurrent: 1, timeoutMs: 5_000 });
+    const releaseOne = new AbortController();
+    const holder = busy.scan(clean, undefined, { signal: releaseOne.signal });
+    await daemon.scansStarted(1);
+    const deadline = Date.now() + 20;
+    const late = busy.scan(clean, undefined, { deadline });
+    while (Date.now() <= deadline) {
+      // The waiting scan's timer cannot run while this loop holds the event loop.
+    }
+    releaseOne.abort();
+    assert.deepEqual(await Promise.all([holder, late]), [timedOut, timedOut]);
+    await sleep(50); // time for the daemon to accept a connection, had one been opened
+    assert.equal(daemon.connections, 1, 'the slot freed after its deadline was not used');
   });
 
   it('works over a Unix socket, and answers PING', async () => {

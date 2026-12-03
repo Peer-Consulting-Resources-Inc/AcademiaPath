@@ -110,6 +110,9 @@ describe('course archive import confirmation (AP-038C2F)', () => {
     const imports = countImports(page);
     await page.route(`**${AVAILABILITY_URL}`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: false }) }));
     await check(page, await exported());
+    // The import section asks whether imports are enabled only once the report is shown, and is 'checking' until the
+    // answer arrives: wait for the settled state before reading it (AP-QA-08).
+    await page.locator('[data-archive-import="unavailable"]').waitFor();
     assert.equal(await importState(page), 'unavailable');
     await page.locator('[data-archive-import-unavailable]').getByText(EN.archive.import.unavailable).waitFor();
     for (const name of [EN.archive.import.review, EN.archive.import.confirm]) assert.equal(await page.getByRole('button', { name }).count(), 0, name);
@@ -237,7 +240,14 @@ describe('course archive import confirmation (AP-038C2F)', () => {
       form.append('termId', term.id);
       form.append('code', 'ZZ-ARC-UI-ROLE');
       form.append('file', new Blob([new Uint8Array(await exported())], { type: 'application/zip' }), 'course.zip');
-      const res = await fetch(`${BASE}${IMPORT_URL}`, { method: 'POST', headers: { cookie, origin: BASE, 'x-csrf-token': csrfToken }, body: form });
+      // The form is sent in one write (AP-QA-08). The API refuses before reading the body, and the web proxy then closes
+      // a request it has not fully received. Sent as FormData, fetch streams the form part by part and could still be
+      // uploading at that moment; it then failed with EPIPE/ECONNRESET ("fetch failed") instead of returning the 403.
+      // Encoded into one buffer (a few KB), the request reaches the proxy complete, so the refusal is always read.
+      const encoded = new Response(form);
+      const body = new Uint8Array(await encoded.arrayBuffer());
+      const headers = { cookie, origin: BASE, 'x-csrf-token': csrfToken, 'content-type': encoded.headers.get('content-type')! };
+      const res = await fetch(`${BASE}${IMPORT_URL}`, { method: 'POST', headers, body });
       assert.equal(res.status, 403, role);
     }
     assert.equal(await coursesWithCode('ZZ-ARC-UI-ROLE'), 0);
