@@ -5,6 +5,9 @@ name: Deploy to Cloud Run (demo)
 # label app=academiapath, so it stays separate from the ITIL resources in the same project.
 #
 # Required GitHub secret: GCP_SA_KEY (JSON key of academiapath-deployer@elearning-514315.iam.gserviceaccount.com).
+# Optional GitHub secret: API_PROXY_TOKEN (AP-SEC-06; `openssl rand -hex 32`). When set, the web app forwards each
+# browser's address to the API with it, so rate limits and audit records are per client; when empty or missing, neither
+# service gets it and every proxied request shares one address, as before. See infra/README.md.
 # Required in Secret Manager: academiapath-db-url (DATABASE_URL through the Cloud SQL socket).
 
 on:
@@ -90,12 +93,31 @@ jobs:
           echo "APP_ORIGINS=${APP_ORIGINS}" >> "$GITHUB_ENV"
           echo "API accepts browser requests from: ${APP_ORIGINS}"
 
+      - name: Check the optional API proxy token
+        env:
+          API_PROXY_TOKEN: ${{ secrets.API_PROXY_TOKEN }}
+        run: |
+          # AP-SEC-06: hex only (it is placed in the services' environment lists) and at least 32 bytes. Never printed.
+          if [ -z "$API_PROXY_TOKEN" ]; then
+            echo "API_PROXY_TOKEN is not set: client addresses are not forwarded to the API."
+          elif [[ "$API_PROXY_TOKEN" =~ ^[0-9A-Fa-f]{64,}$ ]]; then
+            echo "API_PROXY_TOKEN is set: the web app forwards client addresses to the API."
+          else
+            echo "::error::The API_PROXY_TOKEN secret must be at least 64 hexadecimal characters (openssl rand -hex 32)."
+            exit 1
+          fi
+
       - name: Deploy API
+        env:
+          API_PROXY_TOKEN: ${{ secrets.API_PROXY_TOKEN }}
         run: |
           # ^@^ makes @ the separator between variables, because APP_ORIGINS is a comma-separated list.
           # ACCOUNT_INVITATION_DELIVERY=administrator_handoff (AP-DEMO-02): administrators may issue identity-confirmed,
           # single-use activation links (24 h at most) for pending accounts; see infra/README.md to switch it off.
           # GOOGLE_CLOUD_PROJECT (AP-OPS-04, not a secret): request log lines link to Cloud Trace in this project.
+          # API_PROXY_TOKEN (AP-SEC-06): only when the secret is set; otherwise the variable is left out (feature off).
+          PROXY_TOKEN_VAR=""
+          if [ -n "$API_PROXY_TOKEN" ]; then PROXY_TOKEN_VAR="@API_PROXY_TOKEN=${API_PROXY_TOKEN}"; fi
           gcloud run deploy "$API_SERVICE" \
             --image="$API_IMAGE" \
             --region="$REGION" \
@@ -103,7 +125,7 @@ jobs:
             --execution-environment=gen2 \
             --add-cloudsql-instances="$SQL_INSTANCE" \
             --set-secrets=DATABASE_URL=academiapath-db-url:latest \
-            --set-env-vars="^@^NODE_ENV=production@API_HOST=0.0.0.0@LOG_LEVEL=info@APP_ORIGINS=${APP_ORIGINS}@SESSION_TTL_HOURS=8@DOCUMENT_STORAGE_DIR=/mnt/documents@DOCUMENT_MAX_UPLOAD_MB=10@ACCOUNT_INVITATION_DELIVERY=administrator_handoff@GOOGLE_CLOUD_PROJECT=${PROJECT_ID}" \
+            --set-env-vars="^@^NODE_ENV=production@API_HOST=0.0.0.0@LOG_LEVEL=info@APP_ORIGINS=${APP_ORIGINS}@SESSION_TTL_HOURS=8@DOCUMENT_STORAGE_DIR=/mnt/documents@DOCUMENT_MAX_UPLOAD_MB=10@ACCOUNT_INVITATION_DELIVERY=administrator_handoff@GOOGLE_CLOUD_PROJECT=${PROJECT_ID}${PROXY_TOKEN_VAR}" \
             --clear-volume-mounts --clear-volumes \
             --add-volume=name=documents,type=cloud-storage,bucket="$DOCUMENTS_BUCKET" \
             --add-volume-mount=volume=documents,mount-path=/mnt/documents \
@@ -113,13 +135,19 @@ jobs:
             --allow-unauthenticated
 
       - name: Deploy web
+        env:
+          API_PROXY_TOKEN: ${{ secrets.API_PROXY_TOKEN }}
         run: |
+          # AP-SEC-06: CLIENT_IP_PROXY_HOPS=1 forwards the right-most X-Forwarded-For entry, the one Google's front end
+          # appends for the run.app URL (2 behind an external Application Load Balancer; see infra/README.md).
+          PROXY_TOKEN_VAR=""
+          if [ -n "$API_PROXY_TOKEN" ]; then PROXY_TOKEN_VAR=",API_PROXY_TOKEN=${API_PROXY_TOKEN}"; fi
           gcloud run deploy "$WEB_SERVICE" \
             --image="$WEB_IMAGE" \
             --region="$REGION" \
             --service-account="$RUNTIME_SA" \
             --port=3000 \
-            --set-env-vars="NODE_ENV=production,API_ORIGIN=${API_URL},DOCUMENT_MAX_UPLOAD_MB=10" \
+            --set-env-vars="NODE_ENV=production,API_ORIGIN=${API_URL},DOCUMENT_MAX_UPLOAD_MB=10,CLIENT_IP_PROXY_HOPS=1${PROXY_TOKEN_VAR}" \
             --min-instances=0 --max-instances=3 \
             --memory=1Gi \
             --labels=app=academiapath \

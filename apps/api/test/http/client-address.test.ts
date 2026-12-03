@@ -1,8 +1,8 @@
 /**
  * AP-SEC-06: the real client address behind the web proxy, for rate limits, audit records and request logs.
  *
- * - TRUST_PROXY accepts a hop count: with `1` (Cloud Run), `request.ip` is the right-most X-Forwarded-For entry, the one
- *   Google's front end appends; entries a client puts further left are never used.
+ * - TRUST_PROXY stays as it was (unset in the deployment; hop counts refused): X-Forwarded-For is never used by
+ *   itself, so a client cannot choose its address by sending one.
  * - The web app calls the API for the browser and forwards the browser's address in X-AP-Client-IP with the shared
  *   X-AP-Proxy-Token. `clientAddress(request)` uses that address only when the token matches API_PROXY_TOKEN (at least
  *   32 bytes, compared in constant time) and the address is a plain IPv4/IPv6 literal; otherwise both headers are
@@ -35,16 +35,12 @@ const V6 = '2001:db8::7';
 const PEER = '127.0.0.1';
 
 const proxied = (address: string, token = TOKEN) => ({ 'x-ap-client-ip': address, 'x-ap-proxy-token': token });
-type LogLine = Record<string, unknown> & { msg?: string; req?: { remoteAddress?: string } };
+type LogLine = Record<string, unknown> & { level?: number; msg?: string; req?: { remoteAddress?: string } };
 
 describe('client address configuration (AP-SEC-06, unit)', () => {
-  it('TRUST_PROXY accepts a hop count from 1 to 9, trusted proxy IPs/CIDRs or false; never true', () => {
+  it('TRUST_PROXY still refuses hop counts and "true" (unchanged by AP-SEC-06)', () => {
     assert.equal(loadConfig({}).trustProxy, false);
-    assert.equal(loadConfig({ TRUST_PROXY: '1' }).trustProxy, 1);
-    assert.equal(loadConfig({ TRUST_PROXY: ' 2 ' }).trustProxy, 2);
-    assert.equal(loadConfig({ TRUST_PROXY: '0' }).trustProxy, false, 'no hop is trusted');
-    assert.equal(loadConfig({ TRUST_PROXY: '10.0.0.0/8' }).trustProxy, '10.0.0.0/8');
-    for (const bad of ['10', '01', '-1', '1.5', 'true']) assert.throws(() => loadConfig({ TRUST_PROXY: bad }), /TRUST_PROXY/, bad);
+    for (const bad of ['1', '2', 'true']) assert.throws(() => loadConfig({ TRUST_PROXY: bad }), /TRUST_PROXY/, bad);
   });
 
   it('API_PROXY_TOKEN turns the forwarded client address on only with at least 32 bytes', () => {
@@ -88,7 +84,7 @@ describe('clientAddress(request) (AP-SEC-06, no database)', () => {
 
   it('ignores both headers without the matching token: missing, wrong, repeated, or none configured', async () => {
     const address = await makeApp({ API_PROXY_TOKEN: TOKEN });
-    for (const headers of [
+    const cases: Array<Record<string, string | string[]>> = [
       { 'x-ap-client-ip': A },
       proxied(A, OTHER_TOKEN),
       proxied(A, TOKEN.slice(0, -1)),
@@ -97,10 +93,11 @@ describe('clientAddress(request) (AP-SEC-06, no database)', () => {
       proxied(A, ''),
       { 'x-ap-client-ip': A, 'x-ap-proxy-token': [TOKEN, TOKEN] },
       { 'x-ap-client-ip': [A, B], 'x-ap-proxy-token': TOKEN },
-    ]) {
+    ];
+    for (const headers of cases) {
       assert.deepEqual(await address(headers), { address: PEER, ip: PEER }, JSON.stringify(headers));
     }
-    for (const env of [{}, { API_PROXY_TOKEN: TOKEN.slice(0, 31) }]) {
+    for (const env of [{}, { API_PROXY_TOKEN: TOKEN.slice(0, 31) }] as Array<Record<string, string>>) {
       const unconfigured = await makeApp(env);
       assert.deepEqual(await unconfigured(proxied(A, env.API_PROXY_TOKEN ?? TOKEN)), { address: PEER, ip: PEER }, JSON.stringify(env));
     }
@@ -113,18 +110,26 @@ describe('clientAddress(request) (AP-SEC-06, no database)', () => {
     }
   });
 
-  it('TRUST_PROXY=1: the right-most X-Forwarded-For entry, never one a client put further left', async () => {
-    const address = await makeApp({ TRUST_PROXY: '1', API_PROXY_TOKEN: TOKEN });
-    assert.deepEqual(await address({ 'x-forwarded-for': A }), { address: A, ip: A });
-    assert.deepEqual(await address({ 'x-forwarded-for': `${B}, ${A}` }), { address: A, ip: A }, 'a spoofed left-most entry is ignored');
-    assert.deepEqual(await address({ 'x-forwarded-for': `198.51.100.1, ${B}, ${A}` }), { address: A, ip: A });
-    assert.deepEqual(await address({}), { address: PEER, ip: PEER }, 'without the header: the connecting peer');
-    // Through the web app: X-Forwarded-For ends with the web app's own address; the forwarded browser address wins.
-    assert.deepEqual(await address({ 'x-forwarded-for': `${B}, 198.51.100.9`, ...proxied(A) }), { address: A, ip: '198.51.100.9' });
-    assert.deepEqual(await address({ 'x-forwarded-for': `${B}, 198.51.100.9`, ...proxied(A, OTHER_TOKEN) }), { address: '198.51.100.9', ip: '198.51.100.9' });
-    // Without TRUST_PROXY, X-Forwarded-For is not used at all.
-    const direct = await makeApp({});
-    assert.deepEqual(await direct({ 'x-forwarded-for': A }, '192.0.2.10'), { address: '192.0.2.10', ip: '192.0.2.10' });
+  it('X-Forwarded-For is never used by itself: a client cannot choose its address', async () => {
+    const address = await makeApp({ API_PROXY_TOKEN: TOKEN });
+    assert.deepEqual(await address({ 'x-forwarded-for': A }, '192.0.2.10'), { address: '192.0.2.10', ip: '192.0.2.10' });
+    assert.deepEqual(await address({ 'x-forwarded-for': `${B}, ${A}` }), { address: PEER, ip: PEER });
+    // Through the web app, the forwarded address wins whatever X-Forwarded-For says.
+    assert.deepEqual(await address({ 'x-forwarded-for': `${B}, 198.51.100.9`, ...proxied(A) }), { address: A, ip: PEER });
+  });
+
+  it('says once at startup whether forwarded addresses are used, never the token', async () => {
+    const startupLines = async (env: Record<string, string>) => {
+      const lines: LogLine[] = [];
+      await makeApp(env, lines);
+      return lines.filter((line) => String(line.msg).startsWith('Client addresses:')).map((line) => [line.level, line.msg, line.forwardedByWebProxy]);
+    };
+    assert.deepEqual(await startupLines({ API_PROXY_TOKEN: TOKEN }), [[30, 'Client addresses: addresses forwarded by the web proxy are used', true]]);
+    assert.deepEqual(await startupLines({}), [[30, 'Client addresses: API_PROXY_TOKEN is not set, so addresses forwarded by the web proxy are ignored', false]]);
+    const short = TOKEN.slice(0, 31);
+    const lines = await startupLines({ API_PROXY_TOKEN: short });
+    assert.deepEqual(lines, [[40, 'Client addresses: API_PROXY_TOKEN is shorter than 32 bytes, so addresses forwarded by the web proxy are ignored', false]]);
+    assert.ok(!JSON.stringify(lines).includes(short) && !JSON.stringify(lines).includes(TOKEN));
   });
 
   it('request log lines carry the client address, and the proxy token is never logged', async () => {
@@ -163,9 +168,10 @@ describe('client address for rate limits and audit records (AP-SEC-06, PostgreSQ
   };
   const login = (app: ReturnType<typeof buildApp>, email: string, headers: Record<string, string> = {}, password = 'wrong-password') =>
     app.inject({ method: 'POST', url: '/api/v1/auth/login', headers: { origin: ORIGIN, ...headers }, payload: { email, password } });
-  const statuses = async (responses: Array<Promise<LightMyRequestResponse>>) => {
+  /** Status codes of attempts made one after another (in order, never concurrently). */
+  const statuses = async (attempts: Array<() => Promise<LightMyRequestResponse>>) => {
     const result: number[] = [];
-    for (const response of responses) result.push((await response).statusCode);
+    for (const attempt of attempts) result.push((await attempt()).statusCode);
     return result;
   };
   const auditedIps = async (action: string, entityId: string) =>
@@ -184,7 +190,7 @@ describe('client address for rate limits and audit records (AP-SEC-06, PostgreSQ
     const app = makeApp({ API_PROXY_TOKEN: TOKEN });
     const { email } = await createAccount();
     const fromA = () => login(app, email, proxied('203.0.113.31'));
-    assert.deepEqual(await statuses([fromA(), fromA(), fromA(), fromA()]), [401, 401, 401, 429]);
+    assert.deepEqual(await statuses([fromA, fromA, fromA, fromA]), [401, 401, 401, 429]);
     assert.equal((await login(app, email, proxied('203.0.113.31'), PASSWORD)).statusCode, 429, 'A stays locked out, even with the right password');
     assert.equal((await login(app, email, proxied('203.0.113.32'))).statusCode, 401, 'B still gets its own attempts');
     assert.equal((await login(app, email, proxied('203.0.113.32'), PASSWORD)).statusCode, 200, 'and B can sign in');
@@ -202,7 +208,7 @@ describe('client address for rate limits and audit records (AP-SEC-06, PostgreSQ
       const { email } = await createAccount();
       // Every attempt claims a different client address; they are all counted together, for the connecting peer.
       assert.deepEqual(
-        await statuses(['203.0.113.41', '203.0.113.42', '203.0.113.43', '203.0.113.44'].map((address) => login(app, email, headers(address)))),
+        await statuses(['203.0.113.41', '203.0.113.42', '203.0.113.43', '203.0.113.44'].map((address) => () => login(app, email, headers(address)))),
         [401, 401, 401, 429],
         JSON.stringify(env),
       );
@@ -212,21 +218,20 @@ describe('client address for rate limits and audit records (AP-SEC-06, PostgreSQ
   it('a malformed forwarded address is ignored, even with the token', async () => {
     const app = makeApp({ API_PROXY_TOKEN: TOKEN });
     const { email } = await createAccount();
-    assert.deepEqual(await statuses(['not-an-ip', `${A}, ${B}`, '203.0.113.300', 'fe80::1%eth0'].map((bad) => login(app, email, proxied(bad)))), [401, 401, 401, 429]);
+    assert.deepEqual(await statuses(['not-an-ip', `${A}, ${B}`, '203.0.113.300', 'fe80::1%eth0'].map((bad) => () => login(app, email, proxied(bad)))), [401, 401, 401, 429]);
   });
 
-  it('TRUST_PROXY=1: a spoofed left-most X-Forwarded-For entry never changes the key; the right-most one does', async () => {
-    const app = makeApp({ TRUST_PROXY: '1' });
+  it('a spoofed X-Forwarded-For never creates a new bucket (callers of the API URL itself share one)', async () => {
+    const app = makeApp({ API_PROXY_TOKEN: TOKEN });
     const { email } = await createAccount();
     const via = (forwarded: string) => login(app, email, { 'x-forwarded-for': forwarded });
-    assert.deepEqual(await statuses([via('192.0.2.1, 203.0.113.51'), via('192.0.2.2, 203.0.113.51'), via('203.0.113.51'), via('192.0.2.3, 203.0.113.51')]), [401, 401, 401, 429]);
-    assert.equal((await via('203.0.113.51, 203.0.113.52')).statusCode, 401, 'another right-most address has its own attempts');
+    assert.deepEqual(await statuses(['192.0.2.1', '192.0.2.2, 203.0.113.51', '203.0.113.52', '192.0.2.3'].map((forwarded) => () => via(forwarded))), [401, 401, 401, 429]);
   });
 
   it('activation limits are per client address too', async () => {
     const app = makeApp({ API_PROXY_TOKEN: TOKEN, LOGIN_RATE_LIMIT_MAX: '1' });
     const attempt = (address: string) => app.inject({ method: 'POST', url: '/api/v1/auth/activation/preview', headers: { origin: ORIGIN, ...proxied(address) }, payload: { token: 'y'.repeat(43) } });
-    assert.deepEqual(await statuses([attempt('203.0.113.61'), attempt('203.0.113.61'), attempt('203.0.113.61')]), [400, 400, 429]);
+    assert.deepEqual(await statuses([1, 2, 3].map(() => () => attempt('203.0.113.61'))), [400, 400, 429]);
     assert.equal((await attempt('203.0.113.62')).statusCode, 400, 'another client is not refused');
   });
 

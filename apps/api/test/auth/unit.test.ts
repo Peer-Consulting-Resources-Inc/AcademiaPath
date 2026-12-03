@@ -108,9 +108,7 @@ describe('configuration', () => {
     assert.equal(loadConfig({ TRUST_PROXY: '10.0.0.0/8, 192.168.1.10' }).trustProxy, '10.0.0.0/8,192.168.1.10');
     assert.equal(loadConfig({ TRUST_PROXY: '2001:db8::/32' }).trustProxy, '2001:db8::/32');
     assert.throws(() => loadConfig({ TRUST_PROXY: 'true' }), /TRUST_PROXY=true/);
-    // AP-SEC-06: a hop count (Cloud Run: 1), for deployments that only reach the API through that many proxies.
-    assert.equal(loadConfig({ TRUST_PROXY: '1' }).trustProxy, 1);
-    assert.throws(() => loadConfig({ TRUST_PROXY: '10' }), /hop count/);
+    assert.throws(() => loadConfig({ TRUST_PROXY: '1' }), /hop counts are not supported/);
     assert.throws(() => loadConfig({ TRUST_PROXY: 'proxy.internal' }), /invalid IP/);
     assert.throws(() => loadConfig({ TRUST_PROXY: '10.0.0.0/33' }), /invalid IP/);
   });

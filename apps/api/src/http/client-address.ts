@@ -6,9 +6,9 @@
  * the web app. The web app forwards its caller's address (the right-most X-Forwarded-For entry it received, the one
  * Google's front end appends) in X-AP-Client-IP, with the shared secret API_PROXY_TOKEN in X-AP-Proxy-Token. That
  * address is used only when the token matches (compared in constant time) and the address is a plain IPv4/IPv6
- * literal; otherwise both headers are ignored and `request.ip` is used (with TRUST_PROXY=1 on Cloud Run, the right-most
- * X-Forwarded-For entry; a client calling the API directly can therefore never choose its address). Without a token
- * of at least 32 bytes the headers are always ignored.
+ * literal; otherwise both headers are ignored and `request.ip` is used: the connecting peer (TRUST_PROXY stays unset in
+ * the deployment), so a client calling the API's own URL can never choose its address, and all such callers share one
+ * address. Without a token of at least 32 bytes the headers are always ignored.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';

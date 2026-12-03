@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { parseClientIpProxyHops } from './src/lib/api-forwarding';
 
 /**
  * Same-origin API proxy. The browser only ever calls `/api/*` on the web origin; Next.js forwards
@@ -55,6 +56,10 @@ const SECURITY_HEADERS = [
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
 ];
+
+// AP-SEC-06: an invalid CLIENT_IP_PROXY_HOPS stops the server at start (next start loads this file), like the
+// settings above, instead of silently forwarding no client address (see src/lib/api-forwarding.ts).
+parseClientIpProxyHops(process.env.CLIENT_IP_PROXY_HOPS);
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

@@ -39,13 +39,11 @@ export type AppConfig = {
   /** How long after posting an author may still edit their own forum topic or reply (AP-027). */
   forumEditWindowMinutes: number;
   /**
-   * Fastify `trustProxy`: false, a comma-separated list of trusted proxy IPs/CIDRs (X-Forwarded-For is honored only
-   * when the connecting peer is one of them), or (AP-SEC-06) a hop count from 1 to 9: `request.ip` is then the entry
-   * that many places from the right of X-Forwarded-For, so entries a client puts further left are never used. A hop
-   * count is only safe where every request reaches the API through exactly that many appending proxies: on Cloud Run
-   * (reached through its run.app URL) that is 1, Google's front end. Never `true` (trusts client-supplied headers).
+   * Fastify `trustProxy`: false, or a comma-separated list of trusted proxy IPs/CIDRs, so
+   * X-Forwarded-For is honored only when the connecting peer is a trusted proxy. Never `true`
+   * (trusts client-supplied headers) and never a hop count (cannot verify the peer).
    */
-  trustProxy: false | number | string;
+  trustProxy: false | string;
   /**
    * AP-SEC-06: the token shared with the web app (API_PROXY_TOKEN, at least 32 bytes), which lets the web app forward
    * its caller's address in X-AP-Client-IP (see http/client-address.ts). Null: the feature is off and both headers
@@ -306,17 +304,17 @@ function parseInvitationDelivery(raw: string | undefined, isProduction: boolean)
   return value;
 }
 
-function parseTrustProxy(raw: string | undefined): false | number | string {
+function parseTrustProxy(raw: string | undefined): false | string {
   const value = raw?.trim();
-  if (!value || value === 'false' || value === '0') return false;
+  if (!value || value === 'false') return false;
   if (value === 'true') {
     throw new Error(
-      'TRUST_PROXY=true would trust client-supplied X-Forwarded-For headers; set a hop count (1 on Cloud Run) or list the trusted proxy IPs/CIDRs instead',
+      'TRUST_PROXY=true would trust client-supplied X-Forwarded-For headers; list the trusted proxy IPs/CIDRs instead',
     );
   }
-  // AP-SEC-06: a hop count (1 on Cloud Run). Only for deployments that reach the API through exactly that many proxies.
-  if (/^[1-9]$/.test(value)) return Number(value);
-  if (/^[-+]?\d+(\.\d+)?$/.test(value)) throw new Error(`TRUST_PROXY hop count must be a whole number from 1 to 9 (got ${value})`);
+  if (/^\d+$/.test(value)) {
+    throw new Error('TRUST_PROXY hop counts are not supported (the connecting peer cannot be verified); list the trusted proxy IPs/CIDRs instead');
+  }
   const entries = value.split(',').map((entry) => entry.trim()).filter(Boolean);
   for (const entry of entries) {
     const [address = '', prefix] = entry.split('/');
