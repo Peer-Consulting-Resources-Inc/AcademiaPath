@@ -71,6 +71,8 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   // AP-NOTIF-01: an approved assignment of a student's course is due within 24 hours and not yet submitted
   // (created when the student loads their notifications; see messaging/reminders.ts).
   'deadline_reminder',
+  // AP-MEET-01: a recording was added to a published teaching session of a student's course.
+  'recording_available',
 ]);
 
 /**

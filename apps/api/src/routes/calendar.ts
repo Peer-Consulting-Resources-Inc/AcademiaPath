@@ -4,7 +4,7 @@ import { readAssignment } from '../assignments/model.js';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, isAdministrator, type CourseAccess } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
-import { FULL_VIEWER, NO_SESSION, resolveSession, saveUnits, sessionViews, unitIdsOf, type SessionInput, type SessionView, type SessionViewer } from '../calendar/sessions.js';
+import { FULL_VIEWER, NO_SESSION, resolveSession, saveUnits, sessionViewerOf, sessionViews, unitIdsOf, type SessionInput, type SessionView, type SessionViewer } from '../calendar/sessions.js';
 import { isCalendarDate, isValidTimeZone, nextDay, startOfDay } from '../calendar/time.js';
 import type { Database } from '../db/client.js';
 import { activities, calendarEvents, courses, enrollments, sections } from '../db/schema/index.js';
@@ -42,7 +42,7 @@ const forbidden = (detail: string) => new ApiProblem(403, 'FORBIDDEN', detail);
 const invalid = (detail: string) => new ApiProblem(422, 'EVENT_TIME_INVALID', detail);
 const courseColumns = { id: courses.id, title: courses.title, code: courses.code };
 /** A viewer without course access sees no hidden units, no unapproved activities and no unpublished links. */
-const RESTRICTED_VIEWER: SessionViewer = { hiddenUnits: false, unapprovedActivities: false, lockedSections: new Set(), anyJoinUrl: false };
+const RESTRICTED_VIEWER: SessionViewer = { hiddenUnits: false, unapprovedActivities: false, lockedSections: new Set(), anyJoinUrl: false, anyRecordings: false };
 const sessionNotAllowed = () => new ApiProblem(422, 'SESSION_NOT_ALLOWED', 'Only course events can be teaching sessions.');
 const sessionNumberTaken = () => new ApiProblem(409, 'SESSION_NUMBER_TAKEN', 'Another session of this course already has this number. Choose another number or cancel that session.');
 /** The partial unique index (course, session number) among events that are not cancelled. */
@@ -129,16 +129,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
   }
   const refOf = (access: CourseAccess): CourseRef => ({ id: access.course.id, title: access.course.title, code: access.course.code });
 
-  /** What the caller may see of sessions in this course (prerequisite locks are only read when an activity is linked). */
-  async function viewerOf(access: CourseAccess, needLocks: boolean): Promise<SessionViewer> {
-    const unapprovedActivities = canInCourse(access, 'content.viewUnapproved');
-    return {
-      hiddenUnits: canInCourse(access, 'sections.viewHidden'),
-      unapprovedActivities,
-      lockedSections: unapprovedActivities || !needLocks ? new Set() : await lockedSectionIds(db, access.course.id, access.userId),
-      anyJoinUrl: canInCourse(access, 'calendar.viewAll'),
-    };
-  }
+  const viewerOf = (access: CourseAccess, needLocks: boolean) => sessionViewerOf(db, access, needLocks);
   const linksActivity = (rows: readonly EventRecord[]) => rows.some((row) => row.sessionActivityId);
 
   /**

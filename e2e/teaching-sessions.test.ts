@@ -105,7 +105,7 @@ describe('hybrid teaching sessions', () => {
   });
 
   for (const locale of ['en', 'es'] as const) {
-    it(`${locale.toUpperCase()}: students see session number, mode, units, activity and the virtual class link at 390, 820 and 1440 px`, async () => {
+    it(`${locale.toUpperCase()}: students see session number, mode, units, activity and when the virtual class link opens at 390, 820 and 1440 px`, async () => {
       const c = MESSAGES[locale].communications.calendar;
       const s = c.session;
       for (const width of [390, 820, 1440]) {
@@ -115,8 +115,9 @@ describe('hybrid teaching sessions', () => {
         const kickoff = page.locator('[data-agenda] [data-event="Kick-off"]');
         assert.ok(await kickoff.getByText(s.number(1), { exact: true }).isVisible());
         assert.ok(await kickoff.getByText(s.modes.live_online, { exact: true }).isVisible());
-        const join = kickoff.getByRole('link', { name: s.join });
-        assert.deepEqual([await join.getAttribute('href'), await join.getAttribute('target'), await join.getAttribute('rel')], [JOIN, '_blank', 'noopener noreferrer']);
+        // AP-MEET-01: students get the join button from 15 minutes before the start (see class-recordings.test.ts).
+        assert.equal(await kickoff.locator('[data-join-class]').count(), 0, 'no join link before the window opens');
+        assert.ok(await kickoff.getByText(s.joinLater).isVisible());
         assert.equal(await kickoff.getByRole('link', { name: 'Unit 1 · Initiation' }).getAttribute('href'), `/courses/${courseId}#section-${units[0]}`);
         const guided = page.locator('[data-agenda] [data-event="Guided study"]');
         assert.ok(await guided.getByText(s.modes.asynchronous, { exact: true }).isVisible());

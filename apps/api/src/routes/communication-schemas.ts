@@ -105,9 +105,25 @@ const sessionInput = {
     activityId: { type: ['string', 'null'], format: 'uuid' },
   },
 } as const;
+// AP-MEET-01 class recordings (links hosted elsewhere) of a teaching session.
+const recordingView = {
+  type: 'object',
+  required: ['id', 'eventId', 'title', 'url', 'host', 'position', 'createdAt', 'updatedAt'],
+  additionalProperties: false,
+  properties: {
+    id: uuid,
+    eventId: uuid,
+    title: { type: 'string' },
+    url: { type: 'string' },
+    host: { type: 'string' },
+    position: { type: 'integer', minimum: 0, maximum: 9 },
+    createdAt: dateTime,
+    updatedAt: dateTime,
+  },
+} as const;
 const sessionView = {
   type: ['object', 'null'],
-  required: ['number', 'deliveryMode', 'joinUrl', 'units', 'activity'],
+  required: ['number', 'deliveryMode', 'joinUrl', 'units', 'activity', 'recordings'],
   additionalProperties: false,
   properties: {
     number: { type: 'integer' },
@@ -120,6 +136,7 @@ const sessionView = {
       additionalProperties: false,
       properties: { id: uuid, title: { type: 'string' }, type: { type: 'string' } },
     },
+    recordings: { type: 'array', maxItems: 10, items: recordingView },
   },
 } as const;
 
@@ -204,4 +221,72 @@ export const eventListSchema = {
   required: ['items'],
   additionalProperties: false,
   properties: { items: { type: 'array', items: eventSchema } },
+} as const;
+
+// ---- AP-MEET-01 class recordings ----
+
+export const recordingParamsSchema = {
+  type: 'object',
+  required: ['eventId', 'recordingId'],
+  additionalProperties: false,
+  properties: { eventId: uuid, recordingId: uuid },
+} as const;
+
+/** Adding or editing a recording: both fields, nothing else (the position comes from the order). */
+export const recordingInputSchema = {
+  type: 'object',
+  required: ['title', 'url'],
+  additionalProperties: false,
+  properties: { title, url: { type: 'string', minLength: 1, maxLength: 2000 } },
+} as const;
+
+/** Every recording of the session, each once, in the new order. */
+export const recordingOrderSchema = {
+  type: 'object',
+  required: ['recordingIds'],
+  additionalProperties: false,
+  properties: { recordingIds: { type: 'array', minItems: 1, maxItems: 10, uniqueItems: true, items: uuid } },
+} as const;
+
+export const recordingSchema = recordingView;
+
+export const recordingListSchema = {
+  type: 'object',
+  required: ['items'],
+  additionalProperties: false,
+  properties: { items: { type: 'array', maxItems: 10, items: recordingView } },
+} as const;
+
+const unitRef = { type: 'object', required: ['id', 'title'], additionalProperties: false, properties: { id: uuid, title: { type: 'string' } } } as const;
+
+/** The course's Class recordings page: the sessions the caller may see that have recordings, in session order. */
+export const courseRecordingsSchema = {
+  type: 'object',
+  required: ['items'],
+  additionalProperties: false,
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['eventId', 'number', 'deliveryMode', 'title', 'status', 'allDay', 'startsAt', 'endsAt', 'startDate', 'endDate', 'timeZone', 'units', 'recordings'],
+        additionalProperties: false,
+        properties: {
+          eventId: uuid,
+          number: { type: 'integer' },
+          deliveryMode: { type: 'string', enum: sessionModes },
+          title: { type: 'string' },
+          status: { type: 'string', enum: ['hidden', 'published', 'cancelled'] },
+          allDay: { type: 'boolean' },
+          startsAt: dateTime,
+          endsAt: dateTime,
+          startDate: { type: ['string', 'null'] },
+          endDate: { type: ['string', 'null'] },
+          timeZone: { type: 'string' },
+          units: { type: 'array', items: unitRef },
+          recordings: { type: 'array', minItems: 1, maxItems: 10, items: recordingView },
+        },
+      },
+    },
+  },
 } as const;

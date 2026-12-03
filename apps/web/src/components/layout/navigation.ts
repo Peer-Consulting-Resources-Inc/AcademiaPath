@@ -78,6 +78,8 @@ export function buildNavigation(
     const items: NavItem[] = [{ href: base, label: t.nav.courseContent, exact: true, activeFor: [`${base}/activities`, `${base}/attempts`] }];
     // Announcements and calendar: every course role (students see published items only) and administrators.
     items.push({ href: `${base}/announcements`, label: t.nav.announcements }, { href: `${base}/calendar`, label: t.nav.calendar });
+    // Class recordings (AP-MEET-01): the same roles; students see the recordings of published sessions only.
+    items.push({ href: `${base}/recordings`, label: t.nav.classRecordings });
     // Messaging (AP-026): students, instructors and non-editing instructors only.
     if (role === 'student' || role === 'instructor' || role === 'non_editing_instructor') items.push({ href: `${base}/messages`, label: t.nav.messages });
     // E-mail composed in one's own e-mail application (AP-044): instructors and administrators.

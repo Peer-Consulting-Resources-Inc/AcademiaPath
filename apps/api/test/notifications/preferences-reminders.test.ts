@@ -10,7 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import { testServerUrl } from '../helpers/database.js';
 import { createWorld, expectProblem, expectStatus, IN_A, PEOPLE, ROLES, type Person, type World } from '../helpers/authz.js';
 
-const TYPES = ['direct_message', 'course_message', 'announcement', 'grade_released', 'certificate_issued', 'forum_reply', 'forum_topic', 'deadline_reminder'];
+const TYPES = ['direct_message', 'course_message', 'announcement', 'grade_released', 'certificate_issued', 'forum_reply', 'forum_topic', 'deadline_reminder', 'recording_available'];
 const HOUR = 3_600_000;
 type Preference = { type: string; channel: string; enabled: boolean };
 

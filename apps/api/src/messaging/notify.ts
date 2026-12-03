@@ -13,7 +13,7 @@
  */
 import { and, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { courses, enrollments, forumPosts, forumTopics, notificationPreferences, notifications, notificationTypeEnum, studentGroupMembers, users } from '../db/schema/index.js';
+import { calendarEvents, courses, enrollments, forumPosts, forumTopics, notificationPreferences, notifications, notificationTypeEnum, sessionRecordings, studentGroupMembers, users } from '../db/schema/index.js';
 
 export type NotificationType = (typeof notificationTypeEnum.enumValues)[number];
 type Executor = Pick<Database, 'insert' | 'update' | 'select'>;
@@ -131,7 +131,8 @@ export async function activeUserIds(tx: Executor, except?: string): Promise<stri
  * (students: published courses only). Messaging notifications also need a messaging role in that course.
  * Forum notifications (AP-027) also need a forum role in a published course, and disappear while their topic,
  * the reply they announce or that reply's parent is hidden by moderation. A group topic's notifications (AP-028)
- * show only while the reader is the course's teaching staff or a current member of the group.
+ * show only while the reader is the course's teaching staff or a current member of the group. A recording notification
+ * (AP-MEET-01) shows only while the recording exists and its session is published (not hidden again or cancelled).
  */
 export function visibleTo(userId: string, at: Date): SQL {
   return and(
@@ -154,6 +155,9 @@ export function visibleTo(userId: string, at: Date): SQL {
                    LEFT JOIN ${forumPosts} fpp ON fpp.id = fp.parent_post_id
                    WHERE fp.id::text = ${notifications.data} ->> 'postId' AND fp.topic_id = ${notifications.entityId}
                      AND fp.hidden_at IS NULL AND fpp.hidden_at IS NULL))))
+        AND (${notifications.type} <> 'recording_available'
+             OR EXISTS (SELECT 1 FROM ${sessionRecordings} sr JOIN ${calendarEvents} ce ON ce.id = sr.event_id
+                        WHERE sr.id = ${notifications.entityId} AND sr.course_id = c.id AND ce.status = 'published'))
     ))`,
   )!;
 }
@@ -175,5 +179,7 @@ export function notificationLink(row: { type: NotificationType; courseId: string
       return row.courseId ? `/courses/${row.courseId}/forum/${row.entityId}` : '/dashboard';
     case 'deadline_reminder':
       return row.courseId ? `/courses/${row.courseId}/activities/${row.entityId}` : '/dashboard';
+    case 'recording_available':
+      return row.courseId ? `/courses/${row.courseId}/recordings` : '/dashboard';
   }
 }
