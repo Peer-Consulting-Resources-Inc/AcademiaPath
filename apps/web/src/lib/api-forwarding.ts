@@ -11,6 +11,9 @@
  *   own address). Entries further left are written by the client and never used.
  * - With too few entries, or a chosen entry that is not a plain IP literal, neither header is sent and the API uses
  *   its own view of the caller (the web app).
+ * - A request without any X-Forwarded-For only happens when the web app is reached directly (locally, never through
+ *   Google's front end); Next.js then fills the header with the connecting address before the proxy runs, so that
+ *   address is the one forwarded.
  */
 import { isIP } from 'node:net';
 

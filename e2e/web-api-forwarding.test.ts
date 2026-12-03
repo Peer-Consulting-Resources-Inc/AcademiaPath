@@ -215,8 +215,12 @@ describe('web → API request headers through the real web proxy (AP-SEC-06)', (
 
   it('X-AP-* headers sent by the browser never reach the API, even with the real token', async () => {
     const browser = { 'x-ap-client-ip': '192.0.2.66', 'x-ap-proxy-token': token };
-    // No X-Forwarded-For (only possible locally): no address is forwarded, so the API records its peer, the web app.
-    assert.equal(await signInFrom(browser), '127.0.0.1');
+    // Without X-Forwarded-For (only possible when the web app is reached directly, never on Cloud Run), Next.js fills it
+    // with the connecting address before src/proxy.ts runs, so the caller's own address is forwarded: 127.0.0.1 or ::1,
+    // depending on how this machine resolves localhost. Whatever it is, the browser's claim is never used.
+    const own = await signInFrom({});
+    assert.notEqual(own, '192.0.2.66');
+    assert.equal(await signInFrom(browser), own);
     assert.equal(await signInFrom({ ...browser, 'x-forwarded-for': '203.0.113.83' }), '203.0.113.83');
   });
 
@@ -256,6 +260,7 @@ describe('web → API request headers through the real web proxy (AP-SEC-06)', (
     const web = await startWeb({ CLIENT_IP_PROXY_HOPS: '2' });
     await untilServing(web.base, web.exited);
     assert.equal(await signInFrom({ 'x-forwarded-for': '192.0.2.202, 203.0.113.91, 198.51.100.250' }, web.base), '203.0.113.91');
+    // Too few entries: nothing is forwarded, so the API records the web app's own connection (it listens on 127.0.0.1).
     assert.equal(await signInFrom({ 'x-forwarded-for': '203.0.113.92' }, web.base), '127.0.0.1', 'too few entries: no address is forwarded');
     assert.match(web.output(), /Client addresses: forwarded to the API \(API_PROXY_TOKEN is set; CLIENT_IP_PROXY_HOPS=2\)/);
     assert.ok(!web.output().includes(token), 'the token is never logged');
