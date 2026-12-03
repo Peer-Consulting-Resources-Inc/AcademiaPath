@@ -72,12 +72,15 @@ export type FakeClamd = {
   versionRequests: number;
   /** Connections closed by the client before an answer was sent. */
   abandoned: number;
+  /** AP-QA-08: resolves once `count` INSTREAM scans have started since the last reset (wait for the daemon, not for time). */
+  scansStarted(count: number): Promise<void>;
   reset(): void;
   close(): Promise<void>;
 };
 
 export async function startFakeClamd(options: { socketPath?: string } = {}): Promise<FakeClamd> {
   const sockets = new Set<Socket>();
+  const scanWaiters: Array<{ count: number; resolve: () => void }> = [];
   const fake: FakeClamd = {
     port: 0,
     socketPath: options.socketPath ?? null,
@@ -92,6 +95,11 @@ export async function startFakeClamd(options: { socketPath?: string } = {}): Pro
     version: currentVersion,
     versionDelayMs: 0,
     versionRequests: 0,
+    scansStarted: (count) =>
+      new Promise<void>((resolve) => {
+        if (fake.scans >= count) resolve();
+        else scanWaiters.push({ count, resolve });
+      }),
     reset() {
       Object.assign(fake, { behaviour: 'scan', delayMs: 0, connections: 0, scans: 0, active: 0, maxActive: 0, streams: [], abandoned: 0, version: currentVersion, versionDelayMs: 0, versionRequests: 0 });
     },
@@ -168,6 +176,10 @@ export async function startFakeClamd(options: { socketPath?: string } = {}): Pro
         fake.active += 1;
         fake.maxActive = Math.max(fake.maxActive, fake.active);
         behaviour = typeof fake.behaviour === 'function' ? fake.behaviour(fake.scans) : fake.behaviour;
+        for (const waiter of scanWaiters.filter((entry) => fake.scans >= entry.count)) {
+          scanWaiters.splice(scanWaiters.indexOf(waiter), 1);
+          waiter.resolve();
+        }
       }
       while (buffer.length >= 4) {
         const length = buffer.readUInt32BE(0);
