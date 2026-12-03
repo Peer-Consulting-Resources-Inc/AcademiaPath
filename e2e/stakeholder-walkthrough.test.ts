@@ -239,6 +239,17 @@ describe('stakeholder walkthrough (AP-DEMO-01)', () => {
   });
 
   it('5. student: approved content only, the hybrid schedule, a safe virtual class link, completion and progress', async () => {
+    // AP-MEET-01: students get the join button from 15 minutes before the start until the end, so Session 1 (created
+    // for tomorrow by the form above) is moved to start in 10 minutes.
+    const kickoffEvent = (await apiGet<{ events: Array<{ id: string; title: string }> }>('instructor', `${courseUrl()}/calendar`)).events.find((e) => e.title === 'Session 1: Kick-off')!;
+    await apiWrite('instructor', 'PUT', `/calendar/events/${kickoffEvent.id}`, {
+      title: 'Session 1: Kick-off',
+      allDay: false,
+      startsAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      endsAt: new Date(Date.now() + 2 * 3_600_000).toISOString(),
+      timeZone: 'America/Lima',
+      status: 'published',
+    });
     const page = await open('en', 'student', courseUrl());
     await page.getByRole('link', { name: 'Kick-off reading', exact: true }).waitFor();
     assert.equal(await page.getByText('Practice brief (draft)').count(), 0, 'returned content is not visible to students');
