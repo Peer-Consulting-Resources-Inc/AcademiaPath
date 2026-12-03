@@ -1,6 +1,6 @@
 /**
  * AP-SEC-06: the request headers the web app sends to the API for a browser request (server-side only: `src/proxy.ts`
- * applies them to `/api/*` requests other than multipart uploads before the rewrite in next.config.ts forwards them). No browser code imports
+ * applies them to small `/api/*` requests of known length, never uploads, before the rewrite in next.config.ts forwards them). No browser code imports
  * this file, and the token it is given is never part of a response.
  *
  * - X-AP-Client-IP / X-AP-Proxy-Token sent by the browser are always removed.

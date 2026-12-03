@@ -1,12 +1,13 @@
 /**
  * AP-SEC-06, web side. The browser reaches the API only through the web app's `/api/*` rewrite (JSON calls, uploads
  * and downloads alike; there are no route handlers, server actions or server-side API calls), and `src/proxy.ts` runs
- * on those that are not multipart uploads. It removes any X-AP-Client-IP / X-AP-Proxy-Token the browser sent and, with
+ * on the small ones of known length. It removes any X-AP-Client-IP / X-AP-Proxy-Token the browser sent and, with
  * API_PROXY_TOKEN configured, sends the X-Forwarded-For entry CLIENT_IP_PROXY_HOPS places from the right (default 1,
  * the one Google's front end appends; never a client-supplied one further left) with the token.
  *
- * The proxy step never runs for multipart uploads (Next.js would hold their bodies in memory first): uploads stream to
- * the API as before, an unauthorized one is refused before it is sent, and its audit record carries the shared address.
+ * The proxy step runs only for requests below 1,000,000 bytes with a declared length, never for multipart uploads
+ * (Next.js holds the body of every request it runs for in memory first). Everything else streams to the API as on main:
+ * an unauthorized or oversized request is refused before it is sent, and its audit record carries the shared address.
  *
  * Unit tests of the header rules and of the proxy matcher; then the same rules through the real web proxy and API
  * (e2e/run.sh gives both the same random token; the API's audit records show which address arrived), a second web
@@ -109,7 +110,7 @@ describe('web → API request headers (AP-SEC-06, unit)', () => {
     assert.deepEqual(forwarded(outgoing), { client: CLIENT, token: TOKEN }, 'surrounding whitespace is not part of the token');
   });
 
-  it('the proxy runs on /api requests that are not multipart uploads, and on nothing else', () => {
+  it('the proxy runs only on /api requests that are small and of known length (never uploads), and on nothing else', () => {
     for (const path of ['/api', '/api/v1/auth/login', '/api/v1/courses/1/sections/2/documents', '/api/v1/certificates/c/pdf', '/api/v1/me?x=1']) {
       assert.equal(matches({ config: proxyConfig, url: path }), true, `${path} (no body)`);
       assert.equal(matches({ config: proxyConfig, url: path, headers: { 'content-type': 'application/json' } }), true, `${path} (JSON)`);
@@ -117,9 +118,14 @@ describe('web → API request headers (AP-SEC-06, unit)', () => {
     for (const path of ['/', '/login', '/courses/1', '/_next/static/chunks/app.js', '/apiv1', '/favicon.ico']) {
       assert.equal(matches({ config: proxyConfig, url: path }), false, path);
     }
-    // Uploads stream to the API untouched: Next.js holds the body of every request this proxy runs for in memory.
+    // Next.js holds the body of every request this proxy runs for in memory, so it runs only below 1,000,000 bytes with
+    // a declared length; everything else streams to the API untouched.
+    const json = (headers: Record<string, string>) => matches({ config: proxyConfig, url: '/api/v1/auth/login', headers: { 'content-type': 'application/json', ...headers } });
+    for (const length of ['0', '2', '999999']) assert.equal(json({ 'content-length': length }), true, `Content-Length ${length}`);
+    for (const length of ['1000000', '27262976', String(26 * 1024 * 1024)]) assert.equal(json({ 'content-length': length }), false, `Content-Length ${length}`);
+    for (const encoding of ['chunked', 'gzip, chunked']) assert.equal(json({ 'transfer-encoding': encoding }), false, `Transfer-Encoding ${encoding}`);
     for (const type of ['multipart/form-data; boundary=----b', 'multipart/form-data']) {
-      assert.equal(matches({ config: proxyConfig, url: '/api/v1/courses/1/scorm-inspections', headers: { 'content-type': type } }), false, type);
+      assert.equal(matches({ config: proxyConfig, url: '/api/v1/courses/1/scorm-inspections', headers: { 'content-type': type, 'content-length': '100' } }), false, type);
     }
   });
 });
@@ -203,6 +209,35 @@ describe('web → API request headers through the real web proxy (AP-SEC-06)', (
     throw new Error('the web server did not start');
   }
 
+  /**
+   * A 26 MiB body sent as 26 chunks of 1 MiB, 100 ms apart, with a raw HTTP client, which reads a response that arrives
+   * mid-upload (once the API has answered, the proxy may close the connection while the client is still writing).
+   */
+  function pacedPost(path: string, contentType: string, prefix: Buffer, suffix: Buffer, fill: number) {
+    const chunk = Buffer.alloc(1024 * 1024, fill);
+    const started = performance.now();
+    let sent = 0;
+    return new Promise<{ status: number; afterMs: number; sentMiB: number; body: string }>((resolve, reject) => {
+      const req = request(`${BASE}${path}`, { method: 'POST', headers: { 'content-type': contentType, 'content-length': prefix.length + 26 * chunk.length + suffix.length, origin: BASE } });
+      req.on('response', (res) => {
+        const outcome = { status: res.statusCode!, afterMs: Math.round(performance.now() - started), sentMiB: sent / chunk.length, body: '' };
+        res.on('data', (data) => (outcome.body += data));
+        res.on('end', () => resolve(outcome));
+      });
+      req.on('error', (error) => setTimeout(() => reject(error), 1_000));
+      void (async () => {
+        const write = (data: Buffer) => new Promise<void>((done) => (req.write(data) ? done() : req.once('drain', done)));
+        await write(prefix);
+        for (let i = 0; i < 26 && !req.destroyed && !req.writableEnded; i += 1) {
+          await write(chunk);
+          sent += chunk.length;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        if (!req.destroyed) req.end(suffix);
+      })().catch(() => undefined);
+    });
+  }
+
   before(async () => {
     assert.ok(process.env.DATABASE_URL && process.env.PG_MODULE && process.env.DOCUMENT_STORAGE_DIR && token.length >= 32, 'run through e2e/run.sh (it sets API_PROXY_TOKEN)');
     // A synthetic administrator: its own rate limits; administrators may inspect and add content in any course.
@@ -246,34 +281,13 @@ describe('web → API request headers through the real web proxy (AP-SEC-06)', (
   });
 
   it('an unauthenticated 26 MiB upload is refused before it is sent (streamed, as on main)', async (t) => {
-    // 26 chunks of 1 MiB, 100 ms apart, with a raw HTTP client, which reads a response that arrives mid-upload.
-    const prefix = Buffer.from('--b\r\nContent-Disposition: form-data; name="file"; filename="big.zip"\r\nContent-Type: application/zip\r\n\r\n');
-    const suffix = Buffer.from('\r\n--b--\r\n');
-    const chunk = Buffer.alloc(1024 * 1024, 7);
-    const started = performance.now();
-    let sent = 0;
-    const outcome = await new Promise<{ status: number; afterMs: number; sentMiB: number }>((resolve, reject) => {
-      const req = request(`${BASE}/api/v1/courses/${courseId}/scorm-inspections`, {
-        method: 'POST',
-        headers: { 'content-type': 'multipart/form-data; boundary=b', 'content-length': prefix.length + 26 * chunk.length + suffix.length, origin: BASE },
-      });
-      req.on('response', (res) => {
-        resolve({ status: res.statusCode!, afterMs: Math.round(performance.now() - started), sentMiB: sent / chunk.length });
-        res.resume();
-      });
-      // Once the API has answered, the proxy may close the connection while this client is still writing.
-      req.on('error', (error) => setTimeout(() => reject(error), 1_000));
-      void (async () => {
-        const write = (data: Buffer) => new Promise<void>((done) => (req.write(data) ? done() : req.once('drain', done)));
-        await write(prefix);
-        for (let i = 0; i < 26 && !req.destroyed && !req.writableEnded; i += 1) {
-          await write(chunk);
-          sent += chunk.length;
-          await new Promise((r) => setTimeout(r, 100));
-        }
-        if (!req.destroyed) req.end(suffix);
-      })().catch(() => undefined);
-    });
+    const outcome = await pacedPost(
+      `/api/v1/courses/${courseId}/scorm-inspections`,
+      'multipart/form-data; boundary=b',
+      Buffer.from('--b\r\nContent-Disposition: form-data; name="file"; filename="big.zip"\r\nContent-Type: application/zip\r\n\r\n'),
+      Buffer.from('\r\n--b--\r\n'),
+      7,
+    );
     t.diagnostic(`refused with ${outcome.status} after ${outcome.afterMs} ms, with ${outcome.sentMiB} of 26 MiB sent`);
     assert.equal(outcome.status, 401);
     assert.ok(outcome.sentMiB < 26, `refused before the upload ended (${outcome.sentMiB} MiB sent)`);
@@ -303,20 +317,78 @@ describe('web → API request headers through the real web proxy (AP-SEC-06)', (
     assert.equal(createHash('sha256').update(bytes).digest('hex'), createHash('sha256').update(pdf).digest('hex'));
   });
 
-  it('a JSON body above the proxy body limit (27 MiB) is refused, and the web app keeps serving', async (t) => {
-    // The proxy step runs for JSON, so Next.js holds the body in memory, cuts it off at the limit and forwards that; the
-    // API refuses anything over its 1 MiB JSON limit (20 MiB for course imports), and forwarding the cut-off body fails
-    // in the web proxy, which then answers 500 itself (measured). Either way it is refused and nothing breaks.
-    const res = await fetch(`${API}/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', origin: BASE },
-      body: JSON.stringify({ email: 'oversized@example.invalid', password: 'p'.repeat(28 * 1024 * 1024) }),
-    });
-    responses.push(res);
-    t.diagnostic(`28 MiB JSON body: ${res.status} ${(await res.clone().text()).slice(0, 80)}`);
-    assert.ok([413, 500].includes(res.status), `refused (${res.status})`);
+  it('an unauthenticated 26 MiB JSON body is refused by the API before it is sent (streamed as on main)', async (t) => {
+    // 1,000,000 bytes or more: the proxy step is skipped, so the web app never holds it. The API refuses it on its headers
+    // (413) and closes the connection (Fastify does for a body that is too large), which races with the web proxy still
+    // sending: the browser then gets the API's 413, or the proxy's own 500 or 400. Measured on main and on this branch
+    // alike (30 runs each: 22 × 413, 6 × 500, 2 × 400). Held by the web app first, it would be answered only after the
+    // whole body (26 MiB) was sent.
+    const outcome = await pacedPost('/api/v1/auth/login', 'application/json', Buffer.from('{"email":"oversized@example.invalid","password":"'), Buffer.from('"}'), 112);
+    t.diagnostic(`refused with ${outcome.status} after ${outcome.afterMs} ms, with ${outcome.sentMiB} of 26 MiB sent`);
+    assert.ok([413, 500, 400].includes(outcome.status), `refused (${outcome.status})`);
+    assert.ok(outcome.sentMiB < 26, `refused before the body ended (${outcome.sentMiB} MiB sent)`);
     assert.equal((await fetch(`${API}/health`)).status, 200, 'the web app and the API still answer');
     assert.equal(await signInFrom({ 'x-forwarded-for': '203.0.113.86' }), '203.0.113.86', 'and sign-in still forwards the client address');
+  });
+
+  it('a chunked request (no declared length) skips the proxy step and still reaches the API', async () => {
+    const forged = { 'x-forwarded-for': '203.0.113.87', 'x-ap-client-ip': '192.0.2.66', 'x-ap-proxy-token': 'forged-token-forged-token-forged-token' };
+    const status = await new Promise<number>((resolve, reject) => {
+      // No Content-Length: Node sends Transfer-Encoding: chunked.
+      const req = request(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, ...forged } }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode!));
+      });
+      req.on('error', reject);
+      req.write(`{"email":${JSON.stringify(email)},`);
+      req.end(`"password":${JSON.stringify(password)}}`);
+    });
+    assert.equal(status, 200, 'signed in');
+    // Not forwarded by the web app, and the browser's claim ignored: the API records the web app's own connection.
+    assert.equal(await lastSignInAddress(), '127.0.0.1');
+  });
+
+  it('activation and ordinary JSON writes forward the client address', async () => {
+    // Activation is limited per client address (2 × LOGIN_RATE_LIMIT_MAX, 100 here): A uses its attempts, B still has its own.
+    const limit = 2 * Number(process.env.E2E_LOGIN_RATE_LIMIT_MAX);
+    const preview = async (address: string) => {
+      const res = await fetch(`${API}/auth/activation/preview`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, 'x-forwarded-for': address }, body: JSON.stringify({ token: 'y'.repeat(43) }) });
+      await res.arrayBuffer();
+      return res.status;
+    };
+    for (let attempt = 1; attempt <= limit; attempt += 1) assert.equal(await preview('203.0.113.88'), 400, `attempt ${attempt}`);
+    assert.equal(await preview('203.0.113.88'), 429, 'A has used its activation attempts');
+    assert.equal(await preview('203.0.113.89'), 400, 'B has its own');
+    // An administrator's ordinary JSON write (creating an account) is audited with the client address.
+    await signInFrom({ 'x-forwarded-for': '203.0.113.90' });
+    const res = await fetch(`${API}/users`, {
+      method: 'POST',
+      headers: { cookie: signedIn.cookie, origin: BASE, 'x-csrf-token': signedIn.csrfToken, 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.90' },
+      body: JSON.stringify({ email: `e2e-created-${randomBytes(4).toString('hex')}@academiapath.example`, givenName: 'E2E', familyName: 'Created' }),
+    });
+    responses.push(res);
+    assert.equal(res.status, 201, await res.clone().text());
+    const created = ((await res.json()) as { user: { id: string } }).user.id;
+    assert.deepEqual(await sql(`SELECT host(ip_address) AS ip FROM audit_log WHERE action = 'user.created' AND entity_id = $1`, [created]), [{ ip: '203.0.113.90' }]);
+  });
+
+  it('the course-import preview works through the proxy: a real export (proxy step) and a 5 MB one (streamed)', async () => {
+    await signInFrom({});
+    const exported = await fetch(`${API}/courses/${courseId}/export`, { headers: { cookie: signedIn.cookie } });
+    assert.equal(exported.status, 200);
+    const text = await exported.text();
+    const preview = async (body: string) => {
+      const res = await fetch(`${API}/course-imports/preview`, { method: 'POST', headers: { cookie: signedIn.cookie, origin: BASE, 'x-csrf-token': signedIn.csrfToken, 'content-type': 'application/json' }, body });
+      responses.push(res);
+      assert.equal(res.status, 200, await res.clone().text());
+      return (await res.json()) as { valid: boolean; unsupportedFields: string[] };
+    };
+    assert.ok(Buffer.byteLength(text) < 1_000_000, `the demo export is ${Buffer.byteLength(text)} bytes`);
+    assert.deepEqual(await preview(text).then((r) => [r.valid, r.unsupportedFields]), [true, []]);
+    // The same package with 5 MB of extra data (an unknown field): 1,000,000 bytes or more, so it skips the proxy step.
+    const large = JSON.stringify({ ...JSON.parse(text), notes: 'n'.repeat(5 * 1024 * 1024) });
+    assert.ok(Buffer.byteLength(large) >= 5 * 1024 * 1024);
+    assert.deepEqual(await preview(large).then((r) => [r.valid, r.unsupportedFields]), [true, ['$.notes']]);
   });
 
   it('CLIENT_IP_PROXY_HOPS=2 (a second web server from the same build): the entry before the right-most one', async () => {

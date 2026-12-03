@@ -7,13 +7,13 @@ import { apiRequestHeaders, parseClientIpProxyHops } from './lib/api-forwarding'
  * API_PROXY_TOKEN set, the caller's address is forwarded with the token. It never reads a body, never answers a
  * request itself and never changes a response. Authentication and authorization stay in the API.
  *
- * Never for multipart uploads (see `config`): when this function runs for a request, Next.js holds the whole request
- * body in memory (up to experimental.proxyClientMaxBodySize, 27 MB) before forwarding it. An unauthenticated client
- * could then make the web app hold that much per request, and the API could no longer refuse an unauthorized upload
- * before it arrives (AP-SEC-05A). Uploads therefore stream to the API exactly as without this file; their audit
- * records carry the web app's shared address, and X-AP-* headers a browser adds to them reach the API, which ignores
- * them without the token. Other request bodies (JSON) are still held in memory before forwarding; replacing the
- * rewrite and this file with a streaming route handler is the follow-up that removes that.
+ * Only for small requests of known length (see `config`): when this function runs for a request, Next.js holds the
+ * whole request body in memory (up to experimental.proxyClientMaxBodySize, 27 MiB) before forwarding it, and nothing
+ * here requires a session. It is skipped for multipart uploads, for a Content-Length of 1,000,000 bytes or more and
+ * for any Transfer-Encoding (a chunked body declares no length), so it holds less than 1 MB per request. Skipped
+ * requests stream to the API exactly as without this file (an unauthorized or oversized one is refused before it is
+ * sent): their audit records keep the web app's shared address, and X-AP-* headers a browser adds to them reach the
+ * API, which ignores them without the token. That includes uploads and large course-import previews (up to 20 MiB).
  */
 export function proxy(request: NextRequest) {
   let hops: number | null;
@@ -27,6 +27,16 @@ export function proxy(request: NextRequest) {
   return NextResponse.next({ request: { headers } });
 }
 
+// Next.js anchors each `value` (^...$): seven or more digits is 1,000,000 bytes or more.
 export const config = {
-  matcher: [{ source: '/api/:path*', missing: [{ type: 'header', key: 'content-type', value: 'multipart/form-data.*' }] }],
+  matcher: [
+    {
+      source: '/api/:path*',
+      missing: [
+        { type: 'header', key: 'content-type', value: 'multipart/form-data.*' },
+        { type: 'header', key: 'content-length', value: '[0-9]{7,}' },
+        { type: 'header', key: 'transfer-encoding' },
+      ],
+    },
+  ],
 };
