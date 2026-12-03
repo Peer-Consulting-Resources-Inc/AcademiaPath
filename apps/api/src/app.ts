@@ -8,6 +8,7 @@ import type { Database } from './db/client.js';
 import { registerErrorHandling } from './http/errors.js';
 import { loggerOptions, REQUEST_ID_HEADER, requestIdOf, traceLogFields } from './http/observability.js';
 import { createReadiness } from './http/readiness.js';
+import { clientAddress } from './http/client-address.js';
 import { sharedRateLimitStore } from './http/shared-rate-limit.js';
 import { academicRoutes } from './routes/academic.js';
 import { activityRoutes } from './routes/activities.js';
@@ -216,8 +217,17 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   app.addHook('onRequest', createOriginCheck(config));
 
   app.register(cookie);
+  // AP-SEC-06: say at startup whether client addresses forwarded by the web proxy are used (never the token itself).
+  app.addHook('onReady', async () => {
+    const clientAddresses = { trustProxy: config.trustProxy, forwardedByWebProxy: config.proxyToken !== null };
+    if (config.proxyTokenTooShort) app.log.warn(clientAddresses, 'Client addresses: API_PROXY_TOKEN is shorter than 32 bytes, so addresses forwarded by the web proxy are ignored');
+    else app.log.info(clientAddresses, config.proxyToken ? 'Client addresses: addresses forwarded by the web proxy are used' : 'Client addresses: API_PROXY_TOKEN is not set, so addresses forwarded by the web proxy are ignored');
+  });
+
   app.register(rateLimit, {
     global: false,
+    // AP-SEC-06: limits without their own key are per client address (see http/client-address.ts).
+    keyGenerator: clientAddress,
     errorResponseBuilder: () => ({ statusCode: 429, message: 'Too many attempts. Try again later.' }),
     // AP-P1-CLOSE: sign-in and activation attempts are counted in PostgreSQL, shared by every instance; the other
     // limited routes keep counting in each instance's memory.

@@ -1,5 +1,6 @@
 import multipart from '@fastify/multipart';
 import type { FastifyBaseLogger, FastifyPluginAsync } from 'fastify';
+import { clientAddress } from '../http/client-address.js';
 import { getAuth } from '../auth/hooks.js';
 import { extractInWorker } from '../documents/extraction.js';
 import type { MalwareScanner } from '../documents/scanner.js';
@@ -167,7 +168,7 @@ export const courseArchiveConfirmRoutes: FastifyPluginAsync<ArchiveConfirmRouteO
             },
             {
               archive: bytes,
-              actor: { userId: getAuth(request).user.id, ip: request.ip },
+              actor: { userId: getAuth(request).user.id, ip: clientAddress(request) },
               programId: fields.programId!,
               termId: fields.termId!,
               code: fields.code!,

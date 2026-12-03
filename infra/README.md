@@ -243,6 +243,107 @@ authorization. The workflow replaces every API variable on each deployment, so a
 was already issued keeps working until it is used or expires (at most 24 hours). To cancel one at once, deactivate that
 pending account on its page (this revokes its open links; after reactivation a new link is needed).
 
+## Client addresses (AP-SEC-06)
+
+Browsers reach the API only through the web app (`/api/*`), so the API's own view of the caller is the web app.
+Sign-in and activation limits, audit records and API request logs use the browser's real address instead, like this:
+
+- When a request reaches the web service's run.app URL, Google's front end appends the browser's address to
+  `X-Forwarded-For`. For every small `/api/*` request of known length (see "Only small requests" below), the web app
+  (`apps/web/src/proxy.ts`) takes the entry `CLIENT_IP_PROXY_HOPS` places from the right (`1`, the right-most entry)
+  and sends it to the API as `X-AP-Client-IP`, with `X-AP-Proxy-Token` (`API_PROXY_TOKEN`). It removes those two
+  headers when a browser sends them. Entries further left are written by the client and never used.
+- The API uses `X-AP-Client-IP` only when `X-AP-Proxy-Token` matches its own `API_PROXY_TOKEN` (at least 32 bytes,
+  compared in constant time) and the value is a plain IPv4/IPv6 address. Otherwise it ignores both headers and uses
+  the address that connected to it. `TRUST_PROXY` stays unset: the API never reads `X-Forwarded-For` itself.
+- Requests sent straight to the API's run.app URL (no legitimate traffic goes there) all share one address, so they
+  share one sign-in limit per email. Restricting the API's ingress to the web service is the longer-term fix; it needs
+  networking and cost approval.
+
+| `API_PROXY_TOKEN` GitHub secret | Behaviour |
+| --- | --- |
+| Missing or empty | Neither service gets the variable. Every proxied request is counted under the web app's address, as before AP-SEC-06: activation limits are shared by everyone, a sign-in lockout applies to every client using that email, and audit records hold the web app's address. |
+| Set (64+ hex characters) | Per-client sign-in and activation limits, and per-client audit records and API request logs, except for requests the proxy step skips (uploads, bodies of 1 MB or more, chunked bodies), which keep the shared address. |
+| Set but not hexadecimal, or shorter than 64 characters | The deployment stops at "Check the optional API proxy token", before anything is deployed. The value is never printed. |
+
+**Create the secret** (once). The value goes straight from `openssl` to GitHub, never to the screen, a file or a chat:
+
+```bash
+openssl rand -hex 32 | gh secret set API_PROXY_TOKEN --repo Peer-Consulting-Resources-Inc/AcademiaPath
+```
+
+Then redeploy: run the "Deploy to Cloud Run (demo)" workflow, or wait for the next merge to `main`. There is no Secret
+Manager entry. `deploy.yml` passes the token to both services as a plain environment variable, so anyone who can view
+the services' configuration in the project can read it.
+
+**Rotate it:** run the same command with a new value, then redeploy. The API is deployed before the web app, so for
+about a minute the web app still sends the old token. During that minute forwarded addresses are ignored (as if no
+token were set) and nothing fails. **Turn it off:** run `gh secret delete API_PROXY_TOKEN --repo
+Peer-Consulting-Resources-Inc/AcademiaPath` and redeploy.
+
+**Load balancer:** if an external Application Load Balancer is put in front of the web service, set
+`CLIENT_IP_PROXY_HOPS=2` for the web service in `deploy.yml`. The load balancer appends the client's address and then
+its own. Any value other than 1–9 stops the web app at start.
+
+**Startup lines** (Cloud Logging; never the token itself):
+- API: `Client addresses: addresses forwarded by the web proxy are used`.
+- Web: `Client addresses: forwarded to the API (API_PROXY_TOKEN is set; CLIENT_IP_PROXY_HOPS=1)`.
+
+**Only small requests of known length go through the proxy step.** For every request that `src/proxy.ts` runs for,
+Next.js holds the whole request body in memory before forwarding it to the API, and nothing requires a session first.
+The proxy is therefore skipped for:
+- multipart requests (uploads);
+- a `Content-Length` of 1,000,000 bytes or more;
+- any `Transfer-Encoding` (a chunked body declares no length).
+
+So **the most it can hold is just under 1 MB per request**. Skipped requests behave exactly as on `main`:
+- They stream to the API, and an unauthorized or oversized one is refused before it is sent. Measured with
+  unauthenticated 26 MiB bodies: an upload got `401`, and a JSON body was refused in 3–26 ms, both after 1 MiB had been
+  sent. On the earlier proxy-for-everything version, both were answered only after all 26 MiB.
+- Their audit records keep the web app's shared address.
+- `X-AP-*` headers a browser adds to them reach the API, which ignores them without the token.
+
+That includes **course-import previews and imports of 1 MB or more** (up to 20 MiB; small ones still forward the
+address). An oversized body can reach the browser as the API's `413` or as the web proxy's own `500`/`400`: Fastify
+closes the connection after a `413`, which races with the proxy still sending. That is the same on `main` (30 runs
+each: 22 × `413`, 6 × `500`, 2 × `400`).
+
+`experimental.proxyClientMaxBodySize` stays at 27 MiB. It caps every forwarded body, uploads included, and a lower
+value cuts uploads off (they then fail with `500`; measured at 22,085,632 bytes). A streaming route handler instead of
+the rewrite and `src/proxy.ts` would remove even the 1 MB per request; that is an optional follow-up.
+
+### Verifying it in production (after a deployment with the secret set)
+
+Use a made-up address such as `ratelimit-check@example.invalid`, so that no real account is locked. Production allows 5
+attempts per address and email in 15 minutes (`LOGIN_RATE_LIMIT_MAX`). The counters expire on their own.
+
+1. On Cloud Logging, check both startup lines above.
+2. **(a) Spoofing must not create buckets.** From one machine, send 6 wrong sign-ins, each with a different fake
+   `X-Forwarded-For`:
+
+   ```bash
+   WEB=https://academiapath-web-871079669510.us-central1.run.app
+   for i in 1 2 3 4 5 6; do
+     curl -s -o /dev/null -w "%{http_code}\n" -X POST "$WEB/api/v1/auth/login" \
+       -H "Origin: $WEB" -H 'Content-Type: application/json' -H "X-Forwarded-For: 198.51.100.$i" \
+       --data '{"email":"ratelimit-check@example.invalid","password":"wrong-password"}'
+   done
+   ```
+
+   Expected: `401` five times, then `429`. If the sixth is `401`, a fake `X-Forwarded-For` creates new buckets. Turn
+   the feature off (delete the secret and redeploy) and investigate.
+3. **(b) Real clients have their own buckets.** Right after (a), from a different network (for example a phone
+   hotspot), send one wrong sign-in for the same email:
+
+   ```bash
+   curl -s -o /dev/null -w "%{http_code}\n" -X POST "$WEB/api/v1/auth/login" \
+     -H "Origin: $WEB" -H 'Content-Type: application/json' \
+     --data '{"email":"ratelimit-check@example.invalid","password":"wrong-password"}'
+   ```
+
+   Expected: `401`, not `429`. If it is `429`, addresses are not forwarded: check both startup lines, and check that
+   both services were deployed with the same token.
+
 ## Rules for changing the deployment
 
 - **No secrets in Git:** they go to Secret Manager and are mounted with `--set-secrets`.
@@ -255,7 +356,7 @@ pending account on its page (this revokes its open links; after reactivation a n
 
 - **No demo users until the seed job runs.** The database is empty until someone runs `academiapath-seed-demo` (see "Demo users and courses" above). `db:seed:dev` and `db:seed:demo` refuse production, Cloud Run and Cloud SQL.
 - **Activation links need a person.** New accounts stay pending until an administrator hands over an activation link (see "Account activation links" above). There is no e-mail delivery, self-registration or password reset.
-- **Client IPs.** The web proxies `/api/*`, so the API sees Google front-end IPs. Login rate limits still work because they are keyed by email (and, since AP-P1-CLOSE, counted in the database across all API instances), but audit logs have no client IP, and the activation limits (keyed by client IP only) are shared by everyone behind the same front-end IP. For production, put both services behind one external HTTPS load balancer with path routing and set `TRUST_PROXY` to its ranges.
+- **Client IPs.** Without the `API_PROXY_TOKEN` secret, the API counts every proxied request under the web app's address. Activation limits are then shared by everyone, a sign-in lockout applies to every client using that email, and audit records hold no client address. With the secret, all of these are per client (see "Client addresses (AP-SEC-06)" above). Requests sent straight to the API's URL always share one address. A per-email limit across all addresses, against password guessing from many addresses, does not exist yet.
 - **Public services.** Both services allow unauthenticated access, which a public demo needs. The API still enforces its own Origin, CSRF and session checks.
 - **JSON key.** `GCP_SA_KEY` is a long-lived credential. Replace it with Workload Identity Federation when possible.
 
@@ -267,5 +368,7 @@ pending account on its page (this revokes its open links; after reactivation a n
 - [ ] Firebase Authentication on Identity Platform: console setup done; integration pending (see "Firebase Authentication" above and the functional spec)
 - [ ] Vertex AI for the tutor and document summaries (the API uses a local mock today)
 - [ ] Workload Identity Federation instead of the JSON key
-- [ ] Load balancer, custom domain and Cloud Armor before production
+- [ ] Load balancer, custom domain and Cloud Armor before production (then `CLIENT_IP_PROXY_HOPS=2` for the web service; see "Client addresses")
+- [ ] AP-SEC-06: create the `API_PROXY_TOKEN` secret, redeploy and run the verification above
+- [ ] AP-SEC-06 follow-ups: optionally replace the `/api/*` rewrite and `src/proxy.ts` with a streaming route handler, so not even the bodies below 1 MB are held in memory before forwarding; restrict the API's ingress to the web service (networking and cost approval); add a per-email sign-in limit across all addresses
 - [ ] AP-OPS-04: apply the proposed uptime check, logs-based metrics and alert policies in [`monitoring/`](monitoring/README.md) (needs Sagar's and Claudio's approval: small monthly cost)

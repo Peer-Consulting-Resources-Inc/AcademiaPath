@@ -64,16 +64,22 @@ psql_admin "CREATE DATABASE $DB"
 export DATABASE_URL="$DB_URL"
 DEV_SEED_PASSWORD="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(18).toString("base64url"))')"
 export DEV_SEED_PASSWORD
+# AP-SEC-06: the web app forwards its callers' addresses to the API with this shared token (random per run, never
+# printed). Both servers and the tests read it from the environment.
+API_PROXY_TOKEN="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+export API_PROXY_TOKEN
 export DOCUMENT_STORAGE_DIR="$WORK/documents" DEMO_FILES_DIR="$WORK/demo-files"
 (cd "$ROOT" && pnpm -s db:migrate > "$WORK/migrate.log" 2>&1) || { tail -20 "$WORK/migrate.log"; exit 1; }
 (cd "$ROOT" && pnpm -s db:seed:demo > "$WORK/seed.log" 2>&1) || { tail -20 "$WORK/seed.log"; exit 1; }
 
 BASE="http://localhost:$WEB_PORT"
 # Every test file signs the demo accounts in on its own, so the disposable API allows more sign-ins per account than
-# the production default (5 per 15 minutes); rate limiting itself is covered by the API tests.
+# the production default (5 per 15 minutes); rate limiting itself is covered by the API tests (and, per client address
+# through the web proxy, by e2e/client-ip-limits.test.ts, which reads E2E_LOGIN_RATE_LIMIT_MAX).
+export E2E_LOGIN_RATE_LIMIT_MAX=50
 # ARCHIVE_IMPORT_ENABLED=true: the archive import (AP-038C2E/F) is tested here, on this disposable local server only. It is
 # off by default and refused in production.
-(cd "$ROOT/apps/api" && NODE_ENV=development API_PORT="$API_PORT" APP_ORIGINS="$BASE" LOG_LEVEL=warn LOGIN_RATE_LIMIT_MAX=50 ARCHIVE_IMPORT_ENABLED=true exec node dist/server.js > "$WORK/api.log" 2>&1) &
+(cd "$ROOT/apps/api" && NODE_ENV=development API_PORT="$API_PORT" APP_ORIGINS="$BASE" LOG_LEVEL=warn LOGIN_RATE_LIMIT_MAX="$E2E_LOGIN_RATE_LIMIT_MAX" ARCHIVE_IMPORT_ENABLED=true exec node dist/server.js > "$WORK/api.log" 2>&1) &
 API_PID=$!
 (cd "$ROOT/apps/web" && API_ORIGIN="http://127.0.0.1:$API_PORT" exec node node_modules/next/dist/bin/next start --port "$WEB_PORT" > "$WORK/web.log" 2>&1) &
 WEB_PID=$!
@@ -95,4 +101,5 @@ else
   node --import tsx --test --test-concurrency=1 "${FILES[@]}" || STATUS=$?
 fi
 if grep -qF "$DEV_SEED_PASSWORD" "$WORK/api.log" "$WORK/web.log" "$WORK/seed.log"; then echo "Seed password found in a log." >&2; STATUS=1; fi
+if grep -qF "$API_PROXY_TOKEN" "$WORK/api.log" "$WORK/web.log" "$WORK/seed.log"; then echo "API proxy token found in a log." >&2; STATUS=1; fi
 exit $STATUS

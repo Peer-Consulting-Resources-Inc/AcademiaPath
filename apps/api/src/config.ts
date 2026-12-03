@@ -44,6 +44,13 @@ export type AppConfig = {
    * (trusts client-supplied headers) and never a hop count (cannot verify the peer).
    */
   trustProxy: false | string;
+  /**
+   * AP-SEC-06: the token shared with the web app (API_PROXY_TOKEN, at least 32 bytes), which lets the web app forward
+   * its caller's address in X-AP-Client-IP (see http/client-address.ts). Null: the feature is off and both headers
+   * are ignored. `proxyTokenTooShort` says a token was set but refused for being shorter than 32 bytes.
+   */
+  proxyToken: string | null;
+  proxyTokenTooShort: boolean;
   /** Uploaded course documents (local private storage; never a public web directory). */
   documents: {
     /** Absolute directory outside the repository; original files are stored here with opaque names. */
@@ -319,6 +326,17 @@ function parseTrustProxy(raw: string | undefined): false | string {
   return entries.join(',');
 }
 
+/** AP-SEC-06: shorter tokens leave the forwarded client address off (they would be too easy to guess). */
+export const MIN_PROXY_TOKEN_BYTES = 32;
+
+/** AP-SEC-06: API_PROXY_TOKEN, without surrounding whitespace; unset, empty or shorter than 32 bytes turns the feature off. */
+function parseProxyToken(raw: string | undefined): { proxyToken: string | null; proxyTokenTooShort: boolean } {
+  const value = raw?.trim() ?? '';
+  if (!value) return { proxyToken: null, proxyTokenTooShort: false };
+  if (Buffer.byteLength(value, 'utf8') < MIN_PROXY_TOKEN_BYTES) return { proxyToken: null, proxyTokenTooShort: true };
+  return { proxyToken: value, proxyTokenTooShort: false };
+}
+
 /** Builds the application configuration from environment variables. Fails fast on invalid values. */
 /** A valid IANA time zone (default America/Lima); invalid values fail at startup instead of at render time. */
 export const DEFAULT_TIME_ZONE = 'America/Lima';
@@ -377,6 +395,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     },
     forumEditWindowMinutes: readPositiveInt(env, 'FORUM_EDIT_WINDOW_MINUTES', 30, 7 * 24 * 60),
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
+    ...parseProxyToken(env.API_PROXY_TOKEN),
     documents: {
       storageDir: parseStorageDir(env.DOCUMENT_STORAGE_DIR, isProduction),
       maxUploadBytes,

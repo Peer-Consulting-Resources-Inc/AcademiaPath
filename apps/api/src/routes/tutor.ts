@@ -1,5 +1,6 @@
 import { and, count, desc, eq, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { clientAddress } from '../http/client-address.js';
 import { canAsCourseRole, getCourseAccess, hasCoursePermission, type CourseAccess } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
 import type { Database } from '../db/client.js';
@@ -207,7 +208,7 @@ export const tutorRoutes: FastifyPluginAsync = async (app) => {
       ...GUIDE_RATE_LIMIT,
       // After authentication, so the limit is per person (the session is resolved by then).
       hook: 'preHandler' as const,
-      keyGenerator: (request: FastifyRequest) => `tutor-guide:${request.auth?.user.id ?? request.ip}`,
+      keyGenerator: (request: FastifyRequest) => `tutor-guide:${request.auth?.user.id ?? clientAddress(request)}`,
     },
   };
   const guidedProvider = (language: TutorLanguage) => ({ mode: 'guided_demo' as const, label: GUIDE_TEXT[language].label });

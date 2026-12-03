@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { parseClientIpProxyHops } from './src/lib/api-forwarding';
 
 /**
  * Same-origin API proxy. The browser only ever calls `/api/*` on the web origin; Next.js forwards
@@ -22,6 +23,11 @@ const SCORM_PACKAGE_MAX_MB = 25;
  * rejecting them, so this stays above the largest API upload limit — documents (DOCUMENT_MAX_UPLOAD_MB,
  * default 10) or SCORM packages (25 MB) — plus multipart overhead; the API then answers oversized
  * uploads with 413. 27 MB by default, below Cloud Run's 32 MiB HTTP/1 request limit.
+ *
+ * AP-SEC-06: src/proxy.ts makes Next.js hold a request's body in memory before forwarding it, so it runs only for
+ * bodies below 1,000,000 bytes with a declared length (see its matcher). This limit cannot be lowered to the largest
+ * JSON body (course imports, 20 MiB + 64 KiB): it applies to every forwarded body, uploads included, and a cut-off
+ * upload fails with 500 (measured).
  */
 function proxyBodyLimitBytes(): number {
   const uploadMb = Number(process.env.DOCUMENT_MAX_UPLOAD_MB ?? 10);
@@ -55,6 +61,10 @@ const SECURITY_HEADERS = [
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
 ];
+
+// AP-SEC-06: an invalid CLIENT_IP_PROXY_HOPS stops the server at start (next start loads this file), like the
+// settings above, instead of silently forwarding no client address (see src/lib/api-forwarding.ts).
+parseClientIpProxyHops(process.env.CLIENT_IP_PROXY_HOPS);
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

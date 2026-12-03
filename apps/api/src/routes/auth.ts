@@ -1,6 +1,7 @@
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { auditIp } from '../audit.js';
+import { clientAddress } from '../http/client-address.js';
 import { clearSessionCookie, setSessionCookie } from '../auth/cookies.js';
 import { getAuth } from '../auth/hooks.js';
 import { getDummyPasswordHash, hashPassword, isWeakPassword, verifyPassword } from '../auth/password.js';
@@ -74,9 +75,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         rateLimit: {
           max: config.loginRateLimit.max,
           timeWindow: config.loginRateLimit.windowMs,
-          // After body validation, so the limit is per client IP and email.
+          // After body validation, so the limit is per client address (AP-SEC-06) and email.
           hook: 'preHandler',
-          keyGenerator: (request) => `login:${request.ip}:${normalizeEmail((request.body as LoginBody).email)}`,
+          keyGenerator: (request) => `login:${clientAddress(request)}:${normalizeEmail((request.body as LoginBody).email)}`,
         },
       },
     },
@@ -103,7 +104,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
           entityType: 'user',
           entityId: account.user.id,
           metadata: { sessionId: created.sessionId },
-          ipAddress: auditIp(request.ip),
+          ipAddress: auditIp(clientAddress(request)),
         });
         return created;
       });
@@ -123,7 +124,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     rateLimit: {
       max: config.loginRateLimit.max * 2,
       timeWindow: config.loginRateLimit.windowMs,
-      keyGenerator: (request: { ip: string }) => `${name}:${request.ip}`,
+      keyGenerator: (request: FastifyRequest) => `${name}:${clientAddress(request)}`,
     },
   });
 
@@ -183,7 +184,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
           entityType: 'user',
           entityId: invitation.userId,
           metadata: { invitationId: invitation.id },
-          ipAddress: auditIp(request.ip),
+          ipAddress: auditIp(clientAddress(request)),
         });
       });
       return reply.code(204).send();
@@ -200,7 +201,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         entityType: 'user',
         entityId: auth.user.id,
         metadata: { sessionId: auth.sessionId },
-        ipAddress: auditIp(request.ip),
+        ipAddress: auditIp(clientAddress(request)),
       });
     });
     clearSessionCookie(reply, config);

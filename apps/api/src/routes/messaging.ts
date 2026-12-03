@@ -6,6 +6,7 @@
  */
 import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { clientAddress } from '../http/client-address.js';
 import { recordAudit } from '../audit.js';
 import { getCourseAccess, hasCoursePermission, isAdministrator } from '../auth/authorization.js';
 import { prepareDeadlineReminders } from './notifications.js';
@@ -167,7 +168,7 @@ export const messagingRoutes: FastifyPluginAsync = async (app) => {
   const { db, config } = app;
   const authenticated = { preValidation: [app.requireAuth] };
   const authenticatedWrite = { preValidation: [app.requireAuth, app.requireCsrf] };
-  const pollLimit = { rateLimit: { ...POLL_LIMIT, hook: 'preHandler' as const, keyGenerator: (request: FastifyRequest) => `poll:${request.auth?.user.id ?? request.ip}` } };
+  const pollLimit = { rateLimit: { ...POLL_LIMIT, hook: 'preHandler' as const, keyGenerator: (request: FastifyRequest) => `poll:${request.auth?.user.id ?? clientAddress(request)}` } };
 
   async function load(reader: Reader, conversationId: string, lock = false) {
     const query = reader.select().from(conversations).where(eq(conversations.id, conversationId));
