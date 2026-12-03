@@ -80,6 +80,7 @@ describe('course import API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
   const problem = (res: LightMyRequestResponse, status: number, code: string) => {
     assert.equal(res.statusCode, status, res.body);
     assert.equal(res.json().code, code, res.body);
+    return res.json();
   };
   const exportOf = async (who: Person, courseId: string) => ok(await call(who, 'GET', `/courses/${courseId}/export`)) as CoursePackage;
   const preview = async (pkg: unknown, who: Person = 'admin') => ok(await call(who, 'POST', '/course-imports/preview', pkg)) as ImportPreview;
@@ -375,6 +376,48 @@ describe('course import API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
     const result = await preview(extra);
     assert.equal(result.valid, true, 'unknown fields outside the hashed content do not invalidate a package');
     assert.deepEqual(result.unsupportedFields, ['$.enrollments', '$.grades', '$.course.units[0].activities[0].submissions']);
+  });
+
+  it('AP-P1-CLOSE: an unknown top-level field is accepted (200) and listed in unsupportedFields, whatever its value', async () => {
+    for (const value of ['STUDENT-ESSAY-PRIVATE', 7, null, [1], { nested: true }]) {
+      const res = await call('admin', 'POST', '/course-imports/preview', { ...structuredClone(source), notes: value });
+      assert.equal(res.statusCode, 200, res.body);
+      const result = res.json() as ImportPreview;
+      assert.equal(result.valid, true, JSON.stringify(value));
+      assert.deepEqual(result.unsupportedFields, ['$.notes']);
+      assert.ok(!res.body.includes('STUDENT-ESSAY-PRIVATE'), 'only the path is listed, never the value');
+    }
+    // An unknown field never hides a wrongly typed known one, and is not itself named in the errors.
+    const res = await call('admin', 'POST', '/course-imports/preview', JSON.stringify({ ...source, notes: 'x', formatVersion: '1' }), { 'content-type': 'application/json' });
+    assert.deepEqual(problem(res, 400, 'VALIDATION_ERROR').errors, [{ field: '/body/formatVersion', code: 'type' }]);
+  });
+
+  it('AP-P1-CLOSE: the preview body is a package object whose known top-level fields have their types (no type coercion)', async () => {
+    const refusedWith = async (body: unknown, errors: Array<{ field: string; code: string }>) => {
+      const res = await call('admin', 'POST', '/course-imports/preview', JSON.stringify(body), { 'content-type': 'application/json' });
+      assert.deepEqual(problem(res, 400, 'VALIDATION_ERROR').errors, errors, JSON.stringify(body).slice(0, 80));
+      assert.ok(!res.body.includes('STUDENT-ESSAY-PRIVATE'), res.body);
+    };
+    await refusedWith([source], [{ field: '/body', code: 'type' }]);
+    await refusedWith('academiapath.course-package', [{ field: '/body', code: 'type' }]);
+    await refusedWith(null, [{ field: '/body', code: 'type' }]);
+    // Values a schema validator would otherwise coerce ("1" to 1, a string to a one-item array) are refused as sent.
+    await refusedWith({ ...source, formatVersion: '1' }, [{ field: '/body/formatVersion', code: 'type' }]);
+    await refusedWith({ ...source, formatVersion: 1.5 }, [{ field: '/body/formatVersion', code: 'type' }]);
+    await refusedWith({ ...source, excludedData: 'STUDENT-ESSAY-PRIVATE' }, [{ field: '/body/excludedData', code: 'type' }]);
+    await refusedWith({ ...source, course: 'STUDENT-ESSAY-PRIVATE', contentHash: 7 }, [
+      { field: '/body/contentHash', code: 'type' },
+      { field: '/body/course', code: 'type' },
+    ]);
+    await refusedWith({ ...source, counts: null, source: [] }, [
+      { field: '/body/source', code: 'type' },
+      { field: '/body/counts', code: 'type' },
+    ]);
+    // Correctly typed but unsupported values are still explained by the preview itself (unchanged).
+    assert.deepEqual((await preview({ ...source, format: 'imscc' })).errors.map((e) => e.code), ['UNSUPPORTED_FORMAT']);
+    assert.equal((await preview({})).valid, false, 'an empty object is a package with everything missing, explained in the preview');
+    // Today's packages are accepted as they are.
+    assert.equal((await preview(source)).valid, true);
   });
 
   it('enforces size limits: the largest supported package imports, larger ones are refused', async () => {

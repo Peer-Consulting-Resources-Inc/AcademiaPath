@@ -135,6 +135,8 @@ export const grades = pgTable(
   (t) => [
     unique('grades_activity_user_unique').on(t.activityId, t.userId),
     index('grades_course_id_user_id_idx').on(t.courseId, t.userId),
+    // AP-P1-CLOSE: lookups of a submission's grade (and the submission foreign key) without scanning all grades.
+    index('grades_submission_id_idx').on(t.submissionId),
     foreignKey({
       name: 'grades_enrollment_fk',
       columns: [t.enrollmentId, t.courseId, t.userId],

@@ -13,7 +13,38 @@ export type ProblemDetails = {
   status: number;
   detail: string;
   code: string;
+  /** AP-P1-CLOSE: on request-schema failures only (400 VALIDATION_ERROR). */
+  errors?: FieldError[];
 };
+
+/**
+ * AP-P1-CLOSE: one request-schema failure. `field` is a JSON Pointer (RFC 6901) into the request, starting with the
+ * part (`/body`, `/querystring`, `/params`, `/headers`); `code` is the schema rule that failed (`required`, `type`,
+ * `maxLength`, `additionalProperties`, ...). Never the validator's message or anything the client sent.
+ */
+export type FieldError = { field: string; code: string };
+
+/** AP-P1-CLOSE: the most field errors one response lists. */
+export const MAX_FIELD_ERRORS = 20;
+
+/** The parts of a schema-validator error that are read (Ajv's shape). Everything else, messages included, is dropped. */
+type SchemaValidationError = { keyword?: string; instancePath?: string; params?: Record<string, unknown> };
+
+const pointerSegment = (value: string) => `/${value.replaceAll('~', '~0').replaceAll('/', '~1')}`;
+
+/**
+ * The client-safe summary of schema failures: at most MAX_FIELD_ERRORS entries of `{ field, code }`. The pointer is
+ * built from schema-declared names and array indexes (request schemas declare every property they accept). A missing
+ * property is named from the schema; an unknown property is reported on the object that holds it, because its name
+ * was chosen by the client.
+ */
+export function fieldErrorsOf(validation: readonly SchemaValidationError[], part: string | undefined): FieldError[] {
+  const base = part ? pointerSegment(part) : '';
+  return validation.slice(0, MAX_FIELD_ERRORS).map((error) => {
+    const missing = error.keyword === 'required' && typeof error.params?.missingProperty === 'string' ? pointerSegment(error.params.missingProperty) : '';
+    return { field: `${base}${error.instancePath ?? ''}${missing}`, code: error.keyword ?? 'invalid' };
+  });
+}
 
 /**
  * Throw from route handlers (including inside database transactions, which then roll back) to
@@ -30,13 +61,14 @@ export class ApiProblem extends Error {
   }
 }
 
-export function sendError(reply: FastifyReply, status: number, code: string, detail: string): FastifyReply {
+export function sendError(reply: FastifyReply, status: number, code: string, detail: string, errors?: FieldError[]): FastifyReply {
   const problem: ProblemDetails = {
     type: 'about:blank',
     title: STATUS_CODES[status] ?? 'Error',
     status,
     detail,
     code,
+    ...(errors ? { errors } : {}),
   };
   return reply.code(status).type(PROBLEM_CONTENT_TYPE).send(problem);
 }
@@ -55,7 +87,7 @@ export function registerErrorHandling(app: FastifyInstance): void {
       return sendError(reply, error.status, error.code, error.message);
     }
     if (error.validation) {
-      return sendError(reply, 400, 'VALIDATION_ERROR', 'Request validation failed.');
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Request validation failed.', fieldErrorsOf(error.validation, error.validationContext));
     }
     const statusCode = error.statusCode ?? 500;
     if (statusCode === 429) {

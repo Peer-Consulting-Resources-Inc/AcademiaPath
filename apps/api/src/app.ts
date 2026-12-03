@@ -1,5 +1,5 @@
 import cookie from '@fastify/cookie';
-import rateLimit from '@fastify/rate-limit';
+import rateLimit, { type FastifyRateLimitStoreCtor } from '@fastify/rate-limit';
 import { sql } from 'drizzle-orm';
 import Fastify from 'fastify';
 import { createAuthHooks, createOriginCheck } from './auth/hooks.js';
@@ -8,6 +8,7 @@ import type { Database } from './db/client.js';
 import { registerErrorHandling } from './http/errors.js';
 import { loggerOptions, REQUEST_ID_HEADER, requestIdOf, traceLogFields } from './http/observability.js';
 import { createReadiness } from './http/readiness.js';
+import { sharedRateLimitStore } from './http/shared-rate-limit.js';
 import { academicRoutes } from './routes/academic.js';
 import { activityRoutes } from './routes/activities.js';
 import { qualityRoutes } from './routes/quality.js';
@@ -50,6 +51,9 @@ import { progressRoutes } from './routes/progress.js';
 import { resourceRoutes } from './routes/resources.js';
 
 export const API_PREFIX = '/api/v1';
+
+/** AP-P1-CLOSE: the rate-limited routes whose attempts every API instance counts together (in PostgreSQL). */
+const SHARED_RATE_LIMIT_ROUTES: ReadonlySet<string> = new Set(['/auth/login', '/auth/activation/preview', '/auth/activate'].map((path) => `${API_PREFIX}${path}`));
 
 /** Defense in depth: credentials, cookies and tokens are redacted even if a serializer starts logging them. */
 export { LOG_REDACT_PATHS } from './http/observability.js';
@@ -215,6 +219,18 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   app.register(rateLimit, {
     global: false,
     errorResponseBuilder: () => ({ statusCode: 429, message: 'Too many attempts. Try again later.' }),
+    // AP-P1-CLOSE: sign-in and activation attempts are counted in PostgreSQL, shared by every instance; the other
+    // limited routes keep counting in each instance's memory.
+    store: sharedRateLimitStore({
+      db: database,
+      now: clock,
+      routes: SHARED_RATE_LIMIT_ROUTES,
+      onUnavailable: (error, route) =>
+        app.log.warn(
+          { err: error instanceof Error && error.cause instanceof Error ? error.cause : error, rateLimitRoute: route },
+          'Rate limit: the shared rate-limit store is unavailable; counting this attempt on this instance only',
+        ),
+    }) as unknown as FastifyRateLimitStoreCtor,
   });
 
   app.register(healthRoutes, { prefix: API_PREFIX, databaseReady, buildSha: config.observability.buildSha });

@@ -47,6 +47,8 @@ export const resourceFolders = pgTable(
   },
   (t) => [
     index('resource_folders_section_id_position_idx').on(t.sectionId, t.position),
+    // AP-P1-CLOSE: a course's folders (and the course foreign key) without scanning every course's folders.
+    index('resource_folders_course_id_idx').on(t.courseId),
     check('resource_folders_position_check', sql`${t.position} >= 0`),
     check('resource_folders_title_check', sql`char_length(${t.title}) BETWEEN 1 AND 120`),
     // Target of the activities' composite key: an activity's folder is always in the activity's own section.
