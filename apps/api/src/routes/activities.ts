@@ -3,6 +3,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
+import { lessonText, pageContent, type LessonFormat } from '../content/lesson.js';
 import { normalizeResourceUrl, RESOURCE_KINDS, type ResourceKind } from '../content/urls.js';
 import type { Database } from '../db/client.js';
 import { activities, quizQuestions, resourceFolders, sections, type ActivityConfig } from '../db/schema/index.js';
@@ -27,7 +28,7 @@ import { blockingFindings } from '../quality/report.js';
 
 type SectionParams = { id: string; sectionId: string };
 type ActivityParams = { id: string; activityId: string };
-type PageInput = { title: string; body: string };
+type PageInput = { title: string; body: string; format?: LessonFormat };
 type LinkInput = { title: string; url: string; description?: string; kind?: ResourceKind };
 type CreateBody =
   | ({ type: 'page'; folderId?: string } & PageInput)
@@ -64,7 +65,7 @@ function buildContent(type: ContentType, input: UpdateBody): ActivityConfig {
   if (kind !== type) {
     throw new ApiProblem(422, 'CONTENT_TYPE_MISMATCH', `The request body does not match this ${type} activity.`);
   }
-  if ('body' in input) return { body: input.body };
+  if ('body' in input) return pageContent(input.body, input.format ?? 'plain');
   if ('rubric' in input) return assignmentFromInput(input);
   if (!('url' in input)) return settingsFromInput(input);
   // AP-021: new and edited resources must use https on a registered domain (stored links stay readable).
@@ -95,6 +96,12 @@ function presentContent(type: ActivityRecord['type'], config: ActivityConfig | n
   }
   // Links stored before AP-021 have no kind: they are general websites.
   if (type === 'link') return config ? { ...config, kind: readKind(config) } : config;
+  // AP-CONTENT-01: the body and its format (absent: plain); the stored plain-text copy stays internal.
+  if (type === 'page') {
+    if (!config) return config;
+    const lesson = lessonText(config);
+    return { body: lesson.body, format: lesson.format };
+  }
   if (type !== 'quiz') return config;
   return { ...readSettings(config), ...stats };
 }

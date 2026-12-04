@@ -10,6 +10,8 @@ import { fromLocalInput, toLocalInput } from '@/components/assignments/assignmen
 import { criterionDrafts, emptyCriterion, RubricEditor, rubricFieldErrors, rubricInput, validateRubric, type CriterionDraft, type RubricFieldErrors } from '@/components/assignments/RubricEditor';
 import type { Activity, ActivityCreate, ResourceKind } from '@/lib/api/types';
 import { safeHttpUrl } from './contentDisplay';
+import { LessonEditor, type LessonFormat } from './LessonEditor';
+import { unsafeMarkdown } from './markdownEditing';
 
 type ActivityType = Activity['type'];
 type Errors = Partial<
@@ -65,6 +67,8 @@ export function ActivityForm({
   const [type, setType] = useState<ActivityType>(fixedType ?? 'page');
   const [title, setTitle] = useState(initial?.title ?? '');
   const [body, setBody] = useState(initialContent && 'body' in initialContent ? initialContent.body : '');
+  // AP-CONTENT-01: new lessons start as formatted text; existing lessons keep their format (absent: plain).
+  const [lessonFormat, setLessonFormat] = useState<LessonFormat>(initialContent && 'body' in initialContent ? (initialContent.format ?? 'plain') : 'markdown');
   const [url, setUrl] = useState(initialContent && 'url' in initialContent ? initialContent.url : '');
   const [description, setDescription] = useState(
     initialContent && 'url' in initialContent ? (initialContent.description ?? '') : '',
@@ -99,6 +103,7 @@ export function ActivityForm({
     if (type === 'page') {
       if (!body.trim()) next.body = f.enterLessonText;
       else if (body.length > LIMITS.body) next.body = cat.errors.maxChars(LIMITS.body);
+      else if (lessonFormat === 'markdown' && unsafeMarkdown(body)) next.body = f.markdownUnsafe;
     } else if (type === 'assignment') {
       if (!instructions.trim()) next.instructions = f.enterInstructions;
       else if (instructions.length > LIMITS.assignmentInstructions) next.instructions = cat.errors.maxChars(LIMITS.assignmentInstructions);
@@ -137,7 +142,7 @@ export function ActivityForm({
     if (Object.keys(next).length) return;
     const value: ActivityCreate =
       type === 'page'
-        ? { type: 'page', title: title.trim(), body }
+        ? { type: 'page', title: title.trim(), body, format: lessonFormat }
         : type === 'assignment'
           ? {
               type: 'assignment',
@@ -167,6 +172,7 @@ export function ActivityForm({
     if (saved && !initial) {
       setTitle('');
       setBody('');
+      setLessonFormat('markdown');
       setUrl('');
       setDescription('');
       setKind('website');
@@ -205,29 +211,15 @@ export function ActivityForm({
       )}
       <TextField id={`${idPrefix}-title`} label={f.title} value={title} onChange={(e) => setTitle(e.target.value)} error={errors.title} maxLength={LIMITS.title} required />
       {type === 'page' ? (
-        <div>
-          <label htmlFor={`${idPrefix}-body`} className="block text-sm font-medium text-slate-800">
-            {f.lessonText}
-          </label>
-          <textarea
-            id={`${idPrefix}-body`}
-            rows={8}
-            value={body}
-            maxLength={LIMITS.body}
-            onChange={(e) => setBody(e.target.value)}
-            aria-invalid={errors.body ? true : undefined}
-            aria-describedby={`${idPrefix}-body-hint${errors.body ? ` ${idPrefix}-body-error` : ''}`}
-            className={`mt-1 block w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 shadow-sm ${errors.body ? 'border-red-500' : 'border-slate-300'}`}
-          />
-          <p id={`${idPrefix}-body-hint`} className="mt-1 text-xs text-slate-500">
-            {f.lessonTextHint}
-          </p>
-          {errors.body ? (
-            <p id={`${idPrefix}-body-error`} className="mt-1 text-sm text-red-700">
-              {errors.body}
-            </p>
-          ) : null}
-        </div>
+        <LessonEditor
+          idPrefix={idPrefix}
+          body={body}
+          onBodyChange={setBody}
+          format={lessonFormat}
+          onFormatChange={setLessonFormat}
+          error={errors.body}
+          maxLength={LIMITS.body}
+        />
       ) : type === 'assignment' ? (
         <>
           <div>

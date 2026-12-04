@@ -48,7 +48,7 @@ drafts, so treat the file like the course itself: share it only with people who 
 
 | Type | Content |
 | --- | --- |
-| `page` | `{ body }` (plain text) |
+| `page` | `{ body, format? }`: plain text, or `format: "markdown"` (AP-CONTENT-01) for a Markdown lesson. Without `format` a lesson is plain, as in packages from before formats existed. |
 | `link` | `{ url, description, kind }` (`website`, `video` or `interactive`) |
 | `quiz` | settings (`instructions`, `attemptLimit`, `timeLimitMinutes`, `shuffleQuestions`, `shuffleOptions`, `passingScorePercent`, `showFeedback`, `questionsPerAttempt`) and `questions`: `{ key, type, prompt, points, options: [{ key, text }], correctOptionKeys }`. The working copy holds the question bank; the approved version holds the questions published at approval. |
 | `assignment` | `{ instructions, dueAt, lateUntil, rubric: [{ key, title, description, maxPoints, levels? }] }`; `levels` (AP-RUBRIC-01) only on criteria graded by level: `[{ key, title, description, points }]`, highest first. Packages without it import unchanged. |

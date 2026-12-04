@@ -1,6 +1,7 @@
 import type { ActivityConfig } from '../db/schema/index.js';
 import { normalizeResourceUrl } from '../content/urls.js';
 import { ASSIGNMENT_LIMITS, levelIssues } from '../assignments/model.js';
+import { lessonText, markdownLinkTargets } from '../content/lesson.js';
 import { readDocumentConfig } from '../documents/model.js';
 import { QUIZ_LIMITS, readSettings, TRUE_FALSE_OPTIONS } from '../quizzes/model.js';
 
@@ -210,8 +211,11 @@ export function checkActivity(activity: ActivityInput, context: ActivityContext)
 
   switch (activity.type) {
     case 'page': {
-      if (blank(config.body)) emit('PAGE_BODY_EMPTY', { field: 'body' });
-      else inspectText(emit, 'body', config.body as string, context);
+      // AP-CONTENT-01: the words a student reads (a Markdown lesson's plain text); link checks also see its link targets.
+      const lesson = lessonText(config);
+      if (blank(lesson.plainText)) emit('PAGE_BODY_EMPTY', { field: 'body' });
+      else if (lesson.format === 'plain') inspectText(emit, 'body', lesson.body, context);
+      else inspectText(emit, 'body', [lesson.plainText, ...markdownLinkTargets(lesson.body)].join('\n'), context);
       break;
     }
     case 'link': {

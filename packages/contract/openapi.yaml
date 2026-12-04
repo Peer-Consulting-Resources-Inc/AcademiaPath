@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.41.0
+  version: 0.42.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -7374,7 +7374,7 @@ components:
         `PROGRAM_NOT_FOUND`, `PROGRAM_INACTIVE`, `TERM_NOT_FOUND`, `TEMPLATE_NOT_FOUND`,
         `TEMPLATE_VERSION_NOT_FOUND`, `TEMPLATE_PROGRAM_MISMATCH`, `USER_NOT_FOUND`, `USER_INACTIVE`,
         `INVALID_URL`, `CONTENT_TYPE_MISMATCH`, `REVIEW_COMMENT_REQUIRED`, `QUIZ_HAS_NO_QUESTIONS`,
-        `INVALID_ANSWER_KEY`, `INVALID_ANSWER`, `INVALID_DUE_DATE`, `INVALID_RUBRIC_SCORES`, `INVALID_RUBRIC_LEVELS` or
+        `INVALID_ANSWER_KEY`, `INVALID_ANSWER`, `INVALID_DUE_DATE`, `INVALID_RUBRIC_SCORES`, `INVALID_RUBRIC_LEVELS`, `INVALID_LESSON_MARKDOWN` or
         `QUALITY_CHECK_BLOCKED` (content with a blocking quality finding is neither submitted nor approved) or
         `QUALITY_REPORT_TOO_LARGE` (a course too large for one quality report) or `COURSE_EXPORT_TOO_LARGE`
         (more than 1000 activities or 20 MB in one course package); or a refused course import:
@@ -7692,7 +7692,8 @@ components:
           description: |
             AP-P1-CLOSE: present on `400 VALIDATION_ERROR` responses from request-schema validation: which fields
             failed and which rule, at most 20 entries. AP-RUBRIC-01: also on `422 INVALID_RUBRIC_LEVELS`, with the
-            codes `levels_count`, `level_points_range`, `levels_not_descending` and `top_level_not_max`. Not on other
+            codes `levels_count`, `level_points_range`, `levels_not_descending` and `top_level_not_max`. AP-CONTENT-01:
+            also on `422 INVALID_LESSON_MARKDOWN`, with the codes `link_scheme` and `image_not_supported`. Not on other
             problems.
           items:
             $ref: "#/components/schemas/FieldError"
@@ -7755,6 +7756,7 @@ components:
             - INVALID_DUE_DATE
             - INVALID_RUBRIC_SCORES
             - INVALID_RUBRIC_LEVELS
+            - INVALID_LESSON_MARKDOWN
             - TERM_YEAR_MISMATCH
             - TEMPLATE_CODE_TAKEN
             - UNSUPPORTED_FILE_TYPE
@@ -8651,14 +8653,26 @@ components:
     ReviewStatus:
       type: string
       enum: [draft, submitted, approved, returned]
+    LessonFormat:
+      type: string
+      enum: [plain, markdown]
+      description: |
+        AP-CONTENT-01. `plain`: the body is plain text (line breaks kept), as every lesson was before formats existed.
+        `markdown`: a limited Markdown (## and ### headings, paragraphs, bold, italic, links, bulleted and numbered
+        lists, block quotes, inline code and code blocks, horizontal rules and GFM tables). Links use only https, http
+        or mailto; raw HTML is shown as text, never interpreted; images are not supported.
     PageContent:
       type: object
-      description: Plain-text lesson. Clients must render `body` as text, never as HTML.
-      required: [body]
+      description: |
+        A lesson. Clients render a `plain` body as text and a `markdown` body with a Markdown renderer that never
+        interprets raw HTML; neither is ever inserted as HTML.
+      required: [body, format]
       additionalProperties: false
       properties:
         body:
           type: string
+        format:
+          $ref: "#/components/schemas/LessonFormat"
     LinkContent:
       type: object
       description: External resource. `url` is an absolute https URL (http only for links stored before AP-021).
@@ -8821,7 +8835,14 @@ components:
           minLength: 1
           maxLength: 20000
           pattern: "\\S"
-          description: Plain text; line breaks are preserved. HTML is not interpreted.
+          description: |
+            Plain text (line breaks are preserved) or, with `format: markdown`, Markdown. HTML is never interpreted.
+            A Markdown link or definition with another scheme than https, http or mailto (javascript:, data:, relative
+            links…) or an image is refused with `422 INVALID_LESSON_MARKDOWN`, one `errors` entry per problem
+            (`field` `/body/body`, `code` `link_scheme` or `image_not_supported`).
+        format:
+          $ref: "#/components/schemas/LessonFormat"
+          description: AP-CONTENT-01. Leave out for a plain lesson (as before). Part of the content that is approved.
     LinkContentInput:
       type: object
       required: [title, url]
@@ -13167,9 +13188,10 @@ components:
           type: string
         content:
           description: |
-            By type: page `{body}`; link `{url, description, kind}`; quiz settings plus `questions`; assignment
-            `{instructions, dueAt, lateUntil, rubric}`; file `{assetKey, fileName, format}` (`assetKey` null when the
-            reference is invalid); null for types that are not portable yet.
+            By type: page `{body, format?}` (`format: markdown` only on Markdown lessons; absent means plain, as in
+            packages from before AP-CONTENT-01); link `{url, description, kind}`; quiz settings plus `questions`;
+            assignment `{instructions, dueAt, lateUntil, rubric}`; file `{assetKey, fileName, format}` (`assetKey` null
+            when the reference is invalid); null for types that are not portable yet.
           oneOf:
             - type: object
               required: [body]
@@ -13177,6 +13199,8 @@ components:
               properties:
                 body:
                   type: string
+                format:
+                  $ref: "#/components/schemas/LessonFormat"
             - type: object
               required: [url, description, kind]
               additionalProperties: false

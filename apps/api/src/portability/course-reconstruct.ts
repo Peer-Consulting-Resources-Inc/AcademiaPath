@@ -1,3 +1,4 @@
+import { pageContent } from '../content/lesson.js';
 import { randomUUID } from 'node:crypto';
 import { assignmentFromInput } from '../assignments/model.js';
 import type { Database } from '../db/client.js';
@@ -100,7 +101,7 @@ export async function reconstructCourse(tx: Pick<Database, 'insert'>, courseId: 
           fileName: document.fileName,
           format: document.format,
         } satisfies DocumentConfig;
-      } else if (activity.page) config = { body: activity.page.body };
+      } else if (activity.page) config = pageContent(activity.page.body, activity.page.format);
       else if (activity.link)
         config = {
           url: activity.link.url,
