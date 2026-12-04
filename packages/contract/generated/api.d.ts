@@ -4114,7 +4114,8 @@ export interface components {
             /**
              * @description AP-P1-CLOSE: present on `400 VALIDATION_ERROR` responses from request-schema validation: which fields
              *     failed and which rule, at most 20 entries. AP-RUBRIC-01: also on `422 INVALID_RUBRIC_LEVELS`, with the
-             *     codes `levels_count`, `level_points_range`, `levels_not_descending` and `top_level_not_max`. Not on other
+             *     codes `levels_count`, `level_points_range`, `levels_not_descending` and `top_level_not_max`. AP-CONTENT-01:
+             *     also on `422 INVALID_LESSON_MARKDOWN`, with the codes `link_scheme` and `image_not_supported`. Not on other
              *     problems.
              */
             errors?: components["schemas"]["FieldError"][];
@@ -4122,7 +4123,7 @@ export interface components {
              * @description Application-specific error code.
              * @enum {string}
              */
-            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "INVALID_RUBRIC_LEVELS" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
+            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "INVALID_RUBRIC_LEVELS" | "INVALID_LESSON_MARKDOWN" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
         };
         /**
          * @description What a link points to. Every kind is only a link opened in a new tab; nothing is embedded, fetched or executed.
@@ -4517,9 +4518,21 @@ export interface components {
         ActivityType: "page" | "link" | "quiz" | "assignment" | "file";
         /** @enum {string} */
         ReviewStatus: "draft" | "submitted" | "approved" | "returned";
-        /** @description Plain-text lesson. Clients must render `body` as text, never as HTML. */
+        /**
+         * @description AP-CONTENT-01. `plain`: the body is plain text (line breaks kept), as every lesson was before formats existed.
+         *     `markdown`: a limited Markdown (## and ### headings, paragraphs, bold, italic, links, bulleted and numbered
+         *     lists, block quotes, inline code and code blocks, horizontal rules and GFM tables). Links use only https, http
+         *     or mailto; raw HTML is shown as text, never interpreted; images are not supported.
+         * @enum {string}
+         */
+        LessonFormat: "plain" | "markdown";
+        /**
+         * @description A lesson. Clients render a `plain` body as text and a `markdown` body with a Markdown renderer that never
+         *     interprets raw HTML; neither is ever inserted as HTML.
+         */
         PageContent: {
             body: string;
+            format: components["schemas"]["LessonFormat"];
         };
         /** @description External resource. `url` is an absolute https URL (http only for links stored before AP-021). */
         LinkContent: {
@@ -4596,8 +4609,15 @@ export interface components {
         ActivityContent: components["schemas"]["PageContent"] | components["schemas"]["LinkContent"] | components["schemas"]["QuizContent"] | components["schemas"]["AssignmentContent"] | components["schemas"]["DocumentContent"];
         PageContentInput: {
             title: string;
-            /** @description Plain text; line breaks are preserved. HTML is not interpreted. */
+            /**
+             * @description Plain text (line breaks are preserved) or, with `format: markdown`, Markdown. HTML is never interpreted.
+             *     A Markdown link or definition with another scheme than https, http or mailto (javascript:, data:, relative
+             *     links…) or an image is refused with `422 INVALID_LESSON_MARKDOWN`, one `errors` entry per problem
+             *     (`field` `/body/body`, `code` `link_scheme` or `image_not_supported`).
+             */
             body: string;
+            /** @description AP-CONTENT-01. Leave out for a plain lesson (as before). Part of the content that is approved. */
+            format?: components["schemas"]["LessonFormat"];
         };
         LinkContentInput: {
             title: string;
@@ -6713,12 +6733,14 @@ export interface components {
         CoursePackageVersion: {
             title: string;
             /**
-             * @description By type: page `{body}`; link `{url, description, kind}`; quiz settings plus `questions`; assignment
-             *     `{instructions, dueAt, lateUntil, rubric}`; file `{assetKey, fileName, format}` (`assetKey` null when the
-             *     reference is invalid); null for types that are not portable yet.
+             * @description By type: page `{body, format?}` (`format: markdown` only on Markdown lessons; absent means plain, as in
+             *     packages from before AP-CONTENT-01); link `{url, description, kind}`; quiz settings plus `questions`;
+             *     assignment `{instructions, dueAt, lateUntil, rubric}`; file `{assetKey, fileName, format}` (`assetKey` null
+             *     when the reference is invalid); null for types that are not portable yet.
              */
             content: {
                 body: string;
+                format?: components["schemas"]["LessonFormat"];
             } | {
                 url: string;
                 description: string | null;
@@ -7939,7 +7961,7 @@ export interface components {
          *     `PROGRAM_NOT_FOUND`, `PROGRAM_INACTIVE`, `TERM_NOT_FOUND`, `TEMPLATE_NOT_FOUND`,
          *     `TEMPLATE_VERSION_NOT_FOUND`, `TEMPLATE_PROGRAM_MISMATCH`, `USER_NOT_FOUND`, `USER_INACTIVE`,
          *     `INVALID_URL`, `CONTENT_TYPE_MISMATCH`, `REVIEW_COMMENT_REQUIRED`, `QUIZ_HAS_NO_QUESTIONS`,
-         *     `INVALID_ANSWER_KEY`, `INVALID_ANSWER`, `INVALID_DUE_DATE`, `INVALID_RUBRIC_SCORES`, `INVALID_RUBRIC_LEVELS` or
+         *     `INVALID_ANSWER_KEY`, `INVALID_ANSWER`, `INVALID_DUE_DATE`, `INVALID_RUBRIC_SCORES`, `INVALID_RUBRIC_LEVELS`, `INVALID_LESSON_MARKDOWN` or
          *     `QUALITY_CHECK_BLOCKED` (content with a blocking quality finding is neither submitted nor approved) or
          *     `QUALITY_REPORT_TOO_LARGE` (a course too large for one quality report) or `COURSE_EXPORT_TOO_LARGE`
          *     (more than 1000 activities or 20 MB in one course package); or a refused course import:

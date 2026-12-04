@@ -1,3 +1,4 @@
+import { LESSON_FORMATS } from '../content/lesson.js';
 import { RESOURCE_KINDS } from '../content/urls.js';
 import { activityReviewStatusEnum } from '../db/schema/index.js';
 
@@ -14,7 +15,8 @@ const dateTime = { type: 'string', format: 'date-time' } as const;
 /** Bounded string that must contain at least one non-whitespace character. */
 const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength, pattern: '\\S' }) as const;
 
-const pageFields = { title: text(200), body: text(20000) } as const;
+/** AP-CONTENT-01: `format` absent or 'plain' keeps the lesson plain text; 'markdown' is checked by content/lesson.ts. */
+const pageFields = { title: text(200), body: text(20000), format: { type: 'string', enum: LESSON_FORMATS } } as const;
 const linkFields = {
   title: text(200),
   url: { type: 'string', minLength: 1, maxLength: 2048 },
@@ -157,7 +159,8 @@ const contentSchema = {
   properties: {
     documentId: uuid,
     fileName: { type: 'string' },
-    format: { type: 'string', enum: ['pdf', 'docx', 'pptx'] },
+    // Documents: the file format; lessons (AP-CONTENT-01): 'plain' or 'markdown'. The contract keeps them in separate schemas.
+    format: { type: 'string', enum: ['pdf', 'docx', 'pptx', ...LESSON_FORMATS] },
     summaryRevision: { type: 'integer' },
     body: { type: 'string' },
     url: { type: 'string' },

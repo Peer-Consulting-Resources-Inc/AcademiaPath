@@ -14,6 +14,7 @@
  * assigned in course order (`unit-1`, `activity-3`, `q2`, `o1`…), so the same content always produces the same
  * package (apart from `exportedAt`) and an import can map each key to a newly created row.
  */
+import { lessonText } from '../content/lesson.js';
 import { createHash } from 'node:crypto';
 import { asc, count, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
@@ -71,7 +72,7 @@ type ActivityRow = typeof activities.$inferSelect;
 export type PackageWarning = { code: 'ASSET_NOT_BUNDLED' | 'ASSET_MISSING' | 'INVALID_REFERENCE' | 'UNSUPPORTED_ACTIVITY_TYPE'; target: string; detail: string };
 export type PackageQuestion = { key: string; type: QuizQuestionType; prompt: string; points: number; options: Array<{ key: string; text: string }>; correctOptionKeys: string[] };
 export type PackageContent =
-  | { body: string }
+  | { body: string; format?: 'plain' | 'markdown' }
   | { url: string; description: string | null; kind: ResourceKind }
   | {
       instructions: string | null;
@@ -254,8 +255,11 @@ export async function buildCoursePackageWithSources(
   const contentOf = (activity: ActivityRow, config: ActivityConfig | null, version: 'working' | 'approved', target: string): PackageContent => {
     const value = config ?? {};
     switch (activity.type) {
-      case 'page':
-        return { body: asText(value.body) };
+      case 'page': {
+        // AP-CONTENT-01: Markdown lessons carry their format; plain lessons keep the old shape (the plain-text copy is derived).
+        const lesson = lessonText(value);
+        return lesson.format === 'markdown' ? { body: lesson.body, format: 'markdown' } : { body: lesson.body };
+      }
       case 'link':
         return {
           url: asText(value.url),

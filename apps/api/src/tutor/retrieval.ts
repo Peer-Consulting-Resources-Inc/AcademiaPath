@@ -26,8 +26,11 @@ type LessonRow = { activityId: string; sectionId: string; title: string | null; 
 const SQL_ACCENTED = 'áàäâéèëêíìïîóòöôúùüûñçÁÀÄÂÉÈËÊÍÌÏÎÓÒÖÔÚÙÜÛÑÇ';
 const SQL_UNACCENTED = 'aaaaeeeeiiiioooouuuuncaaaaeeeeiiiioooouuuunc';
 
-/** Only the approved copy of a lesson is ever read: working copies and other activity types are not. */
-const approvedBody = sql<string>`coalesce(${activities.approvedConfig} ->> 'body', '')`;
+/**
+ * Only the approved copy of a lesson is ever read: working copies and other activity types are not. AP-CONTENT-01: a
+ * Markdown lesson is searched and quoted through its stored plain text (no Markdown syntax); plain lessons through the body.
+ */
+const approvedBody = sql<string>`coalesce(${activities.approvedConfig} ->> 'plainText', ${activities.approvedConfig} ->> 'body', '')`;
 
 /**
  * Approved lessons in exactly one course. Only `page` activities with an approved version are

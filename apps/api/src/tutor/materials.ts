@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
+import { lessonText } from '../content/lesson.js';
 import type { Database } from '../db/client.js';
 import { activities, courseDocuments, sections } from '../db/schema/index.js';
 import { readDocumentConfig } from '../documents/model.js';
@@ -80,8 +81,8 @@ export async function loadMaterials(executor: Executor, scope: TutorScope): Prom
   rows.forEach((row, order) => {
     let text = '';
     if (row.type === 'page') {
-      const body = (row.config as { body?: unknown } | null)?.body;
-      text = typeof body === 'string' ? body : '';
+      // AP-CONTENT-01: the plain text of a Markdown lesson (never its Markdown syntax); plain lessons as written.
+      text = lessonText(row.config).plainText;
     } else {
       const reference = readDocumentConfig(row.config);
       const document = reference ? documentText.get(reference.documentId) : undefined;

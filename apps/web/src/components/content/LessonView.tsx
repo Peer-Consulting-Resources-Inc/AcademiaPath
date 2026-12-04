@@ -27,6 +27,7 @@ import { CompletionControl } from '@/components/progress/ProgressDisplay';
 import { QualityCheck } from '@/components/quality/QualityCheck';
 import { ActivityForm } from './ActivityForm';
 import { contentAbilities, ReviewStatusBadge, safeHttpUrl, type ContentAbilities } from './contentDisplay';
+import { LessonMarkdown } from './LessonMarkdown';
 
 type ViewState =
   | { status: 'loading' }
@@ -39,7 +40,7 @@ export function LessonView({ courseId, activityId }: { courseId: string; activit
   return <RequireAuth>{(user) => <LessonContent courseId={courseId} activityId={activityId} user={user} />}</RequireAuth>;
 }
 
-/** Renders lesson text, a link or quiz settings. Text is always rendered as text (React escapes it), never as HTML. */
+/** Renders lesson text, a link or quiz settings. Text is always rendered as React elements (React escapes it), never as HTML. */
 function ContentBody({ activity }: { activity: Activity }) {
   const { t } = useLocale();
   const content = activity.content;
@@ -48,6 +49,8 @@ function ContentBody({ activity }: { activity: Activity }) {
   // Documents are rendered by DocumentPanel.
   if ('documentId' in content) return null;
   if ('body' in content) {
+    // AP-CONTENT-01: Markdown lessons through the restricted renderer; plain lessons exactly as before (text, never HTML).
+    if (content.format === 'markdown') return <LessonMarkdown body={content.body} />;
     return <div className="whitespace-pre-wrap break-words text-slate-800">{content.body}</div>;
   }
   const href = safeHttpUrl(content.url);

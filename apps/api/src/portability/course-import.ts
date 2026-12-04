@@ -10,6 +10,7 @@
  *
  * Package keys are only ever used as map keys here: nothing in a package is treated as a database identifier.
  */
+import { LESSON_FORMATS, markdownLinkProblems, type LessonFormat } from '../content/lesson.js';
 import { RESOURCE_KINDS, normalizeResourceUrl, type ResourceKind } from '../content/urls.js';
 import type { DocumentFormat, QuizQuestionType } from '../db/schema/index.js';
 import { hasCycle } from '../progress/model.js';
@@ -69,7 +70,7 @@ export type PlannedActivity = {
   folderKey: string | null;
   /** Which package version the draft is built from. */
   source: 'approved' | 'working';
-  page?: { body: string };
+  page?: { body: string; format: LessonFormat };
   link?: { url: string; description: string | null; kind: ResourceKind };
   quiz?: {
     settings: { instructions: string | null; attemptLimit: number; timeLimitMinutes: number | null; shuffleQuestions: boolean; shuffleOptions: boolean; passingScorePercent: number | null; showFeedback: boolean; questionsPerAttempt: number | null };
@@ -213,8 +214,17 @@ function readContent(w: Walker, type: (typeof ACTIVITY_TYPES)[number], value: un
   if (!c) return null;
   switch (type) {
     case 'page': {
-      w.fields(c, path, ['body']);
-      return { body: w.text(c.body, `${path}.body`, 20000, true) };
+      w.fields(c, path, ['body', 'format']);
+      const body = w.text(c.body, `${path}.body`, 20000, true);
+      // AP-CONTENT-01: no format (packages from before formats existed) is plain; Markdown is held to the authoring rules.
+      if (!('format' in c)) return { body };
+      const format = w.oneOf(c.format, `${path}.format`, LESSON_FORMATS);
+      if (format === 'markdown' && body) {
+        for (const problem of markdownLinkProblems(body)) {
+          w.issue(`${path}.body`, 'INVALID_LESSON_MARKDOWN', problem.code === 'image_not_supported' ? 'Images are not supported in lessons.' : 'Lesson links can use only https://, http:// or mailto:.');
+        }
+      }
+      return { body, format };
     }
     case 'link': {
       w.fields(c, path, ['url', 'description', 'kind']);
@@ -535,7 +545,7 @@ export function analyzePackage(input: unknown, preference: VersionPreference = '
         continue;
       }
       const entry: PlannedActivity = { key: activity.key, type: activity.type, title: chosen.title, visible: activity.visible, folderKey: activity.folderKey, source: sourceVersion };
-      if (content && 'body' in content) entry.page = { body: content.body };
+      if (content && 'body' in content) entry.page = { body: content.body, format: content.format === 'markdown' ? 'markdown' : 'plain' };
       else if (content && 'url' in content) entry.link = { url: normalizeResourceUrl(content.url) ?? content.url, description: content.description?.trim() || null, kind: content.kind };
       else if (content && 'questions' in content) {
         preview.counts.questions += content.questions.length;
