@@ -78,6 +78,19 @@ export function applyMarkdown(action: MarkdownAction, value: string, start: numb
 }
 
 /**
+ * The one replacement that turns `before` into `after`: the changed range of `before` (start, end) and the text that
+ * replaces it. The editor applies only this range through the browser's editing command, so the change is undoable.
+ */
+export function changedRange(before: string, after: string): { start: number; end: number; text: string } {
+  const limit = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < limit && before[start] === after[start]) start += 1;
+  let common = 0;
+  while (common < limit - start && before[before.length - 1 - common] === after[after.length - 1 - common]) common += 1;
+  return { start, end: before.length - common, text: after.slice(start, after.length - common) };
+}
+
+/**
  * A quick check for the author while typing: link targets, autolinks and link definitions that do not use https, http
  * or mailto, and images. Approximate on purpose; the server parses the Markdown and decides (422 INVALID_LESSON_MARKDOWN).
  */

@@ -70,15 +70,27 @@ async function databaseCounts() {
 }
 const storedFiles = async () => (await readdir(process.env.DOCUMENT_STORAGE_DIR!, { recursive: true }).catch(() => [] as string[])).sort();
 
-/** A multipart upload straight to the API through the web proxy, as `role` (or anonymous). */
+/**
+ * A multipart upload straight to the API through the web proxy, as `role` (or anonymous). The form is sent in one
+ * write (AP-QA-09, the same cause AP-QA-08 fixed in course-archive-import): the API refuses other roles before reading
+ * the body and the web proxy then closes a request it has not fully received. Sent as FormData, fetch streams the form
+ * part by part and could still be uploading at that moment, failing with "fetch failed" instead of returning the
+ * refusal (about 1 run in 3 under CPU load). Encoded into one buffer first, the request reaches the proxy complete.
+ */
 async function apiPreview(role: Role | null, buffer: Buffer) {
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(buffer)], { type: 'application/zip' }), 'course.zip');
+  const encoded = new Response(form);
+  const body = new Uint8Array(await encoded.arrayBuffer());
   const signedIn = role ? await session(role) : null;
   const res = await fetch(`${API}/course-imports/archive/preview`, {
     method: 'POST',
-    headers: { origin: BASE, ...(signedIn ? { cookie: signedIn.cookies.map((c) => `${c.name}=${c.value}`).join('; '), 'x-csrf-token': signedIn.csrfToken } : {}) },
-    body: form,
+    headers: {
+      origin: BASE,
+      'content-type': encoded.headers.get('content-type')!,
+      ...(signedIn ? { cookie: signedIn.cookies.map((c) => `${c.name}=${c.value}`).join('; '), 'x-csrf-token': signedIn.csrfToken } : {}),
+    },
+    body,
   });
   return { status: res.status, body: (await res.json().catch(() => null)) as { code?: string } | null };
 }

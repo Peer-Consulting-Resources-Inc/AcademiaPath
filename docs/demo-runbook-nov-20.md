@@ -51,7 +51,7 @@ offers **Copy BCC addresses**. **Do not press send** in the mail application: de
 
 ### 6. Student learning journey (student, 5 min)
 Sign in as the student → **My courses** → a course: approved lessons, the **Calendar** with session badges and
-**Enter virtual class** (opens the external link in a new tab), **Mark complete** on a lesson, and the progress card on
+**Join class** (**Join Google Meet** for a Google Meet link; opens the external link in a new tab), **Mark complete** on a lesson, and the progress card on
 the course page.
 
 ### 7. Guided tutor (student, 3 min)

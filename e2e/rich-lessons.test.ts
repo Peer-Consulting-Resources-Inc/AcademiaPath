@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
-import { applyMarkdown } from '../apps/web/src/components/content/markdownEditing.ts';
+import { applyMarkdown, changedRange, MARKDOWN_ACTIONS } from '../apps/web/src/components/content/markdownEditing.ts';
 import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
 
 const TAG = Date.now().toString(36).toUpperCase();
@@ -65,6 +65,21 @@ describe('rich-text lessons (AP-CONTENT-01)', () => {
     assert.equal(applyMarkdown('quote', 'wise words', 0, 0, text).value, '> wise words');
     assert.equal(applyMarkdown('code', 'x\ny', 0, 3, text).value, '```\nx\ny\n```\n');
     assert.equal(applyMarkdown('table', 'Intro', 5, 5, text).value, 'Intro\n\n| Column 1 | Column 2 |\n| --- | --- |\n| Text | Text |\n');
+  });
+
+  it('every toolbar change is one replacement of the changed range, which the editor sends to the browser (AP-FIX-01)', () => {
+    const text = MESSAGES.en.content.form.insert;
+    for (const value of ['', 'Service value', 'line one\nline two\n', '## Heading\n\n- item']) {
+      for (const action of MARKDOWN_ACTIONS) {
+        for (const [from, to] of [[0, 0], [0, value.length], [Math.min(3, value.length), value.length]] as const) {
+          const after = applyMarkdown(action, value, from, to, text).value;
+          const { start, end, text: inserted } = changedRange(value, after);
+          assert.equal(value.slice(0, start) + inserted + value.slice(end), after, `${action} on ${JSON.stringify(value)} [${from}, ${to}]`);
+        }
+      }
+    }
+    assert.deepEqual(changedRange('Service value', 'Service **value**'), { start: 8, end: 13, text: '**value**' });
+    assert.deepEqual(changedRange('### x', '## x'), { start: 2, end: 3, text: '' }, 'a pure deletion');
   });
 
   it('EN: the instructor formats a lesson with the toolbar and the keyboard, previews it, and unsafe links are refused', async () => {
@@ -200,5 +215,58 @@ describe('rich-text lessons (AP-CONTENT-01)', () => {
     assert.equal(await staff.getByRole('tab', { name: f.preview }).getAttribute('aria-selected'), 'true');
     await staff.locator('[data-lesson-preview]').getByRole('heading', { level: 2, name: 'not a heading' }).waitFor();
     await staff.context().close();
+  });
+
+  it('EN: toolbar and shortcut changes are undone with Ctrl+Z and redone with Ctrl+Shift+Z or Ctrl+Y (AP-FIX-01)', async () => {
+    const t = MESSAGES.en;
+    const f = t.content.form;
+    const page = await open('instructor', 'en', `/courses/${course.courseId}`);
+    await page.locator(`#section-${course.sectionId}`).getByRole('button', { name: t.content.section.addContent }).click();
+    const body = page.locator(`#new-${course.sectionId}-body`);
+    const toolbar = page.getByRole('toolbar', { name: f.toolbar });
+    const select = (start: number, end: number) => body.evaluate((element, range) => (element as HTMLTextAreaElement).setSelectionRange(range[0]!, range[1]!), [start, end]);
+    await body.focus();
+    await page.keyboard.type('Service value');
+    // Bold from the toolbar around "value", then Ctrl+Z: the previous text returns.
+    await select(8, 13);
+    await toolbar.getByRole('button', { name: f.tools.bold, exact: true }).click();
+    assert.equal(await body.inputValue(), 'Service **value**');
+    await body.press('Control+Z');
+    assert.equal(await body.inputValue(), 'Service value', 'Ctrl+Z undoes the toolbar change');
+    await body.press('Control+Shift+Z');
+    assert.equal(await body.inputValue(), 'Service **value**', 'Ctrl+Shift+Z redoes it');
+    await body.press('Control+Z');
+    await body.press('Control+Y');
+    assert.equal(await body.inputValue(), 'Service **value**', 'Ctrl+Y redoes it too');
+    // The shortcuts (Ctrl+I, Ctrl+K) and a line mark from the toolbar are undone one step at a time.
+    await select(0, 7);
+    await body.press('Control+I');
+    assert.equal(await body.inputValue(), '*Service* **value**');
+    await body.press('Control+K');
+    assert.equal(await body.inputValue(), '*[Service](https://)* **value**');
+    await body.press('Control+Z');
+    assert.equal(await body.inputValue(), '*Service* **value**', 'Ctrl+Z undoes Ctrl+K');
+    await body.press('Control+Z');
+    assert.equal(await body.inputValue(), 'Service **value**', 'Ctrl+Z undoes Ctrl+I');
+    await toolbar.getByRole('button', { name: f.tools.h2, exact: true }).click();
+    assert.equal(await body.inputValue(), '## Service **value**');
+    await body.press('Control+Z');
+    assert.equal(await body.inputValue(), 'Service **value**', 'Ctrl+Z undoes a line mark');
+    // The form follows the restored text, not only the text box: the preview shows it.
+    await page.getByRole('tab', { name: f.preview }).click();
+    const preview = page.locator('[data-lesson-preview]');
+    await preview.locator('strong', { hasText: 'value' }).waitFor();
+    assert.equal(await preview.locator('h2, em, a').count(), 0);
+    // Without the native editing command (an older browser) the toolbar still changes the text.
+    await page.getByRole('tab', { name: f.write }).click();
+    await page.evaluate(() => {
+      document.execCommand = () => false;
+    });
+    await select(0, 7);
+    await toolbar.getByRole('button', { name: f.tools.italic, exact: true }).click();
+    assert.equal(await body.inputValue(), '*Service* **value**');
+    await page.getByRole('tab', { name: f.preview }).click();
+    await preview.locator('em', { hasText: 'Service' }).waitFor();
+    await page.context().close();
   });
 });

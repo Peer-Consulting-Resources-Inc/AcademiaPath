@@ -49,8 +49,12 @@ export async function mutedUserIds(tx: Pick<Database, 'select'>, userIds: string
   return new Set(rows.map((row) => row.userId));
 }
 
-/** Records (or refreshes) the notification of one event for each recipient who has not muted its type. */
-export async function notifyUsers(tx: Executor, userIds: Iterable<string>, event: NotificationEvent): Promise<number> {
+/**
+ * Records (or refreshes) the notification of one event for each recipient who has not muted its type. With
+ * `keepExisting`, a recipient who already has a notification with the same dedupe key keeps it as it is (read or not)
+ * and gets no new one: an event that is announced again (a session published again) never notifies twice.
+ */
+export async function notifyUsers(tx: Executor, userIds: Iterable<string>, event: NotificationEvent, options: { keepExisting?: boolean } = {}): Promise<number> {
   const recipients = [...new Set(userIds)];
   let notified = 0;
   for (let i = 0; i < recipients.length; i += BATCH) {
@@ -59,20 +63,23 @@ export async function notifyUsers(tx: Executor, userIds: Iterable<string>, event
     const wanted = batch.filter((userId) => !muted.has(userId));
     if (!wanted.length) continue;
     notified += wanted.length;
-    await tx
-      .insert(notifications)
-      .values(
-        wanted.map((userId) => ({
-          userId,
-          type: event.type,
-          courseId: event.courseId,
-          entityId: event.entityId,
-          dedupeKey: event.dedupeKey,
-          data: event.data,
-          eventAt: event.at,
-          availableAt: event.availableAt ?? event.at,
-        })),
-      )
+    const insert = tx.insert(notifications).values(
+      wanted.map((userId) => ({
+        userId,
+        type: event.type,
+        courseId: event.courseId,
+        entityId: event.entityId,
+        dedupeKey: event.dedupeKey,
+        data: event.data,
+        eventAt: event.at,
+        availableAt: event.availableAt ?? event.at,
+      })),
+    );
+    if (options.keepExisting) {
+      await insert.onConflictDoNothing({ target: [notifications.userId, notifications.dedupeKey] });
+      continue;
+    }
+    await insert
       .onConflictDoUpdate({
         target: [notifications.userId, notifications.dedupeKey],
         set: {

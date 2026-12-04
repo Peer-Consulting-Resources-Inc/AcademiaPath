@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { LessonMarkdown } from './LessonMarkdown';
-import { applyMarkdown, MARKDOWN_ACTIONS, type MarkdownAction } from './markdownEditing';
+import { applyMarkdown, changedRange, MARKDOWN_ACTIONS, type MarkdownAction } from './markdownEditing';
 
 export type LessonFormat = 'plain' | 'markdown';
 type Tab = 'write' | 'preview';
@@ -11,6 +11,24 @@ type Tab = 'write' | 'preview';
 const SHORTCUTS: Partial<Record<string, MarkdownAction>> = { b: 'bold', i: 'italic', k: 'link' };
 const KEY_SHORTCUTS: Partial<Record<MarkdownAction, string>> = { bold: 'Control+B Meta+B', italic: 'Control+I Meta+I', link: 'Control+K Meta+K' };
 const textareaClasses = 'mt-1 block w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 shadow-sm';
+
+/**
+ * Changes the text box to `next` through the browser's own editing command, replacing only the changed range, so the
+ * change joins the text box's native undo history (Ctrl/Cmd+Z; Ctrl/Cmd+Shift+Z or Ctrl+Y redo) and fires the usual
+ * input event, which updates the form. False when the browser lacks the command or did not produce exactly `next`; the
+ * caller then sets the text itself.
+ */
+function editNatively(element: HTMLTextAreaElement, next: string): boolean {
+  const { start, end, text } = changedRange(element.value, next);
+  element.focus();
+  element.setSelectionRange(start, end);
+  try {
+    const done = text ? document.execCommand('insertText', false, text) : document.execCommand('delete', false);
+    return done && element.value === next;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * AP-CONTENT-01 lesson text: the author chooses plain text or formatted text (Markdown). Markdown has Write and Preview
@@ -61,6 +79,12 @@ export function LessonEditor({
     if (!element) return;
     const edit = applyMarkdown(action, body, element.selectionStart, element.selectionEnd, f.insert);
     if (edit.value.length > maxLength) return;
+    // AP-FIX-01: through the native editing command, so Ctrl/Cmd+Z can undo it; its input event updates `body`.
+    if (element.value === body && editNatively(element, edit.value)) {
+      element.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+      return;
+    }
+    // Fallback (no native command): set the text directly; the selection is restored once it has been rendered.
     pendingSelection.current = [edit.selectionStart, edit.selectionEnd];
     onBodyChange(edit.value);
   };
