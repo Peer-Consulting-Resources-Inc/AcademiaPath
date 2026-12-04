@@ -264,8 +264,10 @@ function GradingForm({
             <div key={criterion.id} className="space-y-2 rounded-lg border border-slate-200 p-3" data-grade-criterion={criterion.title}>
               {criterion.levels.length ? (
                 // A criteria × levels row: native radio buttons give the radio-group keyboard behaviour (arrows move the choice).
-                <fieldset>
-                  <legend className="text-sm font-medium text-slate-800">{g.levelGroup(criterion.title, criterion.maxPoints)}</legend>
+                <fieldset role="radiogroup" aria-labelledby={`level-legend-${criterion.id}`}>
+                  <legend id={`level-legend-${criterion.id}`} className="text-sm font-medium text-slate-800">
+                    {g.levelGroup(criterion.title, criterion.maxPoints)}
+                  </legend>
                   <div className="mt-2 grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
                     {criterion.levels.map((level) => (
                       <label
