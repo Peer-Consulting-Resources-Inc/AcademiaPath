@@ -89,10 +89,24 @@ export function assignmentFromInput(input: AssignmentInput): AssignmentSettings 
       `The late-submission window must end after the due date and at most ${ASSIGNMENT_LIMITS.lateWindowDays} days later.`,
     );
   }
-  const errors: FieldError[] = input.rubric.flatMap((criterion, c) =>
+  return {
+    instructions: input.instructions,
+    dueAt: new Date(due).toISOString(),
+    lateUntil: late === null ? null : new Date(late).toISOString(),
+    rubric: rubricFromInput(input.rubric),
+  };
+}
+
+/**
+ * A validated rubric with new server-generated criterion and level ids: the level rules of AP-RUBRIC-01 (422
+ * INVALID_RUBRIC_LEVELS, field errors under `pointer`). Shared by assignments and AP-RUBRIC-02 rubric templates (saving
+ * one, and applying one to an assignment), so both follow exactly the same rules.
+ */
+export function rubricFromInput(rubric: CriterionInput[], pointer = '/body/rubric'): RubricCriterion[] {
+  const errors: FieldError[] = rubric.flatMap((criterion, c) =>
     criterion.levels
       ? levelIssues(criterion.maxPoints, criterion.levels).map(({ index, code }) => ({
-          field: index === null ? `/body/rubric/${c}/levels` : `/body/rubric/${c}/levels/${index}/points`,
+          field: index === null ? `${pointer}/${c}/levels` : `${pointer}/${c}/levels/${index}/points`,
           code,
         }))
       : [],
@@ -100,19 +114,25 @@ export function assignmentFromInput(input: AssignmentInput): AssignmentSettings 
   if (errors.length) {
     throw new ApiProblem(422, 'INVALID_RUBRIC_LEVELS', `${LEVEL_MESSAGES[errors[0]!.code as LevelIssue['code']]} See the errors for each level.`, errors);
   }
+  return rubric.map((criterion) => ({
+    id: randomUUID(),
+    title: criterion.title.trim(),
+    description: criterion.description?.trim() || null,
+    maxPoints: criterion.maxPoints,
+    ...(criterion.levels
+      ? { levels: criterion.levels.map((level) => ({ id: randomUUID(), title: level.title.trim(), description: level.description?.trim() || null, points: level.points })) }
+      : {}),
+  }));
+}
+
+/** A stored criterion as authoring input again (no ids), for copying it with `rubricFromInput`. */
+export function criterionInputOf(criterion: RubricCriterion): CriterionInput {
+  const levels = Array.isArray(criterion.levels) ? criterion.levels : [];
   return {
-    instructions: input.instructions,
-    dueAt: new Date(due).toISOString(),
-    lateUntil: late === null ? null : new Date(late).toISOString(),
-    rubric: input.rubric.map((criterion) => ({
-      id: randomUUID(),
-      title: criterion.title.trim(),
-      description: criterion.description?.trim() || null,
-      maxPoints: criterion.maxPoints,
-      ...(criterion.levels
-        ? { levels: criterion.levels.map((level) => ({ id: randomUUID(), title: level.title.trim(), description: level.description?.trim() || null, points: level.points })) }
-        : {}),
-    })),
+    title: criterion.title,
+    ...(criterion.description ? { description: criterion.description } : {}),
+    maxPoints: criterion.maxPoints,
+    ...(levels.length ? { levels: levels.map((level) => ({ title: level.title, description: level.description, points: level.points })) } : {}),
   };
 }
 

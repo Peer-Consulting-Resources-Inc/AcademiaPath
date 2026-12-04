@@ -295,6 +295,13 @@
       "when": 1796388365200,
       "tag": "0041_rubric_01_levels",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796406198512,
+      "tag": "0042_rubric_02_templates",
+      "breakpoints": true
     }
   ]
 }

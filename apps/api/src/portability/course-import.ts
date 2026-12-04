@@ -15,7 +15,7 @@ import { RESOURCE_KINDS, normalizeResourceUrl, type ResourceKind } from '../cont
 import type { DocumentFormat, QuizQuestionType } from '../db/schema/index.js';
 import { hasCycle } from '../progress/model.js';
 import { QUIZ_LIMITS, type QuestionInput } from '../quizzes/model.js';
-import { ASSIGNMENT_LIMITS, levelIssueMessage, levelIssues, type LevelInput } from '../assignments/model.js';
+import { ASSIGNMENT_LIMITS, levelIssueMessage, levelIssues, type CriterionInput } from '../assignments/model.js';
 import {
   EXPORT_ACTIVITY_LIMIT,
   EXPORT_MAX_BYTES,
@@ -27,6 +27,7 @@ import {
   type PackageAsset,
   type PackageContent,
   type PackageCriterion,
+  type PackageRubricTemplate,
   type PackageQuestion,
   type PackageUnit,
   type PackageVersion,
@@ -40,6 +41,8 @@ export const IMPORT_LIMITS = {
   activities: EXPORT_ACTIVITY_LIMIT,
   assets: EXPORT_ACTIVITY_LIMIT,
   prerequisitesPerUnit: 20,
+  /** AP-RUBRIC-02 course rubric templates in one package. */
+  rubricTemplates: 200,
   /** Most issues and unknown-field paths listed in one preview (the count is always exact). */
   reported: 100,
 } as const;
@@ -76,14 +79,16 @@ export type PlannedActivity = {
     settings: { instructions: string | null; attemptLimit: number; timeLimitMinutes: number | null; shuffleQuestions: boolean; shuffleOptions: boolean; passingScorePercent: number | null; showFeedback: boolean; questionsPerAttempt: number | null };
     questions: QuestionInput[];
   };
-  assignment?: { instructions: string; rubric: Array<{ title: string; description: string | null; maxPoints: number; levels?: LevelInput[] }> };
+  assignment?: { instructions: string; rubric: CriterionInput[] };
   /** A document whose file is bundled with the package (an archive asset): restored as a new draft document. */
   document?: { assetKey: string; fileName: string; format: DocumentFormat };
 };
 /** AP-038C2B: asset keys whose files are bundled (and verified) with the package, so their activities can be restored. */
 export type AnalysisOptions = { bundledAssets?: ReadonlySet<string> };
 export type PlannedUnit = { key: string; title: string; summary: string | null; visible: boolean; requiresUnitKeys: string[]; folders: Array<{ key: string; title: string }>; activities: PlannedActivity[] };
-export type ImportPlan = { title: string; description: string | null; units: PlannedUnit[] };
+/** AP-RUBRIC-02: course rubric templates to restore (criteria as authoring input; new ids are made on import). */
+export type PlannedRubricTemplate = { title: string; description: string | null; criteria: CriterionInput[] };
+export type ImportPlan = { title: string; description: string | null; units: PlannedUnit[]; rubricTemplates: PlannedRubricTemplate[] };
 
 export type ImportPreview = {
   valid: boolean;
@@ -203,6 +208,60 @@ class Walker {
   }
 }
 
+/** A package criterion as authoring input (no keys); new ids are made when it is stored. */
+function criterionInputOfPackage({ title, description, maxPoints, levels }: PackageCriterion): CriterionInput {
+  return {
+    title,
+    ...(description ? { description } : {}),
+    maxPoints,
+    ...(levels ? { levels: levels.map((level) => ({ title: level.title, description: level.description, points: level.points })) } : {}),
+  };
+}
+
+/**
+ * A rubric (an assignment's, or AP-RUBRIC-02 a rubric template's criteria), rebuilt in the export's key order and held
+ * to the authoring rules: lengths and points, and AP-RUBRIC-01 levels.
+ */
+function readRubric(w: Walker, value: unknown, path: string, emptyMessage: string): PackageCriterion[] {
+  const criterionKeys = new Set<string>();
+  const rubric = w.array(value, path, ASSIGNMENT_LIMITS.criteria, 'rubric criteria').map((raw, index) => {
+    const cp = `${path}[${index}]`;
+    const r = w.object(raw, cp) ?? {};
+    w.fields(r, cp, ['key', 'title', 'description', 'maxPoints', 'levels']);
+    const criterion: PackageCriterion = {
+      key: w.key(r.key, `${cp}.key`, criterionKeys),
+      title: w.text(r.title, `${cp}.title`, ASSIGNMENT_LIMITS.criterionTitle, true),
+      description: w.nullableText(r.description, `${cp}.description`, ASSIGNMENT_LIMITS.criterionDescription),
+      maxPoints: w.int(r.maxPoints, `${cp}.maxPoints`, 1, ASSIGNMENT_LIMITS.criterionPoints),
+    };
+    // AP-RUBRIC-01: optional levels, rebuilt in the export's key order and held to the authoring rules.
+    if ('levels' in r) {
+      const levelKeys = new Set<string>();
+      const levels = w.array(r.levels, `${cp}.levels`, ASSIGNMENT_LIMITS.maxLevels, 'levels per criterion').map((rawLevel, n) => {
+        const lp = `${cp}.levels[${n}]`;
+        const l = w.object(rawLevel, lp) ?? {};
+        w.fields(l, lp, ['key', 'title', 'description', 'points']);
+        return {
+          key: w.key(l.key, `${lp}.key`, levelKeys),
+          title: w.text(l.title, `${lp}.title`, ASSIGNMENT_LIMITS.levelTitle, true),
+          description: w.nullableText(l.description, `${lp}.description`, ASSIGNMENT_LIMITS.levelDescription),
+          points: w.int(l.points, `${lp}.points`, 0, ASSIGNMENT_LIMITS.criterionPoints),
+        };
+      });
+      if (Array.isArray(r.levels)) {
+        for (const issue of levelIssues(criterion.maxPoints, levels)) {
+          if (issue.code === 'levels_count' && r.levels.length > ASSIGNMENT_LIMITS.maxLevels) continue; // already TOO_MANY_ITEMS
+          w.issue(issue.index === null ? `${cp}.levels` : `${cp}.levels[${issue.index}].points`, 'INVALID_RUBRIC_LEVELS', levelIssueMessage(issue.code));
+        }
+      }
+      criterion.levels = levels;
+    }
+    return criterion;
+  });
+  if (Array.isArray(value) && value.length === 0) w.issue(path, 'REQUIRED', emptyMessage);
+  return rubric;
+}
+
 /** Rebuilds one activity content in the export's exact key order, validating it on the way. */
 function readContent(w: Walker, type: (typeof ACTIVITY_TYPES)[number], value: unknown, path: string, assetKeys: Set<string>): PackageContent {
   if (type === 'scorm' || type === 'lti') {
@@ -254,42 +313,7 @@ function readContent(w: Walker, type: (typeof ACTIVITY_TYPES)[number], value: un
       const instructions = w.text(c.instructions, `${path}.instructions`, ASSIGNMENT_LIMITS.instructions, true);
       const dueAt = isIsoDate(c.dueAt) ? c.dueAt : (w.issue(`${path}.dueAt`, 'INVALID_DATE', 'Expected a date and time.'), '');
       const lateUntil = c.lateUntil === null ? null : isIsoDate(c.lateUntil) ? c.lateUntil : (w.issue(`${path}.lateUntil`, 'INVALID_DATE', 'Expected a date and time or null.'), null);
-      const criterionKeys = new Set<string>();
-      const rubric = w.array(c.rubric, `${path}.rubric`, ASSIGNMENT_LIMITS.criteria, 'rubric criteria').map((raw, index) => {
-        const cp = `${path}.rubric[${index}]`;
-        const r = w.object(raw, cp) ?? {};
-        w.fields(r, cp, ['key', 'title', 'description', 'maxPoints', 'levels']);
-        const criterion: PackageCriterion = {
-          key: w.key(r.key, `${cp}.key`, criterionKeys),
-          title: w.text(r.title, `${cp}.title`, ASSIGNMENT_LIMITS.criterionTitle, true),
-          description: w.nullableText(r.description, `${cp}.description`, ASSIGNMENT_LIMITS.criterionDescription),
-          maxPoints: w.int(r.maxPoints, `${cp}.maxPoints`, 1, ASSIGNMENT_LIMITS.criterionPoints),
-        };
-        // AP-RUBRIC-01: optional levels, rebuilt in the export's key order and held to the authoring rules.
-        if ('levels' in r) {
-          const levelKeys = new Set<string>();
-          const levels = w.array(r.levels, `${cp}.levels`, ASSIGNMENT_LIMITS.maxLevels, 'levels per criterion').map((rawLevel, n) => {
-            const lp = `${cp}.levels[${n}]`;
-            const l = w.object(rawLevel, lp) ?? {};
-            w.fields(l, lp, ['key', 'title', 'description', 'points']);
-            return {
-              key: w.key(l.key, `${lp}.key`, levelKeys),
-              title: w.text(l.title, `${lp}.title`, ASSIGNMENT_LIMITS.levelTitle, true),
-              description: w.nullableText(l.description, `${lp}.description`, ASSIGNMENT_LIMITS.levelDescription),
-              points: w.int(l.points, `${lp}.points`, 0, ASSIGNMENT_LIMITS.criterionPoints),
-            };
-          });
-          if (Array.isArray(r.levels)) {
-            for (const issue of levelIssues(criterion.maxPoints, levels)) {
-              if (issue.code === 'levels_count' && r.levels.length > ASSIGNMENT_LIMITS.maxLevels) continue; // already TOO_MANY_ITEMS
-              w.issue(issue.index === null ? `${cp}.levels` : `${cp}.levels[${issue.index}].points`, 'INVALID_RUBRIC_LEVELS', levelIssueMessage(issue.code));
-            }
-          }
-          criterion.levels = levels;
-        }
-        return criterion;
-      });
-      if (Array.isArray(c.rubric) && c.rubric.length === 0) w.issue(`${path}.rubric`, 'REQUIRED', 'An assignment needs at least one rubric criterion.');
+      const rubric = readRubric(w, c.rubric, `${path}.rubric`, 'An assignment needs at least one rubric criterion.');
       return { instructions, dueAt, lateUntil, rubric };
     }
     case 'file': {
@@ -423,7 +447,7 @@ export function analyzePackage(input: unknown, preference: VersionPreference = '
   });
 
   const course = w.object(root.course, '$.course') ?? {};
-  w.fields(course, '$.course', ['title', 'description', 'units']);
+  w.fields(course, '$.course', ['title', 'description', 'units', 'rubricTemplates']);
   const title = w.text(course.title, '$.course.title', 200, true);
   const description = w.nullableText(course.description, '$.course.description', 2000);
   preview.source.title = title.slice(0, 200);
@@ -505,8 +529,25 @@ export function analyzePackage(input: unknown, preference: VersionPreference = '
   });
   if (hasCycle(edges)) w.issue('$.course.units', 'PREREQUISITE_CYCLE', 'The unit prerequisites form a cycle.');
 
+  // AP-RUBRIC-02: the course's rubric templates (absent in packages without any, and in every older package).
+  const templateKeys = new Set<string>();
+  const rubricTemplates: PackageRubricTemplate[] | undefined =
+    'rubricTemplates' in course
+      ? w.array(course.rubricTemplates, '$.course.rubricTemplates', IMPORT_LIMITS.rubricTemplates, 'rubric templates').map((raw, index) => {
+          const tp = `$.course.rubricTemplates[${index}]`;
+          const t = w.object(raw, tp) ?? {};
+          w.fields(t, tp, ['key', 'title', 'description', 'criteria']);
+          return {
+            key: w.key(t.key, `${tp}.key`, templateKeys),
+            title: w.text(t.title, `${tp}.title`, 200, true),
+            description: w.nullableText(t.description, `${tp}.description`, 1000),
+            criteria: readRubric(w, t.criteria, `${tp}.criteria`, 'A rubric template needs at least one criterion.'),
+          };
+        })
+      : undefined;
+
   // The package must be exactly what was exported: recompute the hash over the rebuilt, export-shaped content.
-  const rebuilt = { title, description, units };
+  const rebuilt = { title, description, units, ...(rubricTemplates ? { rubricTemplates } : {}) };
   preview.hashVerified = preview.contentHash !== null && packageContentHash(rebuilt, assets) === preview.contentHash;
 
   const warnings = Array.isArray(root.warnings) ? root.warnings.slice(0, IMPORT_LIMITS.reported) : [];
@@ -515,7 +556,12 @@ export function analyzePackage(input: unknown, preference: VersionPreference = '
 
   // Counts, document references and what cannot be imported.
   const documentActivities = new Map<string, string[]>();
-  const plan: ImportPlan = { title, description, units: [] };
+  const plan: ImportPlan = {
+    title,
+    description,
+    units: [],
+    rubricTemplates: (rubricTemplates ?? []).map((template) => ({ title: template.title, description: template.description, criteria: template.criteria.map(criterionInputOfPackage) })),
+  };
   for (const unit of byPosition(units)) {
     preview.counts.units += 1;
     preview.counts.folders += unit.folders.length;
@@ -555,12 +601,7 @@ export function analyzePackage(input: unknown, preference: VersionPreference = '
         preview.counts.assignments += 1;
         entry.assignment = {
           instructions: content.instructions,
-          rubric: content.rubric.map(({ title: criterion, description: detail, maxPoints, levels }) => ({
-            title: criterion,
-            description: detail,
-            maxPoints,
-            ...(levels ? { levels: levels.map(({ title, description, points }) => ({ title, description, points })) } : {}),
-          })),
+          rubric: content.rubric.map(criterionInputOfPackage),
         };
       }
       planned.activities.push(entry);

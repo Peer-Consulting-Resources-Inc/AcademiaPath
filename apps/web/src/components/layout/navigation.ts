@@ -68,6 +68,7 @@ export function buildNavigation(
         { href: '/admin/messaging', label: t.nav.courseMessaging },
         { href: '/admin/forums', label: t.nav.courseForums },
         { href: '/admin/groups', label: t.nav.studentGroups },
+        { href: '/admin/rubrics', label: t.nav.sharedRubrics },
       ],
     });
   }
@@ -80,6 +81,8 @@ export function buildNavigation(
     items.push({ href: `${base}/announcements`, label: t.nav.announcements }, { href: `${base}/calendar`, label: t.nav.calendar });
     // Class recordings (AP-MEET-01): the same roles; students see the recordings of published sessions only.
     items.push({ href: `${base}/recordings`, label: t.nav.classRecordings });
+    // Rubric templates (AP-RUBRIC-02): the course's assignment authors (instructors, the design team) and administrators.
+    if (role === 'instructor' || role === 'design_team' || isAdmin) items.push({ href: `${base}/rubrics`, label: t.nav.rubrics });
     // Messaging (AP-026): students, instructors and non-editing instructors only.
     if (role === 'student' || role === 'instructor' || role === 'non_editing_instructor') items.push({ href: `${base}/messages`, label: t.nav.messages });
     // E-mail composed in one's own e-mail application (AP-044): instructors and administrators.

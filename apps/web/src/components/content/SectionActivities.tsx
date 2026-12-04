@@ -305,6 +305,7 @@ export function SectionActivities({
             <h4 className="mb-3 text-sm font-semibold text-slate-900">{t.content.section.addTo(sectionTitle)}</h4>
             <ActivityForm
               idPrefix={`new-${sectionId}`}
+              courseId={courseId}
               submitLabel={t.content.section.saveDraft}
               pending={pending}
               folders={folders}
