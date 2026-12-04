@@ -126,6 +126,7 @@ describe('database migrations (PostgreSQL)', { skip: testServerUrl ? false : 'TE
         'quiz_attempts',
         'quiz_questions',
         'resource_folders',
+        'rubric_templates',
         'section_prerequisites',
         'sections',
         'session_recordings',

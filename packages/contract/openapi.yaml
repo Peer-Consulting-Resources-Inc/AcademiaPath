@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.42.0
+  version: 0.43.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -2249,6 +2249,325 @@ paths:
       responses:
         "200":
           description: Working copy updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Activity"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/rubric-templates:
+    get:
+      operationId: listCourseRubricTemplates
+      summary: Rubric templates an author can use in a course
+      description: |
+        AP-RUBRIC-02. The course's templates, then the shared ones (read-only here). Assignment authors of the course (`content.edit`: instructors, the design team, administrators). No access to
+        the course is `404`; other course members (non-editing instructors, students) get `403`.
+      tags: [Assignments]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RubricTemplateList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createCourseRubricTemplate
+      summary: Create a course rubric template
+      description: |
+        AP-RUBRIC-02. Assignment authors of the course (`content.edit`: instructors, the design team, administrators). No access to
+        the course is `404`; other course members (non-editing instructors, students) get `403`.
+        Audited as `rubric_template.created`.
+      tags: [Assignments]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RubricTemplateInput"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RubricTemplate"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/rubric-templates/{templateId}:
+    get:
+      operationId: getCourseRubricTemplate
+      summary: One course or shared rubric template
+      description: |
+        AP-RUBRIC-02. A template of this course or a shared one; any other template is `404`. Assignment authors of the course (`content.edit`: instructors, the design team, administrators). No access to
+        the course is `404`; other course members (non-editing instructors, students) get `403`.
+      tags: [Assignments]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/TemplateId"
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RubricTemplate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: updateCourseRubricTemplate
+      summary: Change a course rubric template
+      description: |
+        AP-RUBRIC-02. This course's templates only; a shared template is `403` here (administrators manage it).
+        Assignments it was applied to never change. Assignment authors of the course (`content.edit`: instructors, the design team, administrators). No access to
+        the course is `404`; other course members (non-editing instructors, students) get `403`. Audited as `rubric_template.updated`.
+      tags: [Assignments]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/TemplateId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RubricTemplateInput"
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RubricTemplate"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+    delete:
+      operationId: deleteCourseRubricTemplate
+      summary: Delete a course rubric template
+      description: |
+        AP-RUBRIC-02. As for changing it. Assignments it was applied to never change. Audited as
+        `rubric_template.deleted`.
+      tags: [Assignments]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/TemplateId"
+      responses:
+        "204":
+          description: Deleted (no content).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/rubric-templates:
+    get:
+      operationId: listSharedRubricTemplates
+      summary: Shared rubric templates
+      description: |
+        AP-RUBRIC-02. Administrators only (everyone else `403`). Assignment authors see shared templates through their course's list.
+      tags: [Assignments]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RubricTemplateList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createSharedRubricTemplate
+      summary: Create a shared rubric template
+      description: |
+        AP-RUBRIC-02. Administrators only (everyone else `403`). Audited as `rubric_template.created`.
+      tags: [Assignments]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RubricTemplateInput"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RubricTemplate"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/rubric-templates/{templateId}:
+    get:
+      operationId: getSharedRubricTemplate
+      summary: One shared rubric template
+      description: |
+        AP-RUBRIC-02. Administrators only (everyone else `403`). A course template is `404` here.
+      tags: [Assignments]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RubricTemplate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: updateSharedRubricTemplate
+      summary: Change a shared rubric template
+      description: |
+        AP-RUBRIC-02. Administrators only (everyone else `403`). Assignments it was applied to never change. Audited as
+        `rubric_template.updated`.
+      tags: [Assignments]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RubricTemplateInput"
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RubricTemplate"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+    delete:
+      operationId: deleteSharedRubricTemplate
+      summary: Delete a shared rubric template
+      description: |
+        AP-RUBRIC-02. Administrators only (everyone else `403`). Audited as `rubric_template.deleted`.
+      tags: [Assignments]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+      responses:
+        "204":
+          description: Deleted (no content).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/rubric-template:
+    post:
+      operationId: applyRubricTemplate
+      summary: Apply a rubric template to an assignment
+      description: |
+        AP-RUBRIC-02. Copies the criteria and levels of a template (this course's or a shared one) into the
+        assignment's working copy with new ids, keeping its instructions and dates. The template is validated again with the
+        assignment rubric rules (`422 INVALID_RUBRIC_LEVELS`, field errors under `/template/criteria`). Like any edit, the
+        result goes back to draft and needs approval; the approved version and submitted work are unchanged, and later changes
+        to the template never reach the assignment. `content.edit` in the course; only assignments
+        (`422 RUBRIC_TEMPLATE_NOT_APPLICABLE`); not while under review (`409 ACTIVITY_UNDER_REVIEW`). Audited as
+        `activity.updated` with the template id.
+      tags: [Assignments]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RubricTemplateApply"
+      responses:
+        "200":
+          description: OK.
           content:
             application/json:
               schema:
@@ -7374,7 +7693,7 @@ components:
         `PROGRAM_NOT_FOUND`, `PROGRAM_INACTIVE`, `TERM_NOT_FOUND`, `TEMPLATE_NOT_FOUND`,
         `TEMPLATE_VERSION_NOT_FOUND`, `TEMPLATE_PROGRAM_MISMATCH`, `USER_NOT_FOUND`, `USER_INACTIVE`,
         `INVALID_URL`, `CONTENT_TYPE_MISMATCH`, `REVIEW_COMMENT_REQUIRED`, `QUIZ_HAS_NO_QUESTIONS`,
-        `INVALID_ANSWER_KEY`, `INVALID_ANSWER`, `INVALID_DUE_DATE`, `INVALID_RUBRIC_SCORES`, `INVALID_RUBRIC_LEVELS`, `INVALID_LESSON_MARKDOWN` or
+        `INVALID_ANSWER_KEY`, `INVALID_ANSWER`, `INVALID_DUE_DATE`, `INVALID_RUBRIC_SCORES`, `INVALID_RUBRIC_LEVELS`, `INVALID_LESSON_MARKDOWN`, `RUBRIC_TEMPLATE_NOT_APPLICABLE` or
         `QUALITY_CHECK_BLOCKED` (content with a blocking quality finding is neither submitted nor approved) or
         `QUALITY_REPORT_TOO_LARGE` (a course too large for one quality report) or `COURSE_EXPORT_TOO_LARGE`
         (more than 1000 activities or 20 MB in one course package); or a refused course import:
@@ -7757,6 +8076,7 @@ components:
             - INVALID_RUBRIC_SCORES
             - INVALID_RUBRIC_LEVELS
             - INVALID_LESSON_MARKDOWN
+            - RUBRIC_TEMPLATE_NOT_APPLICABLE
             - TERM_YEAR_MISMATCH
             - TEMPLATE_CODE_TAKEN
             - UNSUPPORTED_FILE_TYPE
@@ -8716,6 +9036,80 @@ components:
           type: integer
         totalPoints:
           type: integer
+    RubricTemplate:
+      type: object
+      description: |
+        AP-RUBRIC-02. A reusable rubric: a course template (`scope: course`, `courseId` set) or a shared template
+        (`scope: shared`, `courseId` null). Criteria have the assignment rubric shape and rules.
+      required: [id, scope, courseId, title, description, criteria, totalPoints, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum: [course, shared]
+        courseId:
+          type: [string, "null"]
+          format: uuid
+        title:
+          type: string
+        description:
+          type: [string, "null"]
+        criteria:
+          type: array
+          items:
+            $ref: "#/components/schemas/RubricCriterion"
+        totalPoints:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    RubricTemplateInput:
+      type: object
+      description: |
+        A template as written by its author. `criteria` is validated exactly like an assignment rubric (the same schema
+        and rules: `400 VALIDATION_ERROR` for counts, lengths and unknown fields, `422 INVALID_RUBRIC_LEVELS` with field
+        errors under `/body/criteria` for the level point rules). The server generates every id.
+      required: [title, criteria]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: "\\S"
+        description:
+          type: [string, "null"]
+          maxLength: 1000
+        criteria:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/RubricCriterionInput"
+    RubricTemplateList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RubricTemplate"
+    RubricTemplateApply:
+      type: object
+      required: [templateId]
+      additionalProperties: false
+      properties:
+        templateId:
+          type: string
+          format: uuid
+          description: A template of this course or a shared template.
     RubricLevel:
       type: object
       description: |
@@ -13082,6 +13476,13 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/CoursePackageUnit"
+            rubricTemplates:
+              type: array
+              description: |
+                AP-RUBRIC-02. The course's own rubric templates (never shared ones), present only when the course has
+                any. Restored as templates of the imported course, with new ids; packages without it import unchanged.
+              items:
+                $ref: "#/components/schemas/CoursePackageRubricTemplate"
         assets:
           type: array
           items:
@@ -13179,6 +13580,49 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CoursePackageVersion"
             - type: "null"
+    CoursePackageRubricTemplate:
+      type: object
+      required: [key, title, description, criteria]
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+          description: "`t<n>`, unique in the package."
+        title:
+          type: string
+        description:
+          type: [string, "null"]
+        criteria:
+          type: array
+          description: Criteria in the same form as an assignment rubric in the package (keys `c<n>`, levels keys `l<n>`).
+          items:
+            type: object
+            required: [key, title, description, maxPoints]
+            additionalProperties: false
+            properties:
+              key:
+                type: string
+              title:
+                type: string
+              description:
+                type: [string, "null"]
+              maxPoints:
+                type: integer
+              levels:
+                type: array
+                items:
+                  type: object
+                  required: [key, title, description, points]
+                  additionalProperties: false
+                  properties:
+                    key:
+                      type: string
+                    title:
+                      type: string
+                    description:
+                      type: [string, "null"]
+                    points:
+                      type: integer
     CoursePackageVersion:
       type: object
       required: [title, content]

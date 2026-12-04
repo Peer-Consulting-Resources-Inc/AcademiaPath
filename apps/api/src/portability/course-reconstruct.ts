@@ -1,8 +1,8 @@
 import { pageContent } from '../content/lesson.js';
 import { randomUUID } from 'node:crypto';
-import { assignmentFromInput } from '../assignments/model.js';
+import { assignmentFromInput, rubricFromInput } from '../assignments/model.js';
 import type { Database } from '../db/client.js';
-import { activities, quizQuestions, resourceFolders, sectionPrerequisites, sections, type ActivityConfig } from '../db/schema/index.js';
+import { activities, quizQuestions, resourceFolders, rubricTemplates, sectionPrerequisites, sections, type ActivityConfig } from '../db/schema/index.js';
 import type { DocumentConfig } from '../documents/model.js';
 import { buildQuestion } from '../quizzes/model.js';
 import type { ImportPlan } from './course-import.js';
@@ -161,6 +161,19 @@ export async function reconstructCourse(tx: Pick<Database, 'insert'>, courseId: 
         created.questions += activity.quiz.questions.length;
       }
     }
+  }
+  // AP-RUBRIC-02: the course's rubric templates, checked again by the assignment rubric rules and stored with new ids.
+  if (plan.rubricTemplates.length) {
+    await tx.insert(rubricTemplates).values(
+      plan.rubricTemplates.map((template) => ({
+        scope: 'course' as const,
+        courseId,
+        title: template.title,
+        description: template.description,
+        criteria: rubricFromInput(template.criteria, '/package/rubricTemplates'),
+        createdByUserId: userId,
+      })),
+    );
   }
   // The JSON import's counts (and its audit record) stay exactly as before: `documents` only when documents are restored.
   const { documents, ...withoutDocuments } = created;

@@ -16,7 +16,7 @@
  */
 import { lessonText } from '../content/lesson.js';
 import { createHash } from 'node:crypto';
-import { asc, count, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
   activities,
@@ -24,12 +24,14 @@ import {
   courses,
   quizQuestions,
   resourceFolders,
+  rubricTemplates,
   sectionPrerequisites,
   sections,
   type ActivityConfig,
   type QuizAnswer,
   type QuizOption,
   type QuizQuestionType,
+  type RubricCriterion,
 } from '../db/schema/index.js';
 import { levelsOf, readAssignment } from '../assignments/model.js';
 import { RESOURCE_KINDS, type ResourceKind } from '../content/urls.js';
@@ -92,6 +94,8 @@ export type PackageContent =
 export type PackageLevel = { key: string; title: string; description: string | null; points: number };
 export type PackageCriterion = { key: string; title: string; description: string | null; maxPoints: number; levels?: PackageLevel[] };
 export type PackageVersion = { title: string; content: PackageContent };
+/** AP-RUBRIC-02: a course rubric template (keys `t<n>`), criteria as in an assignment rubric. */
+export type PackageRubricTemplate = { key: string; title: string; description: string | null; criteria: PackageCriterion[] };
 export type PackageActivity = {
   key: string;
   type: ActivityRow['type'];
@@ -119,7 +123,8 @@ export type CoursePackage = {
   exportedAt: string;
   contentHash: string;
   source: { courseCode: string; courseStatus: string };
-  course: { title: string; description: string | null; units: PackageUnit[] };
+  /** `rubricTemplates` (AP-RUBRIC-02) only when the course has templates, so packages without them read as before. */
+  course: { title: string; description: string | null; units: PackageUnit[]; rubricTemplates?: PackageRubricTemplate[] };
   assets: PackageAsset[];
   warnings: PackageWarning[];
   excludedData: readonly string[];
@@ -127,6 +132,20 @@ export type CoursePackage = {
 };
 
 export const exportTooLarge = (detail: string) => new ApiProblem(422, 'COURSE_EXPORT_TOO_LARGE', detail);
+
+/** A rubric in package form: criteria keyed `c<n>`, levels (only on criteria that have them) keyed `l<n>`. */
+export function packageRubric(rubric: RubricCriterion[]): PackageCriterion[] {
+  return rubric.map((criterion, index) => {
+    const levels = levelsOf(criterion);
+    return {
+      key: `c${index + 1}`,
+      title: criterion.title,
+      description: criterion.description ?? null,
+      maxPoints: criterion.maxPoints,
+      ...(levels.length ? { levels: levels.map((level, n) => ({ key: `l${n + 1}`, title: level.title, description: level.description ?? null, points: level.points })) } : {}),
+    };
+  });
+}
 
 /**
  * The package's `contentHash`: SHA-256 of the JSON of `formatVersion`, `course` and `assets`, with every object's keys in
@@ -277,16 +296,7 @@ export async function buildCoursePackageWithSources(
           instructions: assignment.instructions,
           dueAt: assignment.dueAt,
           lateUntil: assignment.lateUntil,
-          rubric: assignment.rubric.map((criterion, index) => {
-            const levels = levelsOf(criterion);
-            return {
-              key: `c${index + 1}`,
-              title: criterion.title,
-              description: criterion.description ?? null,
-              maxPoints: criterion.maxPoints,
-              ...(levels.length ? { levels: levels.map((level, n) => ({ key: `l${n + 1}`, title: level.title, description: level.description ?? null, points: level.points })) } : {}),
-            };
-          }),
+          rubric: packageRubric(assignment.rubric),
         };
       }
       case 'file': {
@@ -358,7 +368,14 @@ export async function buildCoursePackageWithSources(
     warnings.unshift({ code: 'ASSET_NOT_BUNDLED', target: 'assets', detail: 'Document files are described (name, format, size, SHA-256) but not included in this package.' });
   }
 
-  const body = { title: course.title, description: course.description, units };
+  // AP-RUBRIC-02: the course's own rubric templates (never shared ones), oldest first.
+  const templateRows = await db
+    .select()
+    .from(rubricTemplates)
+    .where(and(eq(rubricTemplates.courseId, courseId), eq(rubricTemplates.scope, 'course')))
+    .orderBy(asc(rubricTemplates.createdAt), asc(rubricTemplates.id));
+  const templates = templateRows.map((row, index) => ({ key: `t${index + 1}`, title: row.title, description: row.description, criteria: packageRubric(row.criteria) }));
+  const body = { title: course.title, description: course.description, units, ...(templates.length ? { rubricTemplates: templates } : {}) };
   const packaged: CoursePackage = {
     format: PACKAGE_FORMAT,
     formatVersion: PACKAGE_FORMAT_VERSION,

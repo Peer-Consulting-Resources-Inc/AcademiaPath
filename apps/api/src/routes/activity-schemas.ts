@@ -46,27 +46,30 @@ const levelInput = {
   properties: { title: text(100), description: { type: ['string', 'null'], maxLength: 1000 }, points: { type: 'integer', minimum: 0, maximum: 100 } },
 } as const;
 
+/** An assignment rubric as authored; AP-RUBRIC-02 rubric templates use this same schema for their criteria. */
+export const rubricInputSchema = {
+  type: 'array',
+  minItems: 1,
+  maxItems: 20,
+  items: {
+    type: 'object',
+    required: ['title', 'maxPoints'],
+    additionalProperties: false,
+    properties: {
+      title: text(200),
+      description: { type: 'string', maxLength: 1000 },
+      maxPoints: { type: 'integer', minimum: 1, maximum: 100 },
+      levels: { type: 'array', minItems: 2, maxItems: 6, items: levelInput },
+    },
+  },
+} as const;
+
 const assignmentFields = {
   title: text(200),
   instructions: text(20000),
   dueAt: dateTime,
   lateUntil: nullableDateTime,
-  rubric: {
-    type: 'array',
-    minItems: 1,
-    maxItems: 20,
-    items: {
-      type: 'object',
-      required: ['title', 'maxPoints'],
-      additionalProperties: false,
-      properties: {
-        title: text(200),
-        description: { type: 'string', maxLength: 1000 },
-        maxPoints: { type: 'integer', minimum: 1, maximum: 100 },
-        levels: { type: 'array', minItems: 2, maxItems: 6, items: levelInput },
-      },
-    },
-  },
+  rubric: rubricInputSchema,
 } as const;
 
 export const courseSectionParamsSchema = {

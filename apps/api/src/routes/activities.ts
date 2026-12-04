@@ -21,7 +21,9 @@ import {
 } from './activity-schemas.js';
 import { pageSchema } from './course-schemas.js';
 import { readSettings, readSnapshotQuestions, settingsFromInput, validatePool, type QuizSettingsInput, type QuizSnapshot } from '../quizzes/model.js';
-import { assignmentFromInput, criterionView, readAssignment, rubricTotal, type AssignmentInput } from '../assignments/model.js';
+import { assignmentFromInput, criterionInputOf, criterionView, readAssignment, rubricFromInput, rubricTotal, type AssignmentInput } from '../assignments/model.js';
+import { usableTemplate } from '../rubrics/templates.js';
+import { rubricTemplateApplySchema } from './rubric-template-schemas.js';
 import { presentDocumentContent } from '../documents/model.js';
 import { assertSectionOpen } from '../progress/model.js';
 import { blockingFindings } from '../quality/report.js';
@@ -359,6 +361,43 @@ export const activityRoutes: FastifyPluginAsync = async (app) => {
         return row;
       });
       return toResponse(updated, access.course.id, true, (await workingQuizStats(db, [updated])).get(updated.id));
+    },
+  );
+
+  /**
+   * AP-RUBRIC-02: applies a rubric template (this course's or a shared one) to an assignment's working copy. The
+   * template's criteria are validated again with the assignment rubric rules and copied with new criterion and level
+   * ids, so later changes to the template never reach the assignment; like any edit, the result goes through review
+   * before students see it (the approved version, and submitted work, are untouched).
+   */
+  app.post<{ Params: ActivityParams; Body: { templateId: string } }>(
+    '/courses/:id/activities/:activityId/rubric-template',
+    { ...authenticatedWrite, schema: { params: courseActivityParamsSchema, body: rubricTemplateApplySchema, response: { 200: activitySchema } } },
+    async (request) => {
+      const access = await courseAccess(request, request.params.id);
+      requirePermission(access, 'content.edit');
+      const updated = await db.transaction(async (tx) => {
+        const current = await findActivity(tx, access, request.params.activityId, true);
+        if (current.type !== 'assignment') throw new ApiProblem(422, 'RUBRIC_TEMPLATE_NOT_APPLICABLE', 'Rubric templates can be applied to assignments only.');
+        if (current.reviewStatus === 'submitted') {
+          throw new ApiProblem(409, 'ACTIVITY_UNDER_REVIEW', 'Content that is waiting for review cannot be edited.');
+        }
+        const template = await usableTemplate(tx, access.course.id, request.body.templateId);
+        const rubric = rubricFromInput(template.criteria.map(criterionInputOf), '/template/criteria');
+        const config = { ...readAssignment(current.config), rubric };
+        const reviewStatus = current.reviewStatus === 'returned' ? 'returned' : 'draft';
+        const [row] = await tx.update(activities).set({ config, reviewStatus }).where(eq(activities.id, current.id)).returning();
+        if (!row) throw new Error('Activity was not updated');
+        await recordAudit(tx, request, {
+          action: 'activity.updated',
+          entityType: 'activity',
+          entityId: row.id,
+          before: snapshot(current),
+          after: { ...snapshot(row), rubricTemplateId: template.id },
+        });
+        return row;
+      });
+      return toResponse(updated, access.course.id, true);
     },
   );
 
