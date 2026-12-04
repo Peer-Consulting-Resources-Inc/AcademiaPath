@@ -14,12 +14,12 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, type CourseAccess } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
-import { checkRecordingUrl, MAX_RECORDINGS_PER_SESSION, recordingsOf, recordingsVisible, recordingView } from '../calendar/recordings.js';
+import { checkRecordingUrl, MAX_RECORDINGS_PER_SESSION, notifyRecordingStudents, recordingDedupeKey, recordingsOf, recordingsVisible, recordingView } from '../calendar/recordings.js';
 import { sessionViewerOf, sessionViews } from '../calendar/sessions.js';
 import type { Database } from '../db/client.js';
 import { calendarEvents, sessionRecordings } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
-import { courseMemberIds, notifyUsers, withdrawNotifications } from '../messaging/notify.js';
+import { withdrawNotifications } from '../messaging/notify.js';
 import { courseRecordingsSchema, eventParamsSchema, recordingInputSchema, recordingListSchema, recordingOrderSchema, recordingParamsSchema, recordingSchema } from './communication-schemas.js';
 import { courseParamsSchema } from './grading-schemas.js';
 
@@ -31,7 +31,6 @@ type RecordingBody = { title: string; url: string };
 const sessionNotFound = () => new ApiProblem(404, 'NOT_FOUND', 'Teaching session not found.');
 const recordingNotFound = () => new ApiProblem(404, 'NOT_FOUND', 'Recording not found.');
 const forbidden = () => new ApiProblem(403, 'FORBIDDEN', 'Only instructors of this course and administrators can manage its class recordings.');
-const dedupeKey = (recordingId: string) => `recording_available:${recordingId}`;
 /** What the audit log keeps of a recording: never the link itself (it may carry an access key), only its host. */
 const auditView = (row: RecordingRecord) => ({ eventId: row.eventId, title: row.title, host: new URL(row.url).hostname, position: row.position });
 
@@ -75,18 +74,8 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
   }
 
   /** Students with an active enrollment are told about a recording of a session they can see (published course). */
-  async function notifyStudents(tx: Parameters<Parameters<Database['transaction']>[0]>[0], access: CourseAccess, event: EventRecord, recording: RecordingRecord, at: Date) {
-    if (access.course.status !== 'published' || !recordingsVisible(false, event.status)) return;
-    const students = await courseMemberIds(tx, access.course.id, { roles: ['student'] });
-    await notifyUsers(tx, students, {
-      type: 'recording_available',
-      courseId: access.course.id,
-      entityId: recording.id,
-      dedupeKey: dedupeKey(recording.id),
-      data: { courseCode: access.course.code, sessionNumber: String(event.sessionNumber), recordingTitle: recording.title },
-      at,
-    });
-  }
+  const notifyStudents = (tx: Parameters<Parameters<Database['transaction']>[0]>[0], access: CourseAccess, event: EventRecord, recording: RecordingRecord, at: Date) =>
+    notifyRecordingStudents(tx, access.course, event, [recording], at);
 
   // ---- Reading ----
 
@@ -209,7 +198,7 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
           .update(sessionRecordings)
           .set({ position: sql`${sessionRecordings.position} - 1` })
           .where(and(eq(sessionRecordings.eventId, event.id), gt(sessionRecordings.position, current.position)));
-        await withdrawNotifications(tx, dedupeKey(current.id), app.now());
+        await withdrawNotifications(tx, recordingDedupeKey(current.id), app.now());
         await recordAudit(tx, request, { action: 'recording.removed', entityType: 'session_recording', entityId: current.id, before: auditView(current), after: null });
       });
       return reply.code(204).send();

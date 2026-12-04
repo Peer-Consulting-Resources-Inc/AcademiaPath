@@ -9,8 +9,10 @@
  *
  * Criteria are validated by the assignment rubric rules (`rubricFromInput`, the same function and request schema) and
  * stored with new ids. Changes are audited as rubric_template.created / updated / deleted.
+ *
+ * AP-FIX-01: at most 200 templates per course and 200 shared templates; one more is 409 RUBRIC_TEMPLATE_LIMIT.
  */
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { rubricFromInput, type CriterionInput } from '../assignments/model.js';
 import { recordAudit } from '../audit.js';
@@ -31,6 +33,9 @@ import {
 
 type TemplateBody = { title: string; description?: string | null; criteria: CriterionInput[] };
 type Executor = Pick<Database, 'select' | 'insert' | 'update' | 'delete'>;
+
+/** AP-FIX-01: the most templates one course may hold, and the most shared templates. */
+export const MAX_RUBRIC_TEMPLATES = 200;
 
 const authorsOnly = () => new ApiProblem(403, 'FORBIDDEN', 'Only the people who author assignments in this course can use its rubric templates.');
 const adminsOnly = () => new ApiProblem(403, 'FORBIDDEN', 'Only administrators manage shared rubric templates.');
@@ -61,10 +66,24 @@ export const rubricTemplateRoutes: FastifyPluginAsync = async (app) => {
   }
 
   async function create(request: FastifyRequest, scope: 'course' | 'shared', courseId: string | null, body: TemplateBody) {
+    const fields = fieldsOf(body);
     return db.transaction(async (tx) => {
+      // One creation at a time per course (or for shared templates), so two requests cannot both take the last place.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`rubric-templates:${courseId ?? 'shared'}`}, 0))`);
+      const [held] = await tx
+        .select({ n: count() })
+        .from(rubricTemplates)
+        .where(courseId ? eq(rubricTemplates.courseId, courseId) : eq(rubricTemplates.scope, 'shared'));
+      if ((held?.n ?? 0) >= MAX_RUBRIC_TEMPLATES) {
+        throw new ApiProblem(
+          409,
+          'RUBRIC_TEMPLATE_LIMIT',
+          `${courseId ? 'A course' : 'The institution'} can have at most ${MAX_RUBRIC_TEMPLATES} ${courseId ? 'rubric templates' : 'shared rubric templates'}. Delete one first.`,
+        );
+      }
       const [row] = await tx
         .insert(rubricTemplates)
-        .values({ scope, courseId, ...fieldsOf(body), createdByUserId: getAuth(request).user.id })
+        .values({ scope, courseId, ...fields, createdByUserId: getAuth(request).user.id })
         .returning();
       if (!row) throw new Error('Rubric template was not recorded');
       await recordAudit(tx, request, { action: 'rubric_template.created', entityType: 'rubric_template', entityId: row.id, before: null, after: templateAuditView(row) });

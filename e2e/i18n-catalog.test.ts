@@ -281,3 +281,12 @@ describe('production presentation (AP-042)', () => {
     assert.equal(es.common.footer, 'AcademiaPath · Sistema de gestión del aprendizaje');
   });
 });
+
+describe('demo runbook (AP-FIX-01)', () => {
+  it('names the teaching-session buttons exactly as the interface shows them', () => {
+    const runbook = readFileSync(path.join(ROOT, 'docs/demo-runbook-nov-20.md'), 'utf8');
+    const session = MESSAGES.en.communications.calendar.session;
+    for (const label of [session.join, session.joinMeet]) assert.ok(runbook.includes(`**${label}**`), `the runbook names **${label}**`);
+    assert.doesNotMatch(runbook, /Enter virtual class/i, 'the old label is gone');
+  });
+});

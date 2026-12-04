@@ -4,10 +4,11 @@
  * event (`calendar.viewAll`) always; everyone else with course access (students, the design team) only while the
  * session is published (not hidden, not cancelled).
  */
-import { asc, inArray } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { calendarEventStatusEnum, sessionRecordings } from '../db/schema/index.js';
+import { calendarEvents, calendarEventStatusEnum, sessionRecordings } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
+import { courseMemberIds, notifyUsers } from '../messaging/notify.js';
 import { checkHttpsLink } from './sessions.js';
 
 export const MAX_RECORDINGS_PER_SESSION = 10;
@@ -23,6 +24,48 @@ export function checkRecordingUrl(value: string): string {
   if (!url) throw urlInvalid('The recording link must be a full https:// address.');
   return url;
 }
+
+type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+type EventRecord = typeof calendarEvents.$inferSelect;
+
+/** One `recording_available` notification per recording and student. */
+export const recordingDedupeKey = (recordingId: string) => `recording_available:${recordingId}`;
+
+/**
+ * Tells the course's students with an active enrollment about recordings of a session they can see (a published session
+ * of a published course), once per recording, unless they muted the type. With `keepExisting` (AP-FIX-01: a session
+ * becomes published), students already told about a recording keep that notification as it is and get no new one.
+ */
+export async function notifyRecordingStudents(
+  tx: Transaction,
+  course: { id: string; code: string; status: string },
+  event: EventRecord,
+  recordings: RecordingRecord[],
+  at: Date,
+  options: { keepExisting?: boolean } = {},
+): Promise<void> {
+  if (course.status !== 'published' || !recordingsVisible(false, event.status) || !recordings.length) return;
+  const students = await courseMemberIds(tx, course.id, { roles: ['student'] });
+  for (const recording of recordings) {
+    await notifyUsers(
+      tx,
+      students,
+      {
+        type: 'recording_available',
+        courseId: course.id,
+        entityId: recording.id,
+        dedupeKey: recordingDedupeKey(recording.id),
+        data: { courseCode: course.code, sessionNumber: String(event.sessionNumber), recordingTitle: recording.title },
+        at,
+      },
+      options,
+    );
+  }
+}
+
+/** A session's recordings as stored, in display order. */
+export const sessionRecordingRows = (tx: Pick<Database, 'select'>, eventId: string) =>
+  tx.select().from(sessionRecordings).where(eq(sessionRecordings.eventId, eventId)).orderBy(asc(sessionRecordings.position));
 
 /** Whether a viewer sees a session's recordings: staff who see every event always, others only while it is published. */
 export function recordingsVisible(seesAllEvents: boolean, status: EventStatus): boolean {

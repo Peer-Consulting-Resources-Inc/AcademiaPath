@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.43.0
+  version: 0.44.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -2296,6 +2296,7 @@ paths:
       description: |
         AP-RUBRIC-02. Assignment authors of the course (`content.edit`: instructors, the design team, administrators). No access to
         the course is `404`; other course members (non-editing instructors, students) get `403`.
+        A course holds at most 200 templates; one more is `409 RUBRIC_TEMPLATE_LIMIT` (AP-FIX-01).
         Audited as `rubric_template.created`.
       tags: [Assignments]
       security:
@@ -2324,6 +2325,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
   /api/v1/courses/{id}/rubric-templates/{templateId}:
@@ -2435,7 +2438,8 @@ paths:
       operationId: createSharedRubricTemplate
       summary: Create a shared rubric template
       description: |
-        AP-RUBRIC-02. Administrators only (everyone else `403`). Audited as `rubric_template.created`.
+        AP-RUBRIC-02. Administrators only (everyone else `403`). At most 200 shared templates; one more is
+        `409 RUBRIC_TEMPLATE_LIMIT` (AP-FIX-01). Audited as `rubric_template.created`.
       tags: [Assignments]
       security:
         - sessionCookie: []
@@ -2459,6 +2463,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
   /api/v1/rubric-templates/{templateId}:
@@ -7675,7 +7681,8 @@ components:
         `EVENT_WAS_PUBLISHED`; or a messaging rule: `CONVERSATION_LOCKED`, `RECIPIENT_UNAVAILABLE`; or a forum
         rule: `TOPIC_LOCKED`, `TOPIC_HIDDEN`, `POST_HIDDEN`, `EDIT_NOT_ALLOWED` (hidden, or already answered),
         `EDIT_WINDOW_CLOSED`, `IDEMPOTENCY_KEY_REUSED`; or a group rule: `GROUP_ARCHIVED`, `GROUP_NAME_TAKEN`; or a
-        class recording rule: `RECORDING_LIMIT` (at most 10 per session).
+        class recording rule: `RECORDING_LIMIT` (at most 10 per session); or a rubric template rule:
+        `RUBRIC_TEMPLATE_LIMIT` (at most 200 per course and 200 shared templates).
       content:
         application/problem+json:
           schema:
@@ -8077,6 +8084,7 @@ components:
             - INVALID_RUBRIC_LEVELS
             - INVALID_LESSON_MARKDOWN
             - RUBRIC_TEMPLATE_NOT_APPLICABLE
+            - RUBRIC_TEMPLATE_LIMIT
             - TERM_YEAR_MISMATCH
             - TEMPLATE_CODE_TAKEN
             - UNSUPPORTED_FILE_TYPE

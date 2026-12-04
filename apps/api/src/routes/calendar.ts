@@ -4,6 +4,7 @@ import { readAssignment } from '../assignments/model.js';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, isAdministrator, type CourseAccess } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
+import { notifyRecordingStudents, sessionRecordingRows } from '../calendar/recordings.js';
 import { FULL_VIEWER, NO_SESSION, resolveSession, saveUnits, sessionViewerOf, sessionViews, unitIdsOf, type SessionInput, type SessionView, type SessionViewer } from '../calendar/sessions.js';
 import { isCalendarDate, isValidTimeZone, nextDay, startOfDay } from '../calendar/time.js';
 import type { Database } from '../db/client.js';
@@ -365,15 +366,17 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
 
   type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
   type Change = { values: Partial<typeof calendarEvents.$inferInsert>; unitIds?: string[] };
-  /** One change on a locked event the caller manages, audited (with its units when they change). */
-  async function change(request: FastifyRequest, eventId: string, action: string, apply: (row: EventRecord, at: Date, tx: Tx) => Promise<Change | null> | Change | null) {
+  type Changed = (previous: EventRecord, row: EventRecord, access: CourseAccess | null, at: Date, tx: Tx) => Promise<void>;
+  /** One change on a locked event the caller manages, audited (with its units when they change); `changed` runs after it. */
+  async function change(request: FastifyRequest, eventId: string, action: string, apply: (row: EventRecord, at: Date, tx: Tx) => Promise<Change | null> | Change | null, changed?: Changed) {
     const { user } = getAuth(request);
     return db
       .transaction(async (tx) => {
         const current = await load(tx, eventId, true);
-        const { manage, course } = await authorize(request, current);
+        const { manage, course, access } = await authorize(request, current);
         if (!manage) throw forbidden(current.scope === 'institution' ? 'Only administrators can change institution-wide events.' : 'Only instructors of this course and administrators can change its events.');
-        const next = await apply(current, app.now(), tx);
+        const at = app.now();
+        const next = await apply(current, at, tx);
         const sessionOf = async (row: EventRecord) => (await sessionViews(tx, [row], () => FULL_VIEWER)).get(row.id) ?? null;
         if (!next) return view(current, course, await sessionOf(current));
         const beforeUnits = next.unitIds ? await unitIdsOf(tx, current.id) : undefined;
@@ -387,11 +390,21 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
           before: { ...auditView(current), ...(beforeUnits ? { unitIds: beforeUnits } : {}) },
           after: { ...auditView(row), ...(next.unitIds ? { unitIds: [...next.unitIds].sort() } : {}) },
         });
+        await changed?.(current, row, access, at, tx);
         return view(row, course, await sessionOf(row));
       })
       .catch(rethrowSessionConflict);
   }
   const cancelledConflict = () => new ApiProblem(409, 'EVENT_CANCELLED', 'This event is cancelled and can no longer change.');
+  /**
+   * AP-FIX-01: recordings added while a teaching session was hidden notified nobody. When the session becomes published,
+   * its students are told about each recording, through the recording's own dedupe key, so a student already told (the
+   * session was published before) gets no second notification and keeps it as it was.
+   */
+  const announceRecordings: Changed = async (previous, row, access, at, tx) => {
+    if (previous.status !== 'hidden' || row.status !== 'published' || !row.sessionMode || !access) return;
+    await notifyRecordingStudents(tx, access.course, row, await sessionRecordingRows(tx, row.id), at, { keepExisting: true });
+  };
 
   app.put<{ Params: { eventId: string }; Body: EventBody }>(
     '/calendar/events/:eventId',
@@ -416,7 +429,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
           },
           ...(resolved ? { unitIds: resolved.unitIds } : {}),
         };
-      });
+      }, announceRecordings);
     },
   );
 
