@@ -349,6 +349,7 @@ function StaffPanel({
           pending={pending}
           onSubmit={save}
           onCancel={() => setEditing(false)}
+          onRubricApplied={onChanged}
         />
       ) : (
         <div className="flex flex-wrap gap-3">

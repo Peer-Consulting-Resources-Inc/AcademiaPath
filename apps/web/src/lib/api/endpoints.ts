@@ -94,6 +94,9 @@ import type {
   AnnouncementUpdate,
   UnreadCount,
   Calendar,
+  RubricTemplate,
+  RubricTemplateInput,
+  RubricTemplateList,
   CourseRecordings,
   SessionRecording,
   SessionRecordingInput,
@@ -387,6 +390,21 @@ export const api = {
     apiRequest<CalendarEvent>('PUT', `/calendar/events/${encodeURIComponent(eventId)}`, { body, csrfToken }),
   cancelEvent: (eventId: string, csrfToken: string) => apiRequest<CalendarEvent>('POST', `/calendar/events/${encodeURIComponent(eventId)}/cancel`, { csrfToken }),
   deleteEvent: (eventId: string, csrfToken: string) => apiRequest<void>('DELETE', `/calendar/events/${encodeURIComponent(eventId)}`, { csrfToken }),
+  // AP-RUBRIC-02 rubric templates: course templates (assignment authors) and shared ones (administrators).
+  courseRubricTemplates: (courseId: string) => apiRequest<RubricTemplateList>('GET', `${course(courseId)}/rubric-templates`),
+  createCourseRubricTemplate: (courseId: string, body: RubricTemplateInput, csrfToken: string) =>
+    apiRequest<RubricTemplate>('POST', `${course(courseId)}/rubric-templates`, { body, csrfToken }),
+  updateCourseRubricTemplate: (courseId: string, templateId: string, body: RubricTemplateInput, csrfToken: string) =>
+    apiRequest<RubricTemplate>('PUT', `${course(courseId)}/rubric-templates/${encodeURIComponent(templateId)}`, { body, csrfToken }),
+  deleteCourseRubricTemplate: (courseId: string, templateId: string, csrfToken: string) =>
+    apiRequest<void>('DELETE', `${course(courseId)}/rubric-templates/${encodeURIComponent(templateId)}`, { csrfToken }),
+  sharedRubricTemplates: () => apiRequest<RubricTemplateList>('GET', '/rubric-templates'),
+  createSharedRubricTemplate: (body: RubricTemplateInput, csrfToken: string) => apiRequest<RubricTemplate>('POST', '/rubric-templates', { body, csrfToken }),
+  updateSharedRubricTemplate: (templateId: string, body: RubricTemplateInput, csrfToken: string) =>
+    apiRequest<RubricTemplate>('PUT', `/rubric-templates/${encodeURIComponent(templateId)}`, { body, csrfToken }),
+  deleteSharedRubricTemplate: (templateId: string, csrfToken: string) => apiRequest<void>('DELETE', `/rubric-templates/${encodeURIComponent(templateId)}`, { csrfToken }),
+  applyRubricTemplate: (courseId: string, activityId: string, templateId: string, csrfToken: string) =>
+    apiRequest<Activity>('POST', `${course(courseId)}/activities/${encodeURIComponent(activityId)}/rubric-template`, { body: { templateId }, csrfToken }),
   // AP-MEET-01 class recordings (links hosted elsewhere); the API decides who may see or manage them.
   courseRecordings: (courseId: string) => apiRequest<CourseRecordings>('GET', `${course(courseId)}/recordings`),
   addRecording: (eventId: string, body: SessionRecordingInput, csrfToken: string) =>

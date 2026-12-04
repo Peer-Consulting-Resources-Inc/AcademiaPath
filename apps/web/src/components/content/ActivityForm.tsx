@@ -12,6 +12,7 @@ import type { Activity, ActivityCreate, ResourceKind } from '@/lib/api/types';
 import { safeHttpUrl } from './contentDisplay';
 import { LessonEditor, type LessonFormat } from './LessonEditor';
 import { unsafeMarkdown } from './markdownEditing';
+import { RubricTemplatePicker } from '@/components/assignments/RubricTemplatePicker';
 
 type ActivityType = Activity['type'];
 type Errors = Partial<
@@ -49,9 +50,15 @@ export function ActivityForm({
   onSubmit,
   onCancel,
   folders,
+  courseId,
+  onRubricApplied,
 }: {
   idPrefix: string;
   initial?: Activity;
+  /** AP-RUBRIC-02: the course, so assignment authors can apply and save rubric templates. */
+  courseId?: string;
+  /** Called when a template was applied to the stored draft of `initial`. */
+  onRubricApplied?: (activity: Activity) => void;
   /** Resource folders of the section (creating lessons and links only; organization is not reviewed content). */
   folders?: Array<{ id: string; title: string }>;
   /** Set when editing: the type cannot change. */
@@ -263,6 +270,21 @@ export function ActivityForm({
               hint={f.lateUntilHint}
             />
           </div>
+          {courseId ?? initial?.courseId ? (
+            <RubricTemplatePicker
+              idPrefix={idPrefix}
+              courseId={(courseId ?? initial?.courseId)!}
+              activityId={initial?.id}
+              criteria={criteria}
+              defaultTitle={title.trim()}
+              onApplied={(template, updated) => {
+                const content = updated?.content;
+                setCriteria(criterionDrafts(content && 'rubric' in content ? content.rubric : template.criteria));
+                setLevelErrors({});
+                if (updated) onRubricApplied?.(updated);
+              }}
+            />
+          ) : null}
           <RubricEditor idPrefix={idPrefix} criteria={criteria} onChange={setCriteria} error={errors.rubric} fieldErrors={levelErrors} />
         </>
       ) : type === 'quiz' ? (
