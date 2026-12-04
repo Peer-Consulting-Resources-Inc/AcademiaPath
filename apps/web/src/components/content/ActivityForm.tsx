@@ -7,7 +7,7 @@ import type { Messages } from '@/lib/i18n/messages';
 import { Button } from '@/components/ui/Button';
 import { SelectField, TextField } from '@/components/ui/Field';
 import { fromLocalInput, toLocalInput } from '@/components/assignments/assignmentDisplay';
-import { emptyCriterion, RubricEditor, validateRubric, type CriterionDraft } from '@/components/assignments/RubricEditor';
+import { criterionDrafts, emptyCriterion, RubricEditor, rubricFieldErrors, rubricInput, validateRubric, type CriterionDraft, type RubricFieldErrors } from '@/components/assignments/RubricEditor';
 import type { Activity, ActivityCreate, ResourceKind } from '@/lib/api/types';
 import { safeHttpUrl } from './contentDisplay';
 
@@ -77,7 +77,7 @@ export function ActivityForm({
   const [dueAt, setDueAt] = useState(toLocalInput(assignment?.dueAt ?? null));
   const [lateUntil, setLateUntil] = useState(toLocalInput(assignment?.lateUntil ?? null));
   const [criteria, setCriteria] = useState<CriterionDraft[]>(
-    assignment?.rubric.map((c) => ({ title: c.title, maxPoints: String(c.maxPoints), description: c.description ?? '' })) ?? [emptyCriterion()],
+    assignment ? criterionDrafts(assignment.rubric) : [emptyCriterion()],
   );
   const [attemptLimit, setAttemptLimit] = useState(String(quiz?.attemptLimit ?? 1));
   const [timeLimit, setTimeLimit] = useState(quiz?.timeLimitMinutes ? String(quiz.timeLimitMinutes) : '');
@@ -88,6 +88,8 @@ export function ActivityForm({
   const [showFeedback, setShowFeedback] = useState(quiz?.showFeedback ?? false);
   const [questionsPerAttempt, setQuestionsPerAttempt] = useState(quiz?.questionsPerAttempt ? String(quiz.questionsPerAttempt) : '');
   const [errors, setErrors] = useLocalizedState<Errors>({});
+  // AP-RUBRIC-01: inline errors on each performance level (shown after a save attempt).
+  const [levelErrors, setLevelErrors] = useLocalizedState<RubricFieldErrors>({});
 
   const validate = (cat: Messages = t): Errors => {
     const f = cat.content.form;
@@ -131,6 +133,7 @@ export function ActivityForm({
     const next = validate();
     // Re-validated with the catalog shown at render, so the messages follow the EN/ES switch (AP-I18N-01).
     setErrors((cat) => validate(cat));
+    setLevelErrors((cat) => (type === 'assignment' ? rubricFieldErrors(criteria, cat.assignments.rubric) : {}));
     if (Object.keys(next).length) return;
     const value: ActivityCreate =
       type === 'page'
@@ -142,11 +145,7 @@ export function ActivityForm({
               instructions,
               dueAt: fromLocalInput(dueAt)!,
               lateUntil: fromLocalInput(lateUntil),
-              rubric: criteria.map((c) => ({
-                title: c.title.trim(),
-                maxPoints: Number(c.maxPoints),
-                ...(c.description.trim() ? { description: c.description.trim() } : {}),
-              })),
+              rubric: rubricInput(criteria),
             }
           : type === 'quiz'
           ? {
@@ -272,7 +271,7 @@ export function ActivityForm({
               hint={f.lateUntilHint}
             />
           </div>
-          <RubricEditor idPrefix={idPrefix} criteria={criteria} onChange={setCriteria} error={errors.rubric} />
+          <RubricEditor idPrefix={idPrefix} criteria={criteria} onChange={setCriteria} error={errors.rubric} fieldErrors={levelErrors} />
         </>
       ) : type === 'quiz' ? (
         <>

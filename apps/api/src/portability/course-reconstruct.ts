@@ -25,7 +25,7 @@ export type DocumentRestorer = (
 /**
  * Creates the planned content under a new course with fresh identifiers, mapping each package key to the new row:
  * units in order, prerequisites, folders, then activities as drafts (never approved: they go through this
- * institution's review), quiz questions with new option ids and remapped answer keys, rubrics with new criterion ids,
+ * institution's review), quiz questions with new option ids and remapped answer keys, rubrics with new criterion (and level) ids,
  * and assignments with the due date chosen at import (no late window).
  */
 export async function reconstructCourse(tx: Pick<Database, 'insert'>, courseId: string, plan: ImportPlan, userId: string, assignmentDueAt: string | null, restoreDocument?: DocumentRestorer) {
@@ -118,6 +118,8 @@ export async function reconstructCourse(tx: Pick<Database, 'insert'>, courseId: 
             title: c.title,
             ...(c.description ? { description: c.description } : {}),
             maxPoints: c.maxPoints,
+            // AP-RUBRIC-01: levels get new ids, like criteria.
+            ...(c.levels ? { levels: c.levels } : {}),
           })),
         });
       } else throw new Error(`Unplanned activity ${activity.key}`);

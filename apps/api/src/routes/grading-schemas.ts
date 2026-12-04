@@ -1,4 +1,5 @@
 import { ASSIGNMENT_LIMITS } from '../assignments/model.js';
+import { rubricCriterionView, rubricLevelView } from './activity-schemas.js';
 
 // JSON schemas mirroring the Assignments and Grades endpoints in packages/contract/openapi.yaml.
 // Student-facing schemas carry only released grades; staff schemas never carry answer keys.
@@ -33,7 +34,11 @@ export const submissionCreateSchema = {
   properties: { body: { type: 'string', minLength: 1, maxLength: ASSIGNMENT_LIMITS.body, pattern: '\\S' } },
 } as const;
 
-/** Only rubric points and feedback may be sent; totals, grades or release flags are rejected. */
+/**
+ * Only rubric scores and feedback may be sent; totals, grades or release flags are rejected. AP-RUBRIC-01: `points` on a
+ * criterion without levels, `levelId` on a criterion with levels (its points count), and an optional `comment` on any
+ * criterion (the model checks which applies against the submission's rubric).
+ */
 export const gradeInputSchema = {
   type: 'object',
   required: ['scores'],
@@ -45,28 +50,37 @@ export const gradeInputSchema = {
       maxItems: ASSIGNMENT_LIMITS.criteria,
       items: {
         type: 'object',
-        required: ['criterionId', 'points'],
+        required: ['criterionId'],
         additionalProperties: false,
-        properties: { criterionId: uuid, points: { type: 'integer', minimum: 0, maximum: 100 } },
+        properties: {
+          criterionId: uuid,
+          points: { type: 'integer', minimum: 0, maximum: 100 },
+          levelId: uuid,
+          comment: { type: 'string', maxLength: ASSIGNMENT_LIMITS.criterionComment },
+        },
       },
     },
     feedback: { type: 'string', maxLength: ASSIGNMENT_LIMITS.feedback },
   },
 } as const;
 
+/** A criterion's score; AP-RUBRIC-01: the chosen level (null without levels), the criterion's levels and the comment. */
 const rubricScore = {
   type: 'object',
-  required: ['criterionId', 'title', 'points', 'maxPoints'],
+  required: ['criterionId', 'title', 'points', 'maxPoints', 'level', 'levels', 'comment'],
   additionalProperties: false,
-  properties: { criterionId: uuid, title: { type: 'string' }, points: { type: 'integer' }, maxPoints: { type: 'integer' } },
+  properties: {
+    criterionId: uuid,
+    title: { type: 'string' },
+    points: { type: 'integer' },
+    maxPoints: { type: 'integer' },
+    level: { ...rubricLevelView, type: ['object', 'null'] },
+    levels: { type: 'array', maxItems: 6, items: rubricLevelView },
+    comment: { type: ['string', 'null'] },
+  },
 } as const;
 
-const rubricCriterion = {
-  type: 'object',
-  required: ['id', 'title', 'description', 'maxPoints'],
-  additionalProperties: false,
-  properties: { id: uuid, title: { type: 'string' }, description: { type: ['string', 'null'] }, maxPoints: { type: 'integer' } },
-} as const;
+const rubricCriterion = rubricCriterionView;
 
 const releasedGrade = {
   type: ['object', 'null'],

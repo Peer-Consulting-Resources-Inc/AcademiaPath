@@ -1694,10 +1694,12 @@ export interface paths {
          * @description Requires `grades.grade`: instructors and non-editing instructors assigned to the course. The
          *     administrator and design-team roles cannot grade. Every criterion of the submission's rubric
          *     must be scored exactly once, with whole points from 0 to the criterion maximum
-         *     (`INVALID_RUBRIC_SCORES`; the database enforces the maximums too). The server computes the
-         *     total; totals sent by the client are rejected. Regrading is allowed: a grade changed after
-         *     release stays hidden from the student until it is released again. Audited as
-         *     `assignment.graded`.
+         *     (`INVALID_RUBRIC_SCORES`; the database enforces the maximums too). AP-RUBRIC-01: a criterion
+         *     with levels is scored by choosing one of its levels in the submission's rubric snapshot (its
+         *     points count; the database checks this too), and any criterion can carry a comment. The server
+         *     computes the total; totals sent by the client are rejected. Regrading is allowed: a grade changed
+         *     after release (including only a comment) stays hidden from the student until it is released
+         *     again. Audited as `assignment.graded` (points, level ids and comment lengths, never comment text).
          */
         put: operations["gradeAssignmentSubmission"];
         post?: never;
@@ -4110,15 +4112,17 @@ export interface components {
             /** Format: uri-reference */
             instance?: string;
             /**
-             * @description AP-P1-CLOSE: present on `400 VALIDATION_ERROR` responses from request-schema validation (not on other
-             *     problems): which fields failed and which rule, at most 20 entries.
+             * @description AP-P1-CLOSE: present on `400 VALIDATION_ERROR` responses from request-schema validation: which fields
+             *     failed and which rule, at most 20 entries. AP-RUBRIC-01: also on `422 INVALID_RUBRIC_LEVELS`, with the
+             *     codes `levels_count`, `level_points_range`, `levels_not_descending` and `top_level_not_max`. Not on other
+             *     problems.
              */
             errors?: components["schemas"]["FieldError"][];
             /**
              * @description Application-specific error code.
              * @enum {string}
              */
-            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
+            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "INVALID_RUBRIC_LEVELS" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
         };
         /**
          * @description What a link points to. Every kind is only a link opened in a new tab; nothing is embedded, fetched or executed.
@@ -4540,12 +4544,30 @@ export interface components {
             questionCount: number;
             totalPoints: number;
         };
+        /**
+         * @description AP-RUBRIC-01. One performance level of a criterion. Levels are listed highest first; the first is worth the
+         *     criterion's maximum and each one fewer points than the one above it. Ids are generated by the server.
+         */
+        RubricLevel: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            description: string | null;
+            points: number;
+        };
+        RubricLevelInput: {
+            title: string;
+            description?: string | null;
+            points: number;
+        };
         RubricCriterion: {
             /** Format: uuid */
             id: string;
             title: string;
             description: string | null;
             maxPoints: number;
+            /** @description AP-RUBRIC-01. Highest first; empty for a criterion graded by points. */
+            levels: components["schemas"]["RubricLevel"][];
         };
         /** @description Assignment instructions, deadline, late-submission window and points-based rubric. */
         AssignmentContent: {
@@ -4615,6 +4637,12 @@ export interface components {
             title: string;
             description?: string;
             maxPoints: number;
+            /**
+             * @description AP-RUBRIC-01. Optional performance levels, highest first: whole points from 0 to `maxPoints`, strictly
+             *     descending, the first equal to `maxPoints` (otherwise `422 INVALID_RUBRIC_LEVELS`, with `errors` naming each
+             *     level and rule). Leave out to grade the criterion by points as before. Saving regenerates level ids.
+             */
+            levels?: components["schemas"]["RubricLevelInput"][];
         };
         AssignmentInput: {
             title: string;
@@ -5483,12 +5511,20 @@ export interface components {
             /** @description Plain text; rendered as text, never as HTML. */
             body: string;
         };
+        /**
+         * @description One criterion's score. AP-RUBRIC-01: the chosen level (null for a criterion graded by points, and in grades
+         *     released before levels existed), the criterion's levels (the scale it was graded on) and the grader's comment.
+         *     Students receive these only once the grade is released.
+         */
         RubricScore: {
             /** Format: uuid */
             criterionId: string;
             title: string;
             points: number;
             maxPoints: number;
+            level: components["schemas"]["RubricLevel"] | null;
+            levels: components["schemas"]["RubricLevel"][];
+            comment: string | null;
         };
         /** @description A grade exactly as released to the student. Never includes answer keys. */
         ReleasedGrade: {
@@ -5578,10 +5614,18 @@ export interface components {
             scores: components["schemas"]["RubricScore"][];
             feedback: string | null;
         };
+        /**
+         * @description AP-RUBRIC-01: `points` on a criterion without levels; `levelId` (one of that criterion's levels in the
+         *     submission's rubric, whose points count) on a criterion with levels, where `points` is not accepted. Anything
+         *     else is `422 INVALID_RUBRIC_SCORES`. `comment` is optional on any criterion (trimmed; empty means none).
+         */
         RubricScoreInput: {
             /** Format: uuid */
             criterionId: string;
-            points: number;
+            points?: number;
+            /** Format: uuid */
+            levelId?: string;
+            comment?: string;
         };
         AssignmentGradeInput: {
             scores: components["schemas"]["RubricScoreInput"][];
@@ -6700,6 +6744,13 @@ export interface components {
                     title: string;
                     description: string | null;
                     maxPoints: number;
+                    /** @description AP-RUBRIC-01. Present only on criteria with levels (keys `l1`, `l2`, …, highest first). */
+                    levels?: {
+                        key: string;
+                        title: string;
+                        description: string | null;
+                        points: number;
+                    }[];
                 }[];
             } | {
                 assetKey: string | null;
@@ -7888,7 +7939,7 @@ export interface components {
          *     `PROGRAM_NOT_FOUND`, `PROGRAM_INACTIVE`, `TERM_NOT_FOUND`, `TEMPLATE_NOT_FOUND`,
          *     `TEMPLATE_VERSION_NOT_FOUND`, `TEMPLATE_PROGRAM_MISMATCH`, `USER_NOT_FOUND`, `USER_INACTIVE`,
          *     `INVALID_URL`, `CONTENT_TYPE_MISMATCH`, `REVIEW_COMMENT_REQUIRED`, `QUIZ_HAS_NO_QUESTIONS`,
-         *     `INVALID_ANSWER_KEY`, `INVALID_ANSWER`, `INVALID_DUE_DATE`, `INVALID_RUBRIC_SCORES` or
+         *     `INVALID_ANSWER_KEY`, `INVALID_ANSWER`, `INVALID_DUE_DATE`, `INVALID_RUBRIC_SCORES`, `INVALID_RUBRIC_LEVELS` or
          *     `QUALITY_CHECK_BLOCKED` (content with a blocking quality finding is neither submitted nor approved) or
          *     `QUALITY_REPORT_TOO_LARGE` (a course too large for one quality report) or `COURSE_EXPORT_TOO_LARGE`
          *     (more than 1000 activities or 20 MB in one course package); or a refused course import:

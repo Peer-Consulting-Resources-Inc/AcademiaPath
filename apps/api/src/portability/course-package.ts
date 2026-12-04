@@ -30,7 +30,7 @@ import {
   type QuizOption,
   type QuizQuestionType,
 } from '../db/schema/index.js';
-import { readAssignment } from '../assignments/model.js';
+import { levelsOf, readAssignment } from '../assignments/model.js';
 import { RESOURCE_KINDS, type ResourceKind } from '../content/urls.js';
 import { readDocumentConfig } from '../documents/model.js';
 import type { DocumentStorage } from '../documents/storage.js';
@@ -84,9 +84,12 @@ export type PackageContent =
       questionsPerAttempt: number | null;
       questions: PackageQuestion[];
     }
-  | { instructions: string; dueAt: string; lateUntil: string | null; rubric: Array<{ key: string; title: string; description: string | null; maxPoints: number }> }
+  | { instructions: string; dueAt: string; lateUntil: string | null; rubric: PackageCriterion[] }
   | { assetKey: string | null; fileName: string; format: string }
   | null;
+/** AP-RUBRIC-01: `levels` (highest first, keys `l<n>`) only on criteria that have them, so older packages read the same. */
+export type PackageLevel = { key: string; title: string; description: string | null; points: number };
+export type PackageCriterion = { key: string; title: string; description: string | null; maxPoints: number; levels?: PackageLevel[] };
 export type PackageVersion = { title: string; content: PackageContent };
 export type PackageActivity = {
   key: string;
@@ -270,7 +273,16 @@ export async function buildCoursePackageWithSources(
           instructions: assignment.instructions,
           dueAt: assignment.dueAt,
           lateUntil: assignment.lateUntil,
-          rubric: assignment.rubric.map((criterion, index) => ({ key: `c${index + 1}`, title: criterion.title, description: criterion.description ?? null, maxPoints: criterion.maxPoints })),
+          rubric: assignment.rubric.map((criterion, index) => {
+            const levels = levelsOf(criterion);
+            return {
+              key: `c${index + 1}`,
+              title: criterion.title,
+              description: criterion.description ?? null,
+              maxPoints: criterion.maxPoints,
+              ...(levels.length ? { levels: levels.map((level, n) => ({ key: `l${n + 1}`, title: level.title, description: level.description ?? null, points: level.points })) } : {}),
+            };
+          }),
         };
       }
       case 'file': {

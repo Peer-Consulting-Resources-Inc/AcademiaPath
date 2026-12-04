@@ -17,6 +17,7 @@ import { formatGrade20, GradeStatusBadge } from './assignmentDisplay';
 
 type Load<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: T };
 const FEEDBACK_LIMIT = 5000;
+const COMMENT_LIMIT = 2000;
 
 /** Submissions with grading status. Graders score each rubric criterion; the server computes the grade. */
 export function AssignmentGradingPanel({ courseId, assignmentId, canGrade, canRelease }: { courseId: string; assignmentId: string; canGrade: boolean; canRelease: boolean }) {
@@ -169,21 +170,45 @@ function GradingForm({
   onSaved: (saved: AssignmentSubmissionDetail) => void;
   onClose: () => void;
 }) {
-  const initial = new Map(submission.scores.map((score) => [score.criterionId, String(score.points)]));
-  const [points, setPoints] = useState<Record<string, string>>(Object.fromEntries(submission.rubric.map((c) => [c.id, initial.get(c.id) ?? ''])));
+  const initial = new Map(submission.scores.map((score) => [score.criterionId, score]));
+  const [points, setPoints] = useState<Record<string, string>>(
+    Object.fromEntries(submission.rubric.filter((c) => !c.levels.length).map((c) => [c.id, initial.has(c.id) ? String(initial.get(c.id)!.points) : ''])),
+  );
+  // AP-RUBRIC-01: the chosen level of each levelled criterion, and a comment on any criterion.
+  const [levels, setLevels] = useState<Record<string, string>>(
+    Object.fromEntries(submission.rubric.filter((c) => c.levels.length).map((c) => [c.id, initial.get(c.id)?.level?.id ?? ''])),
+  );
+  const [comments, setComments] = useState<Record<string, string>>(Object.fromEntries(submission.rubric.map((c) => [c.id, initial.get(c.id)?.comment ?? ''])));
   const [feedback, setFeedback] = useState(submission.feedback ?? '');
   const [error, setError] = useLocalizedState<string | null>(null);
   const { run, pending, result } = useCsrfAction();
   const { t, locale } = useLocale();
   const g = t.assignments.grading;
+  // A preview of the sum while grading; the saved grade is always calculated by the server.
+  const liveTotal = submission.rubric.reduce((total, criterion) => {
+    if (criterion.levels.length) return total + (criterion.levels.find((level) => level.id === levels[criterion.id])?.points ?? 0);
+    const value = (points[criterion.id] ?? '').trim();
+    return total + (/^\d+$/.test(value) ? Math.min(Number(value), criterion.maxPoints) : 0);
+  }, 0);
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     for (const criterion of submission.rubric) {
-      const value = points[criterion.id] ?? '';
-      const n = Number(value);
-      if (!/^\d+$/.test(value.trim()) || n > criterion.maxPoints) {
-        setError((m) => m.assignments.grading.scoreRange(criterion.title, criterion.maxPoints));
+      if (criterion.levels.length) {
+        if (!criterion.levels.some((level) => level.id === levels[criterion.id])) {
+          setError((m) => m.assignments.grading.chooseLevel(criterion.title));
+          return;
+        }
+      } else {
+        const value = points[criterion.id] ?? '';
+        const n = Number(value);
+        if (!/^\d+$/.test(value.trim()) || n > criterion.maxPoints) {
+          setError((m) => m.assignments.grading.scoreRange(criterion.title, criterion.maxPoints));
+          return;
+        }
+      }
+      if ((comments[criterion.id] ?? '').trim().length > COMMENT_LIMIT) {
+        setError((m) => m.assignments.grading.commentLength(criterion.title, COMMENT_LIMIT));
         return;
       }
     }
@@ -199,7 +224,14 @@ function GradingForm({
           assignmentId,
           submission.id,
           {
-            scores: submission.rubric.map((criterion) => ({ criterionId: criterion.id, points: Number(points[criterion.id]) })),
+            scores: submission.rubric.map((criterion) => {
+              const comment = (comments[criterion.id] ?? '').trim();
+              return {
+                criterionId: criterion.id,
+                ...(criterion.levels.length ? { levelId: levels[criterion.id] } : { points: Number(points[criterion.id]) }),
+                ...(comment ? { comment } : {}),
+              };
+            }),
             ...(feedback.trim() ? { feedback: feedback.trim() } : {}),
           },
           csrf,
@@ -226,22 +258,68 @@ function GradingForm({
       <div className="whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">{submission.body}</div>
       {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
       <form noValidate onSubmit={save} className="space-y-3">
-        <fieldset className="space-y-2" disabled={!canGrade || pending}>
+        <fieldset className="space-y-4" disabled={!canGrade || pending}>
           <legend className="text-sm font-medium text-slate-800">{g.rubric}</legend>
           {submission.rubric.map((criterion) => (
-            <div key={criterion.id} className="flex flex-wrap items-center gap-3">
-              <label htmlFor={`score-${criterion.id}`} className="min-w-0 flex-1 text-sm text-slate-800">
-                {criterion.title} <span className="text-slate-500">(0–{criterion.maxPoints})</span>
-              </label>
-              <input
-                id={`score-${criterion.id}`}
-                inputMode="numeric"
-                value={points[criterion.id] ?? ''}
-                onChange={(event) => setPoints((current) => ({ ...current, [criterion.id]: event.target.value }))}
-                className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm"
-              />
+            <div key={criterion.id} className="space-y-2 rounded-lg border border-slate-200 p-3" data-grade-criterion={criterion.title}>
+              {criterion.levels.length ? (
+                // A criteria × levels row: native radio buttons give the radio-group keyboard behaviour (arrows move the choice).
+                <fieldset>
+                  <legend className="text-sm font-medium text-slate-800">{g.levelGroup(criterion.title, criterion.maxPoints)}</legend>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+                    {criterion.levels.map((level) => (
+                      <label
+                        key={level.id}
+                        className="flex cursor-pointer gap-2 rounded-md border border-slate-200 p-2 text-sm has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-600"
+                      >
+                        <input
+                          type="radio"
+                          name={`level-${criterion.id}`}
+                          value={level.id}
+                          checked={levels[criterion.id] === level.id}
+                          onChange={() => setLevels((current) => ({ ...current, [criterion.id]: level.id }))}
+                          className="mt-1"
+                        />
+                        <span className="min-w-0">
+                          <span className="block font-medium text-slate-900">{g.levelOption(level.title, level.points)}</span>
+                          {level.description ? <span className="block text-xs whitespace-pre-wrap break-words text-slate-600">{level.description}</span> : null}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              ) : (
+                <div className="flex flex-wrap items-center gap-3">
+                  <label htmlFor={`score-${criterion.id}`} className="min-w-0 flex-1 text-sm text-slate-800">
+                    {g.pointsLabel(criterion.title, criterion.maxPoints)}
+                  </label>
+                  <input
+                    id={`score-${criterion.id}`}
+                    inputMode="numeric"
+                    value={points[criterion.id] ?? ''}
+                    onChange={(event) => setPoints((current) => ({ ...current, [criterion.id]: event.target.value }))}
+                    className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm"
+                  />
+                </div>
+              )}
+              <div>
+                <label htmlFor={`comment-${criterion.id}`} className="block text-xs font-medium text-slate-700">
+                  {g.comment(criterion.title)}
+                </label>
+                <textarea
+                  id={`comment-${criterion.id}`}
+                  rows={2}
+                  maxLength={COMMENT_LIMIT}
+                  value={comments[criterion.id] ?? ''}
+                  onChange={(event) => setComments((current) => ({ ...current, [criterion.id]: event.target.value }))}
+                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm"
+                />
+              </div>
             </div>
           ))}
+          <p role="status" aria-live="polite" className="text-sm font-medium text-slate-900" data-live-total>
+            {g.liveTotal(liveTotal, submission.rubric.reduce((total, criterion) => total + criterion.maxPoints, 0))}
+          </p>
         </fieldset>
         <div>
           <label htmlFor="grading-feedback" className="block text-sm font-medium text-slate-800">

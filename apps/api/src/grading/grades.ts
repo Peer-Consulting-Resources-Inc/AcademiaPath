@@ -32,7 +32,16 @@ export function releasedGradeView(row: ReleasedGradeRow | null | undefined) {
     grade20: toScale20(row.releasedPoints, row.releasedMaxPoints),
     releasedAt: row.releasedAt,
     feedback: row.releasedDetail?.feedback ?? null,
-    criteria: row.releasedDetail?.criteria ?? [],
+    // AP-RUBRIC-01: details released before levels existed have no level, scale or comment.
+    criteria: (row.releasedDetail?.criteria ?? []).map((criterion) => ({
+      criterionId: criterion.criterionId,
+      title: criterion.title,
+      points: criterion.points,
+      maxPoints: criterion.maxPoints,
+      level: criterion.level ?? null,
+      levels: criterion.levels ?? [],
+      comment: criterion.comment ?? null,
+    })),
   };
 }
 

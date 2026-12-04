@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
-import { readAssignment, rubricTotal, validateScores } from '../assignments/model.js';
+import { criterionView, readAssignment, rubricTotal, scoreView, validateScores, type ScoreInput } from '../assignments/model.js';
 import { recordAudit } from '../audit.js';
 import { canAsCourseRole, canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
@@ -54,7 +54,7 @@ import {
 
 type ActivityParams = { id: string; activityId: string };
 type SubmissionParams = ActivityParams & { submissionId: string };
-type GradeBody = { scores: Array<{ criterionId: string; points: number }>; feedback?: string };
+type GradeBody = { scores: ScoreInput[]; feedback?: string };
 type Executor = Pick<Database, 'select' | 'insert' | 'update'>;
 type SubmissionRecord = typeof assignmentSubmissions.$inferSelect;
 type StudentRecord = { id: string; email: string; givenName: string; familyName: string };
@@ -64,6 +64,15 @@ const submissionExists = () =>
   new ApiProblem(409, 'SUBMISSION_EXISTS', 'You have already submitted this assignment. Only one final submission is allowed.');
 const submissionClosed = () => new ApiProblem(409, 'SUBMISSION_CLOSED', 'The submission deadline for this assignment has passed.');
 const studentColumns = { id: users.id, email: users.email, givenName: users.givenName, familyName: users.familyName };
+
+/** What a grading audit row keeps of the criterion scores: points, chosen level ids and comment lengths (never text). */
+function auditScores(scores: Array<{ criterionId: string; points: number; levelId: string | null; comment: string | null }>) {
+  return {
+    scores: Object.fromEntries(scores.map((score) => [score.criterionId, score.points])),
+    levels: Object.fromEntries(scores.flatMap((score) => (score.levelId ? [[score.criterionId, score.levelId]] : []))),
+    commentLengths: Object.fromEntries(scores.flatMap((score) => (score.comment ? [[score.criterionId, score.comment.length]] : []))),
+  };
+}
 
 /** A student's own submission: the grade appears only once released (copied at release time). */
 function studentSubmissionView(submission: SubmissionRecord, released: ReleasedGradeRow | undefined) {
@@ -190,10 +199,9 @@ export const gradingRoutes: FastifyPluginAsync = async (app) => {
     return {
       ...submissionSummary(submission, student, grade),
       body: submission.body,
-      rubric: submission.rubric,
-      scores: submission.rubric
-        .filter((criterion) => byCriterion.has(criterion.id))
-        .map((criterion) => ({ criterionId: criterion.id, title: criterion.title, points: byCriterion.get(criterion.id)!.points, maxPoints: criterion.maxPoints })),
+      rubric: submission.rubric.map(criterionView),
+      // AP-RUBRIC-01: graders always see the chosen level and the comments (students only once released).
+      scores: submission.rubric.filter((criterion) => byCriterion.has(criterion.id)).map((criterion) => scoreView(criterion, byCriterion.get(criterion.id)!)),
       feedback: grade?.feedback ?? null,
     };
   }
@@ -373,22 +381,23 @@ export const gradingRoutes: FastifyPluginAsync = async (app) => {
 
         const [current] = await tx.select().from(grades).where(eq(grades.submissionId, submission.id)).for('update');
         const currentScores = await tx.select().from(assignmentCriterionScores).where(eq(assignmentCriterionScores.submissionId, submission.id));
-        const previous = new Map(currentScores.map((score) => [score.criterionId, score.points]));
+        const previous = new Map(currentScores.map((score) => [score.criterionId, score]));
         const unchanged =
           current !== undefined &&
           current.points === points &&
           current.feedback === feedback &&
-          scored.every((score) => previous.get(score.criterionId) === score.points);
+          scored.every((score) => {
+            const before = previous.get(score.criterionId);
+            return before?.points === score.points && before.levelId === score.levelId && before.comment === score.comment;
+          });
         if (unchanged) return submissionDetail(tx, submission, student, current);
 
         for (const score of scored) {
+          const values = { points: score.points, maxPoints: score.maxPoints, levelId: score.levelId, comment: score.comment };
           await tx
             .insert(assignmentCriterionScores)
-            .values({ submissionId: submission.id, criterionId: score.criterionId, points: score.points, maxPoints: score.maxPoints })
-            .onConflictDoUpdate({
-              target: [assignmentCriterionScores.submissionId, assignmentCriterionScores.criterionId],
-              set: { points: score.points, maxPoints: score.maxPoints },
-            });
+            .values({ submissionId: submission.id, criterionId: score.criterionId, ...values })
+            .onConflictDoUpdate({ target: [assignmentCriterionScores.submissionId, assignmentCriterionScores.criterionId], set: values });
         }
         const [grade] = await tx
           .insert(grades)
@@ -415,15 +424,16 @@ export const gradingRoutes: FastifyPluginAsync = async (app) => {
           action: 'assignment.graded',
           entityType: 'assignment_submission',
           entityId: submission.id,
+          // AP-RUBRIC-01: level ids and comment lengths, never the comment text.
           before: current
-            ? { points: current.points, maxPoints: current.maxPoints, feedback: current.feedback, scores: Object.fromEntries(previous), revision: current.revision }
+            ? { points: current.points, maxPoints: current.maxPoints, feedback: current.feedback, ...auditScores([...previous.values()]), revision: current.revision }
             : null,
           after: {
             studentUserId: submission.userId,
             points: grade.points,
             maxPoints: grade.maxPoints,
             feedback: grade.feedback,
-            scores: Object.fromEntries(scored.map((score) => [score.criterionId, score.points])),
+            ...auditScores(scored),
             revision: grade.revision,
           },
         });

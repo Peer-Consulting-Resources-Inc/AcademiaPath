@@ -232,6 +232,14 @@ describe('content quality checks (PostgreSQL, demo dataset)', { skip: testServer
     await setConfig(criterion.id, stored);
     const rubricFinding = (await activityReport(criterion.id)).findings;
     assert.deepEqual(rubricFinding.map((f) => [f.code, f.severity, f.itemNumber]), [['ASSIGNMENT_RUBRIC_CRITERION_INVALID', 'blocking', 2]]);
+    // AP-RUBRIC-01: stored levels that break the authoring rules (ascending points) are the same blocking finding.
+    stored.rubric[1]!.maxPoints = 5;
+    stored.rubric[0]!.levels = [
+      { id: '00000000-0000-4000-8000-0000000000a1', title: 'Alto', description: null, points: 4 },
+      { id: '00000000-0000-4000-8000-0000000000a2', title: 'Bajo', description: null, points: 10 },
+    ];
+    await setConfig(criterion.id, stored);
+    assert.deepEqual((await activityReport(criterion.id)).findings.map((f) => [f.code, f.itemNumber]), [['ASSIGNMENT_RUBRIC_CRITERION_INVALID', 1]]);
     // A valid assignment whose submission window has already closed: a warning only.
     const past = await create({ type: 'assignment', title: 'Past assignment', instructions: 'Write.', dueAt: '2020-01-10T12:00:00.000Z', rubric: [{ title: 'A', maxPoints: 10 }] });
     const pastReport = await activityReport(past.id);
