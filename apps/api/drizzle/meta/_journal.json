@@ -288,6 +288,13 @@
       "when": 1796325325463,
       "tag": "0040_meet_01_recordings",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796388365200,
+      "tag": "0041_rubric_01_levels",
+      "breakpoints": true
     }
   ]
 }

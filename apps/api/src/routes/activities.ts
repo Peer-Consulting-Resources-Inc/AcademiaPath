@@ -20,7 +20,7 @@ import {
 } from './activity-schemas.js';
 import { pageSchema } from './course-schemas.js';
 import { readSettings, readSnapshotQuestions, settingsFromInput, validatePool, type QuizSettingsInput, type QuizSnapshot } from '../quizzes/model.js';
-import { assignmentFromInput, readAssignment, rubricTotal, type AssignmentInput } from '../assignments/model.js';
+import { assignmentFromInput, criterionView, readAssignment, rubricTotal, type AssignmentInput } from '../assignments/model.js';
 import { presentDocumentContent } from '../documents/model.js';
 import { assertSectionOpen } from '../progress/model.js';
 import { blockingFindings } from '../quality/report.js';
@@ -91,7 +91,7 @@ function presentContent(type: ActivityRecord['type'], config: ActivityConfig | n
   if (type === 'file') return presentDocumentContent(config);
   if (type === 'assignment') {
     const assignment = readAssignment(config);
-    return { ...assignment, totalPoints: rubricTotal(assignment.rubric) };
+    return { ...assignment, rubric: assignment.rubric.map(criterionView), totalPoints: rubricTotal(assignment.rubric) };
   }
   // Links stored before AP-021 have no kind: they are general websites.
   if (type === 'link') return config ? { ...config, kind: readKind(config) } : config;

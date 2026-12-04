@@ -36,6 +36,14 @@ const quizSettingsFields = {
   questionsPerAttempt: { type: ['integer', 'null'], minimum: 1, maximum: 100 },
 } as const;
 
+/** AP-RUBRIC-01: optional performance levels, highest first (point rules are checked by assignments/model.ts). */
+const levelInput = {
+  type: 'object',
+  required: ['title', 'points'],
+  additionalProperties: false,
+  properties: { title: text(100), description: { type: ['string', 'null'], maxLength: 1000 }, points: { type: 'integer', minimum: 0, maximum: 100 } },
+} as const;
+
 const assignmentFields = {
   title: text(200),
   instructions: text(20000),
@@ -49,7 +57,12 @@ const assignmentFields = {
       type: 'object',
       required: ['title', 'maxPoints'],
       additionalProperties: false,
-      properties: { title: text(200), description: { type: 'string', maxLength: 1000 }, maxPoints: { type: 'integer', minimum: 1, maximum: 100 } },
+      properties: {
+        title: text(200),
+        description: { type: 'string', maxLength: 1000 },
+        maxPoints: { type: 'integer', minimum: 1, maximum: 100 },
+        levels: { type: 'array', minItems: 2, maxItems: 6, items: levelInput },
+      },
     },
   },
 } as const;
@@ -116,6 +129,26 @@ export const activityReviewSchema = {
   },
 } as const;
 
+/** AP-RUBRIC-01: a rubric criterion as shown; `levels` is empty for criteria graded by points. */
+export const rubricLevelView = {
+  type: 'object',
+  required: ['id', 'title', 'description', 'points'],
+  additionalProperties: false,
+  properties: { id: uuid, title: { type: 'string' }, description: { type: ['string', 'null'] }, points: { type: 'integer' } },
+} as const;
+export const rubricCriterionView = {
+  type: 'object',
+  required: ['id', 'title', 'description', 'maxPoints', 'levels'],
+  additionalProperties: false,
+  properties: {
+    id: uuid,
+    title: { type: 'string' },
+    description: { type: ['string', 'null'] },
+    maxPoints: { type: 'integer' },
+    levels: { type: 'array', maxItems: 6, items: rubricLevelView },
+  },
+} as const;
+
 const contentSchema = {
   type: 'object',
   additionalProperties: false,
@@ -142,15 +175,7 @@ const contentSchema = {
     totalPoints: { type: 'integer' },
     dueAt: dateTime,
     lateUntil: nullableDateTime,
-    rubric: {
-      type: 'array',
-      items: {
-        type: 'object',
-        required: ['id', 'title', 'description', 'maxPoints'],
-        additionalProperties: false,
-        properties: { id: uuid, title: { type: 'string' }, description: { type: ['string', 'null'] }, maxPoints: { type: 'integer' } },
-      },
-    },
+    rubric: { type: 'array', items: rubricCriterionView },
   },
 } as const;
 

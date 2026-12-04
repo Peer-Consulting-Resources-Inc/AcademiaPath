@@ -1,6 +1,6 @@
 import type { ActivityConfig } from '../db/schema/index.js';
 import { normalizeResourceUrl } from '../content/urls.js';
-import { ASSIGNMENT_LIMITS } from '../assignments/model.js';
+import { ASSIGNMENT_LIMITS, levelIssues } from '../assignments/model.js';
 import { readDocumentConfig } from '../documents/model.js';
 import { QUIZ_LIMITS, readSettings, TRUE_FALSE_OPTIONS } from '../quizzes/model.js';
 
@@ -302,8 +302,23 @@ function checkAssignment(activity: ActivityInput, config: Record<string, unknown
       emit('ASSIGNMENT_RUBRIC_CRITERION_INVALID', { field: 'criterion', ...item });
       return;
     }
+    // AP-RUBRIC-01: levels, when present, follow the authoring rules (editors already refuse anything else).
+    const levels = criterion.levels;
+    if (
+      levels !== undefined &&
+      (!Array.isArray(levels) ||
+        levels.some((level) => typeof level?.id !== 'string' || blank(level.title)) ||
+        levelIssues(points as number, levels as Array<{ points: unknown }>).length > 0)
+    ) {
+      emit('ASSIGNMENT_RUBRIC_CRITERION_INVALID', { field: 'criterion', ...item });
+      return;
+    }
     inspectText(emit, 'criterion', criterion.title as string, null, item);
     inspectText(emit, 'criterion', typeof criterion.description === 'string' ? criterion.description : null, null, item);
+    for (const level of (levels ?? []) as Array<{ title: string; description?: unknown }>) {
+      inspectText(emit, 'criterion', level.title, null, item);
+      inspectText(emit, 'criterion', typeof level.description === 'string' ? level.description : null, null, item);
+    }
   });
 
   // The date rules assignmentFromInput applies when an assignment is saved.

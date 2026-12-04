@@ -51,7 +51,7 @@ drafts, so treat the file like the course itself: share it only with people who 
 | `page` | `{ body }` (plain text) |
 | `link` | `{ url, description, kind }` (`website`, `video` or `interactive`) |
 | `quiz` | settings (`instructions`, `attemptLimit`, `timeLimitMinutes`, `shuffleQuestions`, `shuffleOptions`, `passingScorePercent`, `showFeedback`, `questionsPerAttempt`) and `questions`: `{ key, type, prompt, points, options: [{ key, text }], correctOptionKeys }`. The working copy holds the question bank; the approved version holds the questions published at approval. |
-| `assignment` | `{ instructions, dueAt, lateUntil, rubric: [{ key, title, description, maxPoints }] }` |
+| `assignment` | `{ instructions, dueAt, lateUntil, rubric: [{ key, title, description, maxPoints, levels? }] }`; `levels` (AP-RUBRIC-01) only on criteria graded by level: `[{ key, title, description, points }]`, highest first. Packages without it import unchanged. |
 | `file` | `{ assetKey, fileName, format }`; `assetKey` points into `assets` (null when the reference is invalid) |
 | `scorm`, `lti` | `null`: not portable yet (a warning says so) |
 
@@ -80,11 +80,12 @@ The package never uses database identifiers. Every reference is a **package-loca
 | `q<n>` | one question list | a quiz question |
 | `o<n>`, `true`, `false` | one question | an option; used by `correctOptionKeys` |
 | `c<n>` | one rubric | a rubric criterion |
+| `l<n>` | one criterion | a performance level |
 
 The import (AP-038B) never uses a key as a database identifier. It creates every row with a new identifier, in order
 (units, prerequisites, folders, activities, quiz questions), keeping a map from each key to its new row, and resolves
 prerequisites and folders through that map. Quiz options get new identifiers and each answer key is rebuilt from the
-options it names; rubric criteria get new identifiers.
+options it names; rubric criteria and their levels get new identifiers.
 
 ## Import (AP-038B)
 
@@ -127,7 +128,8 @@ events and teaching sessions, certificates and their policies, grading policies.
 - Every value is checked with the authoring limits: text lengths, non-empty lessons, links only `https://` on a domain
   name without credentials (others are refused, including older `http://` links), quiz settings in range, each answer
   key naming options of its own question (one for single-choice and true/false, at least one for multiple-choice),
-  rubric points from 1 to 100.
+  rubric points from 1 to 100, and rubric levels as when authored (2 to 6, points strictly descending from the
+  criterion's maximum).
 - Keys are unique, and every reference resolves inside the package: prerequisites to other units (no cycles), folders
   to folders of the activity's own unit (reading activities only), assets to listed assets.
 - Limits: at most 20 MB per package, 200 units, 100 folders per unit, 1000 activities, 100 questions per quiz.

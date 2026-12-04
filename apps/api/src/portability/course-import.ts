@@ -14,7 +14,7 @@ import { RESOURCE_KINDS, normalizeResourceUrl, type ResourceKind } from '../cont
 import type { DocumentFormat, QuizQuestionType } from '../db/schema/index.js';
 import { hasCycle } from '../progress/model.js';
 import { QUIZ_LIMITS, type QuestionInput } from '../quizzes/model.js';
-import { ASSIGNMENT_LIMITS } from '../assignments/model.js';
+import { ASSIGNMENT_LIMITS, levelIssueMessage, levelIssues, type LevelInput } from '../assignments/model.js';
 import {
   EXPORT_ACTIVITY_LIMIT,
   EXPORT_MAX_BYTES,
@@ -25,6 +25,7 @@ import {
   type PackageActivity,
   type PackageAsset,
   type PackageContent,
+  type PackageCriterion,
   type PackageQuestion,
   type PackageUnit,
   type PackageVersion,
@@ -74,7 +75,7 @@ export type PlannedActivity = {
     settings: { instructions: string | null; attemptLimit: number; timeLimitMinutes: number | null; shuffleQuestions: boolean; shuffleOptions: boolean; passingScorePercent: number | null; showFeedback: boolean; questionsPerAttempt: number | null };
     questions: QuestionInput[];
   };
-  assignment?: { instructions: string; rubric: Array<{ title: string; description: string | null; maxPoints: number }> };
+  assignment?: { instructions: string; rubric: Array<{ title: string; description: string | null; maxPoints: number; levels?: LevelInput[] }> };
   /** A document whose file is bundled with the package (an archive asset): restored as a new draft document. */
   document?: { assetKey: string; fileName: string; format: DocumentFormat };
 };
@@ -247,13 +248,36 @@ function readContent(w: Walker, type: (typeof ACTIVITY_TYPES)[number], value: un
       const rubric = w.array(c.rubric, `${path}.rubric`, ASSIGNMENT_LIMITS.criteria, 'rubric criteria').map((raw, index) => {
         const cp = `${path}.rubric[${index}]`;
         const r = w.object(raw, cp) ?? {};
-        w.fields(r, cp, ['key', 'title', 'description', 'maxPoints']);
-        return {
+        w.fields(r, cp, ['key', 'title', 'description', 'maxPoints', 'levels']);
+        const criterion: PackageCriterion = {
           key: w.key(r.key, `${cp}.key`, criterionKeys),
           title: w.text(r.title, `${cp}.title`, ASSIGNMENT_LIMITS.criterionTitle, true),
           description: w.nullableText(r.description, `${cp}.description`, ASSIGNMENT_LIMITS.criterionDescription),
           maxPoints: w.int(r.maxPoints, `${cp}.maxPoints`, 1, ASSIGNMENT_LIMITS.criterionPoints),
         };
+        // AP-RUBRIC-01: optional levels, rebuilt in the export's key order and held to the authoring rules.
+        if ('levels' in r) {
+          const levelKeys = new Set<string>();
+          const levels = w.array(r.levels, `${cp}.levels`, ASSIGNMENT_LIMITS.maxLevels, 'levels per criterion').map((rawLevel, n) => {
+            const lp = `${cp}.levels[${n}]`;
+            const l = w.object(rawLevel, lp) ?? {};
+            w.fields(l, lp, ['key', 'title', 'description', 'points']);
+            return {
+              key: w.key(l.key, `${lp}.key`, levelKeys),
+              title: w.text(l.title, `${lp}.title`, ASSIGNMENT_LIMITS.levelTitle, true),
+              description: w.nullableText(l.description, `${lp}.description`, ASSIGNMENT_LIMITS.levelDescription),
+              points: w.int(l.points, `${lp}.points`, 0, ASSIGNMENT_LIMITS.criterionPoints),
+            };
+          });
+          if (Array.isArray(r.levels)) {
+            for (const issue of levelIssues(criterion.maxPoints, levels)) {
+              if (issue.code === 'levels_count' && r.levels.length > ASSIGNMENT_LIMITS.maxLevels) continue; // already TOO_MANY_ITEMS
+              w.issue(issue.index === null ? `${cp}.levels` : `${cp}.levels[${issue.index}].points`, 'INVALID_RUBRIC_LEVELS', levelIssueMessage(issue.code));
+            }
+          }
+          criterion.levels = levels;
+        }
+        return criterion;
       });
       if (Array.isArray(c.rubric) && c.rubric.length === 0) w.issue(`${path}.rubric`, 'REQUIRED', 'An assignment needs at least one rubric criterion.');
       return { instructions, dueAt, lateUntil, rubric };
@@ -519,7 +543,15 @@ export function analyzePackage(input: unknown, preference: VersionPreference = '
         entry.quiz = { settings: { ...settings, instructions: settings.instructions?.trim() || null }, questions: questions.map(questionInput) };
       } else if (content && 'rubric' in content) {
         preview.counts.assignments += 1;
-        entry.assignment = { instructions: content.instructions, rubric: content.rubric.map(({ title: criterion, description: detail, maxPoints }) => ({ title: criterion, description: detail, maxPoints })) };
+        entry.assignment = {
+          instructions: content.instructions,
+          rubric: content.rubric.map(({ title: criterion, description: detail, maxPoints, levels }) => ({
+            title: criterion,
+            description: detail,
+            maxPoints,
+            ...(levels ? { levels: levels.map(({ title, description, points }) => ({ title, description, points })) } : {}),
+          })),
+        };
       }
       planned.activities.push(entry);
       preview.counts.importableActivities += 1;

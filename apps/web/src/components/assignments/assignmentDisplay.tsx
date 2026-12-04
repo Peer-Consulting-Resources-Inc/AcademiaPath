@@ -82,6 +82,7 @@ export function AssignmentSummary({ content }: { content: AssignmentContent }) {
                 <td className="py-2 pr-4">
                   <span className="block text-slate-900">{criterion.title}</span>
                   {criterion.description ? <span className="block text-xs text-slate-500">{criterion.description}</span> : null}
+                  {criterion.levels.length ? <LevelScale title={criterion.title} levels={criterion.levels} /> : null}
                 </td>
                 <td className="py-2">{criterion.maxPoints}</td>
               </tr>
@@ -93,22 +94,61 @@ export function AssignmentSummary({ content }: { content: AssignmentContent }) {
   );
 }
 
-/** A grade exactly as released to the student. */
+type Level = AssignmentContent['rubric'][number]['levels'][number];
+
+/**
+ * AP-RUBRIC-01: a criterion's performance levels, highest first, as a list (a row of cells on wider screens). With
+ * `chosen`, that level is highlighted and marked for screen readers (`aria-current`).
+ */
+export function LevelScale({ title, levels, chosen }: { title: string; levels: Level[]; chosen?: string | null }) {
+  const { t } = useLocale();
+  const s = t.assignments.summary;
+  return (
+    <ol aria-label={s.levelsOf(title)} className="mt-2 grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]" data-level-scale={title}>
+      {levels.map((level) => {
+        const isChosen = chosen === level.id;
+        return (
+          <li
+            key={level.id}
+            aria-current={isChosen ? 'true' : undefined}
+            data-level={level.title}
+            data-chosen={isChosen ? 'true' : undefined}
+            className={`rounded-md border p-2 text-xs ${isChosen ? 'border-brand-600 bg-brand-50 ring-2 ring-brand-600' : 'border-slate-200 bg-white'}`}
+          >
+            <span className="block font-semibold text-slate-900">{level.title}</span>
+            <span className="block text-slate-600">{s.levelPoints(level.points)}</span>
+            {level.description ? <span className="mt-1 block whitespace-pre-wrap break-words text-slate-600">{level.description}</span> : null}
+            {isChosen ? <span className="mt-1 inline-block font-semibold text-brand-700">{t.assignments.released.chosen}</span> : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** A grade exactly as released to the student: per criterion its points, the chosen level on its scale and the comment. */
 export function ReleasedGradeView({ grade }: { grade: ReleasedGrade }) {
   const { t, locale } = useLocale();
+  const r = t.assignments.released;
   return (
     <div className="space-y-3">
       <p className="text-lg font-semibold text-slate-900">
         {formatGrade20(grade.grade20)}{' '}
         <span className="text-sm font-normal text-slate-600">
-          {t.assignments.released.detail(grade.points, grade.maxPoints, formatDateTimeOrDash(grade.releasedAt, locale))}
+          {r.detail(grade.points, grade.maxPoints, formatDateTimeOrDash(grade.releasedAt, locale))}
         </span>
       </p>
       {grade.criteria.length ? (
-        <ul className="space-y-1 text-sm text-slate-700">
+        <ul className="space-y-3 text-sm text-slate-700">
           {grade.criteria.map((criterion) => (
-            <li key={criterion.criterionId}>
-              {criterion.title}: {criterion.points} / {criterion.maxPoints}
+            <li key={criterion.criterionId} data-released-criterion={criterion.title}>
+              <span className="font-medium text-slate-900">{criterion.title}</span>: {r.criterionScore(criterion.points, criterion.maxPoints)}
+              {criterion.levels.length ? <LevelScale title={criterion.title} levels={criterion.levels} chosen={criterion.level?.id ?? null} /> : null}
+              {criterion.comment ? (
+                <p className="mt-1 whitespace-pre-wrap break-words text-slate-800" data-criterion-comment>
+                  <span className="font-medium">{r.comment}:</span> {criterion.comment}
+                </p>
+              ) : null}
             </li>
           ))}
         </ul>

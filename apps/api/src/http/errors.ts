@@ -13,7 +13,7 @@ export type ProblemDetails = {
   status: number;
   detail: string;
   code: string;
-  /** AP-P1-CLOSE: on request-schema failures only (400 VALIDATION_ERROR). */
+  /** AP-P1-CLOSE: on request-schema failures (400 VALIDATION_ERROR); AP-RUBRIC-01: also on 422 INVALID_RUBRIC_LEVELS. */
   errors?: FieldError[];
 };
 
@@ -55,6 +55,8 @@ export class ApiProblem extends Error {
     readonly status: number,
     readonly code: string,
     detail: string,
+    /** AP-RUBRIC-01: field-level details for a rule the request schema cannot express (pointers and rule codes only). */
+    readonly errors?: FieldError[],
   ) {
     super(detail);
     this.name = 'ApiProblem';
@@ -84,7 +86,7 @@ const CLIENT_ERROR_CODES: Record<number, string> = {
 export function registerErrorHandling(app: FastifyInstance): void {
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error instanceof ApiProblem) {
-      return sendError(reply, error.status, error.code, error.message);
+      return sendError(reply, error.status, error.code, error.message, error.errors?.slice(0, MAX_FIELD_ERRORS));
     }
     if (error.validation) {
       return sendError(reply, 400, 'VALIDATION_ERROR', 'Request validation failed.', fieldErrorsOf(error.validation, error.validationContext));

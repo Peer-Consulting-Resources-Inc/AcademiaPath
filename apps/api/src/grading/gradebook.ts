@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
-import { readAssignment, rubricTotal } from '../assignments/model.js';
+import { readAssignment, rubricTotal, scoreView } from '../assignments/model.js';
 import { recordAudit } from '../audit.js';
 import type { Database } from '../db/client.js';
 import {
@@ -162,7 +162,7 @@ export function releasedCourseGradeExact(columns: GradebookColumn[], categories:
   });
 }
 
-/** What students see after release: feedback and rubric scores of assignments (nothing else for quizzes). */
+/** What students see after release: feedback and rubric scores (levels and comments) of assignments (nothing else for quizzes). */
 async function releaseDetails(tx: Executor, pending: GradeRecord[]): Promise<Map<string, ReleasedGradeDetail>> {
   const submissionIds = pending.flatMap((grade) => (grade.submissionId ? [grade.submissionId] : []));
   const scores = submissionIds.length
@@ -175,10 +175,9 @@ async function releaseDetails(tx: Executor, pending: GradeRecord[]): Promise<Map
   return new Map(
     pending.map((grade): [string, ReleasedGradeDetail] => {
       if (!grade.submissionId) return [grade.id, { feedback: null, criteria: [] }];
-      const own = new Map(scores.filter((score) => score.submissionId === grade.submissionId).map((score) => [score.criterionId, score.points]));
-      const criteria = (rubricById.get(grade.submissionId) ?? [])
-        .filter((criterion) => own.has(criterion.id))
-        .map((criterion) => ({ criterionId: criterion.id, title: criterion.title, points: own.get(criterion.id)!, maxPoints: criterion.maxPoints }));
+      const own = new Map(scores.filter((score) => score.submissionId === grade.submissionId).map((score) => [score.criterionId, score]));
+      // AP-RUBRIC-01: the chosen level, the criterion's scale and the comment are released with the points.
+      const criteria = (rubricById.get(grade.submissionId) ?? []).filter((criterion) => own.has(criterion.id)).map((criterion) => scoreView(criterion, own.get(criterion.id)!));
       return [grade.id, { feedback: grade.feedback, criteria }];
     }),
   );
