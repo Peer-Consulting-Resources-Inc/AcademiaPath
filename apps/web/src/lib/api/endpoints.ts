@@ -131,6 +131,11 @@ import type {
   ForumTopicInput,
   ForumTopicPage,
   StudentProgressPage,
+  AtRiskReport,
+  RiskLevel,
+  RiskSort,
+  RiskThresholds,
+  RiskThresholdsInput,
   StudentQuizAttempt,
   StudentQuizAttemptSummary,
   TutorGuideAction,
@@ -639,6 +644,33 @@ export const api = {
     apiRequest<ActivityCompletion>('DELETE', `${activity(courseId, activityId)}/completion`, { csrfToken }),
   studentProgress: (courseId: string, page?: PageRequest) =>
     apiRequest<StudentProgressPage>('GET', withPage(`${course(courseId)}/progress/students`, page)),
+  /** AP-ANALYTICS-01: the at-risk report (teaching staff), filtered by level and sorted. */
+  atRiskReport: (courseId: string, listing: { level?: RiskLevel | ''; sort?: RiskSort }, page?: PageRequest) => {
+    const path = withPage(`${course(courseId)}/at-risk`, page);
+    const params = new URLSearchParams();
+    if (listing.level) params.set('level', listing.level);
+    if (listing.sort && listing.sort !== 'risk') params.set('sort', listing.sort);
+    const extra = params.toString();
+    return apiRequest<AtRiskReport>('GET', extra ? `${path}${path.includes('?') ? '&' : '?'}${extra}` : path);
+  },
+  riskThresholds: (courseId: string) => apiRequest<RiskThresholds>('GET', `${course(courseId)}/at-risk/thresholds`),
+  updateRiskThresholds: (courseId: string, body: RiskThresholdsInput, csrfToken: string) =>
+    apiRequest<RiskThresholds>('PUT', `${course(courseId)}/at-risk/thresholds`, { body, csrfToken }),
+  /** The at-risk CSV as a Blob (same-origin, with the session cookie), for the current filter and sort. */
+  exportAtRiskCsv: async (courseId: string, listing: { level?: RiskLevel | ''; sort?: RiskSort }) => {
+    const params = new URLSearchParams();
+    if (listing.level) params.set('level', listing.level);
+    if (listing.sort && listing.sort !== 'risk') params.set('sort', listing.sort);
+    const query = params.toString();
+    const response = await fetch(`${API_BASE}${course(courseId)}/at-risk/export.csv${query ? `?${query}` : ''}`, { credentials: 'same-origin', headers: { accept: 'text/csv' } });
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new ApiError(response.status, problem && typeof problem === 'object' && 'status' in problem ? problem : null);
+    }
+    const disposition = response.headers.get('content-disposition') ?? '';
+    const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'at-risk.csv';
+    return { blob: await response.blob(), fileName };
+  },
   sectionPrerequisites: (courseId: string) => apiRequest<SectionPrerequisiteList>('GET', `${course(courseId)}/section-prerequisites`),
   setSectionPrerequisites: (courseId: string, sectionId: string, requiredSectionIds: string[], csrfToken: string) =>
     apiRequest<SectionPrerequisites>('PUT', `${course(courseId)}/sections/${encodeURIComponent(sectionId)}/prerequisites`, {

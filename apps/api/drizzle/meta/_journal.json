@@ -302,6 +302,13 @@
       "when": 1796406198512,
       "tag": "0042_rubric_02_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796653698469,
+      "tag": "0043_analytics_01_risk_thresholds",
+      "breakpoints": true
     }
   ]
 }

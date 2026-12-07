@@ -93,6 +93,8 @@ export function buildNavigation(
     if (role === 'student' || role === 'instructor' || role === 'non_editing_instructor' || (isAdmin && role === null)) items.push({ href: `${base}/groups`, label: t.nav.groups });
     if (role === 'instructor' || role === 'non_editing_instructor' || (isAdmin && role === null)) items.push({ href: `${base}/grades`, label: t.nav.gradebook });
     if (role === 'student') items.push({ href: `${base}/grades`, label: t.nav.myGrades });
+    // At-risk students (AP-ANALYTICS-01): teaching staff (instructors, non-editing instructors) and administrators.
+    if (role === 'instructor' || role === 'non_editing_instructor' || isAdmin) items.push({ href: `${base}/at-risk`, label: t.nav.atRisk });
     if (role === 'student' || role === 'instructor' || role === 'non_editing_instructor') items.push({ href: `${base}/tutor`, label: t.nav.tutor });
     // Certificates: students (their own), instructors and non-editing instructors (read-only), administrators.
     if (role === 'student' || role === 'instructor' || role === 'non_editing_instructor' || (isAdmin && role === null)) {

@@ -179,6 +179,14 @@ export type ActivityProgress = Schemas['ActivityProgress'];
 export type ActivityCompletion = Schemas['ActivityCompletion'];
 export type MyProgressList = Schemas['MyProgressList'];
 export type StudentProgressPage = Schemas['StudentProgressPage'];
+// AP-ANALYTICS-01 at-risk students report.
+export type AtRiskReport = Schemas['AtRiskReport'];
+export type AtRiskStudent = Schemas['AtRiskStudent'];
+export type RiskSignal = Schemas['RiskSignal'];
+export type RiskThresholds = Schemas['RiskThresholds'];
+export type RiskThresholdsInput = Schemas['RiskThresholdsInput'];
+export type RiskLevel = AtRiskStudent['level'];
+export type RiskSort = 'risk' | 'name' | 'lastActivity' | 'completion' | 'average' | 'missing';
 export type SectionPrerequisites = Schemas['SectionPrerequisites'];
 export type SectionPrerequisiteList = Schemas['SectionPrerequisiteList'];
 

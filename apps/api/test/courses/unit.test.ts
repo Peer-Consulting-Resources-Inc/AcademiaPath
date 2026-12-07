@@ -32,7 +32,8 @@ describe('course role permissions', () => {
     assert.deepEqual(granted('student'), ['assignment.submit', 'certificates.own', 'course.view', 'forum.participate', 'grades.viewOwn', 'messages.course', 'messages.direct', 'progress.own', 'quiz.attempt', 'tutor.use']);
     // AP-023: non-editing instructors read and export the gradebook but neither release grades nor configure weights.
     // AP-024: non-editing instructors keep grading (documented) and only read certificates.
-    assert.deepEqual(granted('non_editing_instructor'), [...staff, 'quiz.viewResults', ...grader, 'certificates.view', 'announcements.viewAll', 'calendar.viewAll', 'tutor.use', 'progress.viewAll', 'messages.direct', 'messages.course', 'forum.participate', 'groups.view'].sort());
+    // AP-ANALYTICS-01: they read the at-risk report (risk.view) but never change its thresholds (risk.configure).
+    assert.deepEqual(granted('non_editing_instructor'), [...staff, 'quiz.viewResults', ...grader, 'certificates.view', 'announcements.viewAll', 'calendar.viewAll', 'tutor.use', 'progress.viewAll', 'risk.view', 'messages.direct', 'messages.course', 'forum.participate', 'groups.view'].sort());
     assert.deepEqual(
       granted('instructor'),
       [
@@ -52,6 +53,8 @@ describe('course role permissions', () => {
         'calendar.manage',
         'tutor.use',
         'progress.viewAll',
+        'risk.view',
+        'risk.configure',
         'messages.direct',
         'messages.course',
         'messages.moderate',

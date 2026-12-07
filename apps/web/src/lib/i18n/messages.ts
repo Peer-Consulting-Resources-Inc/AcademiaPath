@@ -14,6 +14,7 @@ import { quiz } from './catalog/quiz';
 import { setup } from './catalog/setup';
 import { tutor } from './catalog/tutor';
 import { progress } from './catalog/progress';
+import { atRisk } from './catalog/atRisk';
 import { resources } from './catalog/resources';
 import { assessment } from './catalog/assessment';
 import { gradebook } from './catalog/gradebook';
@@ -112,6 +113,7 @@ const en = {
     classRecordings: 'Class recordings',
     rubrics: 'Rubrics',
     sharedRubrics: 'Shared rubrics',
+    atRisk: 'At-risk students',
     institutionCommunications: 'Announcements & calendar',
     messages: 'Messages',
     notifications: 'Notifications',
@@ -318,6 +320,7 @@ const en = {
   courseAdmin: courseAdmin.en,
   programs: programs.en,
   progress: progress.en,
+  atRisk: atRisk.en,
   resources: resources.en,
   assessment: assessment.en,
   gradebook: gradebook.en,
@@ -614,6 +617,7 @@ const es: Messages = {
     classRecordings: 'Grabaciones de clase',
     rubrics: 'Rúbricas',
     sharedRubrics: 'Rúbricas compartidas',
+    atRisk: 'Estudiantes en riesgo',
     institutionCommunications: 'Anuncios y calendario',
     messages: 'Mensajes',
     notifications: 'Notificaciones',
@@ -821,6 +825,7 @@ const es: Messages = {
   courseAdmin: courseAdmin.es,
   programs: programs.es,
   progress: progress.es,
+  atRisk: atRisk.es,
   resources: resources.es,
   assessment: assessment.es,
   gradebook: gradebook.es,

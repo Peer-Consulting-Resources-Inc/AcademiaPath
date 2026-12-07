@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.44.0
+  version: 0.45.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -5820,6 +5820,183 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/at-risk:
+    get:
+      operationId: getAtRiskReport
+      summary: At-risk students report (teaching staff; rule-based indicators)
+      description: |
+        AP-ANALYTICS-01. Requires `risk.view` (instructor, non-editing instructor) or the administrator role; the
+        design team and students get `403`, callers without access to the course `404`. Rule-based indicators that
+        help staff notice students who may need support: not judgements, nothing is stored about students, every
+        flag is computed when the report is read and carries its reason (English text) and numbers. One row per
+        student with an active enrollment. Signals:
+        `missing_work` — approved assignments students can see whose deadline (the late window if any, otherwise the
+        due date) has passed with no submission; `low_performance` — the average of RELEASED grades only (the
+        gradebook's calculation and weighting) is below `lowGradePercent`, once at least `minReleasedGrades` grades
+        are released (compared exactly; shown rounded down to one decimal); `inactivity` — no course activity for at
+        least `inactivityDays` whole days, only while the course is running (published, between its term dates), counted
+        from the last activity but never from before the course start or the enrollment; `behind_schedule` — the
+        completion percentage is more than `paceGapPoints` below the expected pace (the elapsed share of the course's
+        dates in whole days); skipped without course dates or tracked activities. Course activity: assignment
+        submissions, quiz attempts started and submitted (not the automatic close of a time-limited attempt),
+        completion marks, forum topics and replies written or edited, course messages sent and conversations read,
+        course announcements read and guided-tutor requests. Level: `high` with two or more signals or with at least
+        `missingWorkHigh` missing assignments, `medium` with one signal, otherwise `none`. `summary` counts every
+        level whatever the filter. Sorted by `sort` (`risk` riskiest first by default; `name`; `lastActivity` longest
+        inactive first; `completion`, `average` lowest first; `missing` most first) and `order`, filtered by `level`,
+        paginated with `limit` and `cursor`.
+      tags: [Progress]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: level
+          in: query
+          description: Only students at this level.
+          schema:
+            type: string
+            enum: [high, medium, none]
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [risk, name, lastActivity, completion, average, missing]
+            default: risk
+        - name: order
+          in: query
+          description: Overrides the natural direction of the sort.
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: A page of the report.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AtRiskReport"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/at-risk/export.csv:
+    get:
+      operationId: exportAtRiskReport
+      summary: Export the at-risk students report as CSV
+      description: |
+        AP-ANALYTICS-01. Same access, rows, order (`sort`, `order`) and filter (`level`) as the report, without
+        pagination. Columns, in this order: `student_id`, `student_email`, `student_name`, `risk_level`, `signals`
+        (types separated by `; `), `reasons` (English, separated by `; `), `missing_count`, `missing_assignments`
+        (titles separated by `; `), `released_average_percent`, `released_grades`, `completion_percent`,
+        `last_activity_at`, `days_inactive`. Empty fields mean "none". UTF-8 with a byte order mark, every field
+        quoted, CRLF line ends; text that a spreadsheet could run as a formula (starting with `=`, `+`, `-`, `@`, tab
+        or carriage return) is prefixed with an apostrophe, as in the gradebook export. Audited as
+        `course_risk.exported` (counts only).
+      tags: [Progress]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - name: level
+          in: query
+          schema:
+            type: string
+            enum: [high, medium, none]
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [risk, name, lastActivity, completion, average, missing]
+            default: risk
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: The report as a CSV file (`Content-Disposition` attachment).
+          content:
+            text/csv:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/at-risk/thresholds:
+    get:
+      operationId: getRiskThresholds
+      summary: The course's at-risk thresholds
+      description: |
+        AP-ANALYTICS-01. Same access as the report. The defaults (60, 2, 7, 25, 2) while nothing was saved
+        (`isDefault`).
+      tags: [Progress]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: The thresholds.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiskThresholds"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: updateRiskThresholds
+      summary: Change the course's at-risk thresholds
+      description: |
+        AP-ANALYTICS-01. Requires `risk.configure` (instructor) or the administrator role; non-editing instructors,
+        the design team and students get `403`, callers without access to the course `404`. All five values, whole
+        numbers in their ranges (`400 VALIDATION_ERROR` with field errors otherwise). Audited as
+        `course_risk_thresholds.updated` with the values before and after.
+      tags: [Progress]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiskThresholdsInput"
+      responses:
+        "200":
+          description: The saved thresholds.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiskThresholds"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/courses/{id}/section-prerequisites:
     get:
       operationId: listSectionPrerequisites
@@ -8435,6 +8612,265 @@ components:
         completedAt:
           type: [string, "null"]
           format: date-time
+    RiskThresholdsInput:
+      type: object
+      additionalProperties: false
+      description: AP-ANALYTICS-01 thresholds of a course's at-risk report (whole numbers).
+      required: [lowGradePercent, minReleasedGrades, inactivityDays, paceGapPoints, missingWorkHigh]
+      properties:
+        lowGradePercent:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Low performance below this released-grade average (percent). Default 60.
+        minReleasedGrades:
+          type: integer
+          minimum: 1
+          maximum: 50
+          description: Low performance only once this many grades are released. Default 2.
+        inactivityDays:
+          type: integer
+          minimum: 1
+          maximum: 180
+          description: Inactivity after this many whole days without course activity. Default 7.
+        paceGapPoints:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Behind schedule when completion is more than this many points below the expected pace. Default 25.
+        missingWorkHigh:
+          type: integer
+          minimum: 1
+          maximum: 50
+          description: High risk from this many missing assignments alone. Default 2.
+    RiskThresholds:
+      type: object
+      additionalProperties: false
+      required: [lowGradePercent, minReleasedGrades, inactivityDays, paceGapPoints, missingWorkHigh, isDefault, updatedAt]
+      properties:
+        lowGradePercent:
+          type: integer
+          minimum: 1
+          maximum: 100
+        minReleasedGrades:
+          type: integer
+          minimum: 1
+          maximum: 50
+        inactivityDays:
+          type: integer
+          minimum: 1
+          maximum: 180
+        paceGapPoints:
+          type: integer
+          minimum: 1
+          maximum: 100
+        missingWorkHigh:
+          type: integer
+          minimum: 1
+          maximum: 50
+        isDefault:
+          type: boolean
+          description: True while the course uses the defaults (nothing saved).
+        updatedAt:
+          type: [string, "null"]
+          format: date-time
+    RiskSignal:
+      description: One at-risk signal with its reason (English) and numbers (AP-ANALYTICS-01).
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, reason, missingCount, highThreshold]
+          properties:
+            type:
+              type: string
+              const: missing_work
+            reason:
+              type: string
+            missingCount:
+              type: integer
+              minimum: 0
+            highThreshold:
+              type: integer
+              minimum: 0
+        - type: object
+          additionalProperties: false
+          required: [type, reason, averagePercent, thresholdPercent, releasedGrades, minimumReleasedGrades]
+          properties:
+            type:
+              type: string
+              const: low_performance
+            reason:
+              type: string
+            averagePercent:
+              type: number
+              minimum: 0
+              maximum: 100
+            thresholdPercent:
+              type: integer
+              minimum: 0
+            releasedGrades:
+              type: integer
+              minimum: 0
+            minimumReleasedGrades:
+              type: integer
+              minimum: 0
+        - type: object
+          additionalProperties: false
+          required: [type, reason, daysInactive, thresholdDays, lastActivityAt]
+          properties:
+            type:
+              type: string
+              const: inactivity
+            reason:
+              type: string
+            daysInactive:
+              type: integer
+              minimum: 0
+            thresholdDays:
+              type: integer
+              minimum: 0
+            lastActivityAt:
+              type: [string, "null"]
+              format: date-time
+        - type: object
+          additionalProperties: false
+          required: [type, reason, completionPercent, expectedPercent, gapPoints, allowedGapPoints]
+          properties:
+            type:
+              type: string
+              const: behind_schedule
+            reason:
+              type: string
+            completionPercent:
+              type: integer
+              minimum: 0
+            expectedPercent:
+              type: integer
+              minimum: 0
+            gapPoints:
+              type: integer
+              minimum: 0
+            allowedGapPoints:
+              type: integer
+              minimum: 0
+    AtRiskStudent:
+      type: object
+      additionalProperties: false
+      required: [student, level, signals, missingAssignments, missingCount, releasedAverage, releasedGrades, completionPercent, lastActivityAt, daysInactive]
+      properties:
+        student:
+          type: object
+          additionalProperties: false
+          required: [id, email, givenName, familyName]
+          properties:
+            id:
+              type: string
+              format: uuid
+            email:
+              type: string
+            givenName:
+              type: string
+            familyName:
+              type: string
+        level:
+          type: string
+          enum: [high, medium, none]
+        signals:
+          type: array
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/RiskSignal"
+        missingAssignments:
+          type: array
+          description: Overdue assignments with no submission, earliest deadline first.
+          items:
+            type: object
+            additionalProperties: false
+            required: [activityId, title, deadline]
+            properties:
+              activityId:
+                type: string
+                format: uuid
+              title:
+                type: string
+              deadline:
+                type: string
+                format: date-time
+        missingCount:
+          type: integer
+          minimum: 0
+        releasedAverage:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+          description: Released-grade average (gradebook weighting), rounded down to one decimal; null with none released.
+        releasedGrades:
+          type: integer
+          minimum: 0
+        completionPercent:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 100
+          description: The progress list's completion percentage; null when the course has no tracked activities.
+        lastActivityAt:
+          type: [string, "null"]
+          format: date-time
+        daysInactive:
+          type: integer
+          minimum: 0
+          description: Whole days since the last activity, or the course start or enrollment if later.
+    AtRiskReport:
+      type: object
+      additionalProperties: false
+      required: [generatedAt, course, thresholds, summary, items, nextCursor]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        course:
+          type: object
+          additionalProperties: false
+          required: [running, startsOn, endsOn, expectedPercent]
+          properties:
+            running:
+              type: boolean
+              description: Published and today between its dates (institution time zone).
+            startsOn:
+              type: [string, "null"]
+              format: date
+            endsOn:
+              type: [string, "null"]
+              format: date
+            expectedPercent:
+              type: [integer, "null"]
+              minimum: 0
+              maximum: 100
+              description: The elapsed share of the course's dates; null without dates.
+        thresholds:
+          $ref: "#/components/schemas/RiskThresholds"
+        summary:
+          type: object
+          additionalProperties: false
+          required: [high, medium, none, total]
+          properties:
+            high:
+              type: integer
+              minimum: 0
+            medium:
+              type: integer
+              minimum: 0
+            none:
+              type: integer
+              minimum: 0
+            total:
+              type: integer
+              minimum: 0
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AtRiskStudent"
+        nextCursor:
+          type: [string, "null"]
     StudentProgressPage:
       type: object
       required: [totalCount, items, nextCursor]

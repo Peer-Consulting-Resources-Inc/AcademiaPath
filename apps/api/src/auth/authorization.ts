@@ -63,6 +63,13 @@ export type CoursePermission =
   /** See every student's learning progress in the course (read-only; administrators via the override). */
   | 'progress.viewAll'
   /**
+   * AP-ANALYTICS-01: read the at-risk students report and its CSV (teaching staff: instructors and non-editing
+   * instructors; administrators via the override). Never the design team or students.
+   */
+  | 'risk.view'
+  /** Change the course's at-risk thresholds (instructors; administrators via the override). */
+  | 'risk.configure'
+  /**
    * AP-026 messaging (role-only; never via the administrator override or the design team): direct conversations
    * between a student and the course's teaching staff, and the course conversation.
    */
@@ -127,6 +134,8 @@ export const COURSE_ROLE_PERMISSIONS: Record<CourseRole, ReadonlySet<CoursePermi
     'calendar.manage',
     'tutor.use',
     'progress.viewAll',
+    'risk.view',
+    'risk.configure',
     'messages.direct',
     'messages.course',
     'messages.moderate',
@@ -149,6 +158,8 @@ export const COURSE_ROLE_PERMISSIONS: Record<CourseRole, ReadonlySet<CoursePermi
     'calendar.viewAll',
     'tutor.use',
     'progress.viewAll',
+    // AP-ANALYTICS-01: they read the at-risk report but never change its thresholds.
+    'risk.view',
     // AP-026: they message students and take part in the course conversation, but never moderate it.
     'messages.direct',
     'messages.course',

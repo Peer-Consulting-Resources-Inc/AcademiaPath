@@ -3198,6 +3198,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}/at-risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * At-risk students report (teaching staff; rule-based indicators)
+         * @description AP-ANALYTICS-01. Requires `risk.view` (instructor, non-editing instructor) or the administrator role; the
+         *     design team and students get `403`, callers without access to the course `404`. Rule-based indicators that
+         *     help staff notice students who may need support: not judgements, nothing is stored about students, every
+         *     flag is computed when the report is read and carries its reason (English text) and numbers. One row per
+         *     student with an active enrollment. Signals:
+         *     `missing_work` — approved assignments students can see whose deadline (the late window if any, otherwise the
+         *     due date) has passed with no submission; `low_performance` — the average of RELEASED grades only (the
+         *     gradebook's calculation and weighting) is below `lowGradePercent`, once at least `minReleasedGrades` grades
+         *     are released (compared exactly; shown rounded down to one decimal); `inactivity` — no course activity for at
+         *     least `inactivityDays` whole days, only while the course is running (published, between its term dates), counted
+         *     from the last activity but never from before the course start or the enrollment; `behind_schedule` — the
+         *     completion percentage is more than `paceGapPoints` below the expected pace (the elapsed share of the course's
+         *     dates in whole days); skipped without course dates or tracked activities. Course activity: assignment
+         *     submissions, quiz attempts started and submitted (not the automatic close of a time-limited attempt),
+         *     completion marks, forum topics and replies written or edited, course messages sent and conversations read,
+         *     course announcements read and guided-tutor requests. Level: `high` with two or more signals or with at least
+         *     `missingWorkHigh` missing assignments, `medium` with one signal, otherwise `none`. `summary` counts every
+         *     level whatever the filter. Sorted by `sort` (`risk` riskiest first by default; `name`; `lastActivity` longest
+         *     inactive first; `completion`, `average` lowest first; `missing` most first) and `order`, filtered by `level`,
+         *     paginated with `limit` and `cursor`.
+         */
+        get: operations["getAtRiskReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/at-risk/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the at-risk students report as CSV
+         * @description AP-ANALYTICS-01. Same access, rows, order (`sort`, `order`) and filter (`level`) as the report, without
+         *     pagination. Columns, in this order: `student_id`, `student_email`, `student_name`, `risk_level`, `signals`
+         *     (types separated by `; `), `reasons` (English, separated by `; `), `missing_count`, `missing_assignments`
+         *     (titles separated by `; `), `released_average_percent`, `released_grades`, `completion_percent`,
+         *     `last_activity_at`, `days_inactive`. Empty fields mean "none". UTF-8 with a byte order mark, every field
+         *     quoted, CRLF line ends; text that a spreadsheet could run as a formula (starting with `=`, `+`, `-`, `@`, tab
+         *     or carriage return) is prefixed with an apostrophe, as in the gradebook export. Audited as
+         *     `course_risk.exported` (counts only).
+         */
+        get: operations["exportAtRiskReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/at-risk/thresholds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The course's at-risk thresholds
+         * @description AP-ANALYTICS-01. Same access as the report. The defaults (60, 2, 7, 25, 2) while nothing was saved
+         *     (`isDefault`).
+         */
+        get: operations["getRiskThresholds"];
+        /**
+         * Change the course's at-risk thresholds
+         * @description AP-ANALYTICS-01. Requires `risk.configure` (instructor) or the administrator role; non-editing instructors,
+         *     the design team and students get `403`, callers without access to the course `404`. All five values, whole
+         *     numbers in their ranges (`400 VALIDATION_ERROR` with field errors otherwise). Audited as
+         *     `course_risk_thresholds.updated` with the values before and after.
+         */
+        put: operations["updateRiskThresholds"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/section-prerequisites": {
         parameters: {
             query?: never;
@@ -4397,6 +4491,115 @@ export interface components {
             completed: boolean;
             /** Format: date-time */
             completedAt: string | null;
+        };
+        /** @description AP-ANALYTICS-01 thresholds of a course's at-risk report (whole numbers). */
+        RiskThresholdsInput: {
+            /** @description Low performance below this released-grade average (percent). Default 60. */
+            lowGradePercent: number;
+            /** @description Low performance only once this many grades are released. Default 2. */
+            minReleasedGrades: number;
+            /** @description Inactivity after this many whole days without course activity. Default 7. */
+            inactivityDays: number;
+            /** @description Behind schedule when completion is more than this many points below the expected pace. Default 25. */
+            paceGapPoints: number;
+            /** @description High risk from this many missing assignments alone. Default 2. */
+            missingWorkHigh: number;
+        };
+        RiskThresholds: {
+            lowGradePercent: number;
+            minReleasedGrades: number;
+            inactivityDays: number;
+            paceGapPoints: number;
+            missingWorkHigh: number;
+            /** @description True while the course uses the defaults (nothing saved). */
+            isDefault: boolean;
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
+        /** @description One at-risk signal with its reason (English) and numbers (AP-ANALYTICS-01). */
+        RiskSignal: {
+            /** @constant */
+            type: "missing_work";
+            reason: string;
+            missingCount: number;
+            highThreshold: number;
+        } | {
+            /** @constant */
+            type: "low_performance";
+            reason: string;
+            averagePercent: number;
+            thresholdPercent: number;
+            releasedGrades: number;
+            minimumReleasedGrades: number;
+        } | {
+            /** @constant */
+            type: "inactivity";
+            reason: string;
+            daysInactive: number;
+            thresholdDays: number;
+            /** Format: date-time */
+            lastActivityAt: string | null;
+        } | {
+            /** @constant */
+            type: "behind_schedule";
+            reason: string;
+            completionPercent: number;
+            expectedPercent: number;
+            gapPoints: number;
+            allowedGapPoints: number;
+        };
+        AtRiskStudent: {
+            student: {
+                /** Format: uuid */
+                id: string;
+                email: string;
+                givenName: string;
+                familyName: string;
+            };
+            /** @enum {string} */
+            level: "high" | "medium" | "none";
+            signals: components["schemas"]["RiskSignal"][];
+            /** @description Overdue assignments with no submission, earliest deadline first. */
+            missingAssignments: {
+                /** Format: uuid */
+                activityId: string;
+                title: string;
+                /** Format: date-time */
+                deadline: string;
+            }[];
+            missingCount: number;
+            /** @description Released-grade average (gradebook weighting), rounded down to one decimal; null with none released. */
+            releasedAverage: number | null;
+            releasedGrades: number;
+            /** @description The progress list's completion percentage; null when the course has no tracked activities. */
+            completionPercent: number | null;
+            /** Format: date-time */
+            lastActivityAt: string | null;
+            /** @description Whole days since the last activity, or the course start or enrollment if later. */
+            daysInactive: number;
+        };
+        AtRiskReport: {
+            /** Format: date-time */
+            generatedAt: string;
+            course: {
+                /** @description Published and today between its dates (institution time zone). */
+                running: boolean;
+                /** Format: date */
+                startsOn: string | null;
+                /** Format: date */
+                endsOn: string | null;
+                /** @description The elapsed share of the course's dates; null without dates. */
+                expectedPercent: number | null;
+            };
+            thresholds: components["schemas"]["RiskThresholds"];
+            summary: {
+                high: number;
+                medium: number;
+                none: number;
+                total: number;
+            };
+            items: components["schemas"]["AtRiskStudent"][];
+            nextCursor: string | null;
         };
         StudentProgressPage: {
             /** @description Eligible activities in the course (the same for every student). */
@@ -12901,6 +13104,128 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StudentProgressPage"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getAtRiskReport: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque cursor from the previous page's `nextCursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Only students at this level. */
+                level?: "high" | "medium" | "none";
+                sort?: "risk" | "name" | "lastActivity" | "completion" | "average" | "missing";
+                /** @description Overrides the natural direction of the sort. */
+                order?: "asc" | "desc";
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the report. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AtRiskReport"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    exportAtRiskReport: {
+        parameters: {
+            query?: {
+                level?: "high" | "medium" | "none";
+                sort?: "risk" | "name" | "lastActivity" | "completion" | "average" | "missing";
+                order?: "asc" | "desc";
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report as a CSV file (`Content-Disposition` attachment). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getRiskThresholds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The thresholds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskThresholds"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateRiskThresholds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskThresholdsInput"];
+            };
+        };
+        responses: {
+            /** @description The saved thresholds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskThresholds"];
                 };
             };
             400: components["responses"]["ValidationError"];

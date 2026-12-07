@@ -85,7 +85,8 @@ export function expectProblem(res: LightMyRequestResponse, status: number, code?
 /** Not signed in: 401 UNAUTHENTICATED (the requireAuth guard runs before anything else). */
 export const expectUnauthenticated = (res: LightMyRequestResponse) => expectProblem(res, 401, 'UNAUTHENTICATED');
 
-export async function createWorld() {
+/** `clock` (AP-ANALYTICS-01): the API server clock, for rules that depend on the current time. */
+export async function createWorld(options: { clock?: () => Date } = {}) {
   const password = randomBytes(18).toString('base64url');
   const database = await createTestDatabase();
   const storageRoot = await mkdtemp(join(tmpdir(), 'ap-authz-'));
@@ -99,6 +100,7 @@ export async function createWorld() {
   const app = buildApp({
     config: loadConfig({ NODE_ENV: 'test', APP_ORIGINS: WEB_ORIGIN, LOGIN_RATE_LIMIT_MAX: '1000', DOCUMENT_STORAGE_DIR: join(storageRoot, 'store') }),
     database: database.db,
+    ...(options.clock ? { clock: options.clock } : {}),
   });
   await app.ready();
 
