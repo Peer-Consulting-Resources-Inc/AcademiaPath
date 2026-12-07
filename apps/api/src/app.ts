@@ -40,6 +40,7 @@ import { calendarRoutes } from './routes/calendar.js';
 import { recordingRoutes } from './routes/recordings.js';
 import { rubricTemplateRoutes } from './routes/rubric-templates.js';
 import { atRiskRoutes } from './routes/at-risk.js';
+import { googleMeetRoutes } from './routes/google-meet.js';
 import { messagingRoutes } from './routes/messaging.js';
 import { courseEmailRoutes } from './routes/course-email.js';
 import { notificationRoutes } from './routes/notifications.js';
@@ -205,6 +206,12 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
     }
   });
 
+  // AP-MEET-02: whether Google Meet automation is configured (setting names only, never a value).
+  app.addHook('onReady', async () => {
+    if (config.googleMeet) app.log.info({ googleMeet: { configured: true, accessType: config.googleMeet.accessType } }, 'Google Meet automation is configured');
+    else if (config.googleMeetMissing.length) app.log.warn({ googleMeet: { configured: false, missing: config.googleMeetMissing } }, `Google Meet is not configured: missing ${config.googleMeetMissing.join(', ')}`);
+  });
+
   // AP-OPS-04: the build this instance runs, once at startup.
   app.addHook('onReady', async () => {
     app.log.info({ buildSha: config.observability.buildSha, traceProject: config.observability.gcpProjectId }, 'AcademiaPath API build');
@@ -266,6 +273,7 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   app.register(recordingRoutes, { prefix: API_PREFIX });
   app.register(rubricTemplateRoutes, { prefix: API_PREFIX });
   app.register(atRiskRoutes, { prefix: API_PREFIX });
+  app.register(googleMeetRoutes, { prefix: API_PREFIX });
   app.register(messagingRoutes, { prefix: API_PREFIX });
   app.register(courseEmailRoutes, { prefix: API_PREFIX });
   app.register(notificationRoutes, { prefix: API_PREFIX });

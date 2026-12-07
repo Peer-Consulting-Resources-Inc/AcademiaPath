@@ -1,0 +1,120 @@
+/** AP-MEET-02: Administration › Integrations (Google Meet with one organizer account). */
+type Status = 'not_configured' | 'disconnected' | 'connected' | 'reconnect_needed';
+type AccessType = 'OPEN' | 'TRUSTED' | 'RESTRICTED';
+type Result = 'connected' | 'denied' | 'invalid_state' | 'expired' | 'failed' | 'scopes_missing' | 'not_configured' | 'forbidden' | 'signed_out';
+
+const en = {
+  title: 'Integrations',
+  intro: 'Outside services AcademiaPath can use for the institution.',
+  meet: {
+    heading: 'Google Meet',
+    intro:
+      'AcademiaPath can create a Google Meet for live online teaching sessions with one organizer Google account (the IT training account), and add the meeting recordings to the session after it ends.',
+    loading: 'Loading the Google Meet settings…',
+    statusLabel: 'Status',
+    status: { not_configured: 'Not configured', disconnected: 'Not connected', connected: 'Connected', reconnect_needed: 'Reconnect needed' } as Record<Status, string>,
+    notConfigured:
+      'This server has no Google OAuth client, so nothing about Google Meet is active and staff paste meeting links by hand as before. The technical lead sets GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and MEET_TOKEN_KEY (setup checklist in infra/README.md).',
+    disconnected: 'No Google account is connected. Staff can still paste meeting links by hand.',
+    reconnectNeeded:
+      'Google no longer accepts the stored authorization (it was revoked, has expired or cannot be read). Connect the account again; until then no meetings are created and no recordings are imported.',
+    account: 'Google account',
+    connectedAt: 'Connected on',
+    autoRecording: 'Automatic recording',
+    autoRecordingOn: 'On: a new meeting starts recording when someone allowed to record (for example the organizer account) joins it.',
+    autoRecordingOff: 'Off: the account did not allow AcademiaPath to change meeting settings. Connect again and allow it to record new meetings automatically.',
+    accessType: 'Who joins without asking',
+    accessTypes: {
+      OPEN: 'Anyone with the link joins without asking to join.',
+      TRUSTED:
+        'People in the organizer account’s organization join directly. Students outside it (for example with a personal Gmail account) ask to join, and the host or a co-host admits them.',
+      RESTRICTED: 'Only people invited to the meeting join directly. AcademiaPath sends no invitations, so the host must admit every student.',
+    } as Record<AccessType, string>,
+    accessTypeNote: 'Set on the server (MEET_ACCESS_TYPE); it applies to meetings created from now on.',
+    redirectUris: 'Redirect URI to register on the Google OAuth client',
+    scopes: 'AcademiaPath asks only to create meetings, change their settings and see the account’s email address. It never asks for access to Google Drive.',
+    drive:
+      'Recordings are saved in the organizer account’s Google Drive. AcademiaPath links to them and changes no sharing: students can open a recording only if that account’s Drive sharing allows it (for example, its “Meet Recordings” folder shared with the university).',
+    connect: 'Connect Google account',
+    reconnect: 'Connect again',
+    connecting: 'Opening Google…',
+    disconnect: 'Disconnect',
+    disconnectConfirm:
+      'Disconnect the Google account? Its authorization is revoked at Google. Meetings already created keep working, but no new ones are created and no recordings are imported.',
+    keep: 'Keep it connected',
+    disconnectedDone: 'Disconnected. The authorization was revoked at Google.',
+    disconnectedNotRevoked:
+      'Disconnected here, but Google did not confirm the revocation. Remove AcademiaPath’s access in the Google account’s security settings (third-party connections).',
+    results: {
+      connected: 'The Google account is connected.',
+      denied: 'Access was not granted on Google’s page. Nothing changed.',
+      invalid_state: 'This connection attempt is not valid (it was already used or started in another browser session). Start again.',
+      expired: 'The connection attempt took longer than 10 minutes. Start again.',
+      failed: 'Google did not complete the connection. Nothing changed; try again.',
+      scopes_missing: 'The permission to create meetings was not granted, so nothing was connected. Start again and allow it.',
+      not_configured: 'Google Meet is not configured on this server.',
+      forbidden: 'Only administrators can connect the Google account.',
+      signed_out: 'Your session ended before Google sent you back. Sign in and start again.',
+    } as Record<Result, string>,
+  },
+};
+
+export type IntegrationMessages = typeof en;
+
+const es: IntegrationMessages = {
+  title: 'Integraciones',
+  intro: 'Servicios externos que AcademiaPath puede usar para la institución.',
+  meet: {
+    heading: 'Google Meet',
+    intro:
+      'AcademiaPath puede crear un Google Meet para las sesiones en vivo en línea con una sola cuenta de Google organizadora (la cuenta de capacitación de TI) y agregar las grabaciones a la sesión cuando termina.',
+    loading: 'Cargando la configuración de Google Meet…',
+    statusLabel: 'Estado',
+    status: { not_configured: 'No configurado', disconnected: 'Sin conectar', connected: 'Conectado', reconnect_needed: 'Requiere reconexión' },
+    notConfigured:
+      'Este servidor no tiene un cliente OAuth de Google, así que nada de Google Meet está activo y el personal pega los enlaces de reunión a mano como antes. El líder técnico configura GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET y MEET_TOKEN_KEY (lista de pasos en infra/README.md).',
+    disconnected: 'No hay una cuenta de Google conectada. El personal puede seguir pegando enlaces de reunión a mano.',
+    reconnectNeeded:
+      'Google ya no acepta la autorización guardada (se revocó, venció o no se puede leer). Vuelve a conectar la cuenta; mientras tanto no se crean reuniones ni se importan grabaciones.',
+    account: 'Cuenta de Google',
+    connectedAt: 'Conectada el',
+    autoRecording: 'Grabación automática',
+    autoRecordingOn: 'Activada: una reunión nueva empieza a grabarse cuando entra alguien con permiso para grabar (por ejemplo, la cuenta organizadora).',
+    autoRecordingOff: 'Desactivada: la cuenta no permitió que AcademiaPath cambie la configuración de las reuniones. Vuelve a conectarla y permítelo para grabar automáticamente.',
+    accessType: 'Quién entra sin pedir permiso',
+    accessTypes: {
+      OPEN: 'Cualquier persona con el enlace entra sin pedir permiso.',
+      TRUSTED:
+        'Las personas de la organización de la cuenta organizadora entran directamente. Los estudiantes de fuera (por ejemplo, con una cuenta personal de Gmail) piden entrar y el anfitrión o un coanfitrión los admite.',
+      RESTRICTED: 'Solo las personas invitadas a la reunión entran directamente. AcademiaPath no envía invitaciones, así que el anfitrión debe admitir a cada estudiante.',
+    },
+    accessTypeNote: 'Se configura en el servidor (MEET_ACCESS_TYPE) y se aplica a las reuniones que se creen desde ahora.',
+    redirectUris: 'URI de redirección que se registra en el cliente OAuth de Google',
+    scopes: 'AcademiaPath solo pide crear reuniones, cambiar su configuración y ver la dirección de correo de la cuenta. Nunca pide acceso a Google Drive.',
+    drive:
+      'Las grabaciones se guardan en el Google Drive de la cuenta organizadora. AcademiaPath enlaza a ellas y no cambia permisos: los estudiantes solo pueden abrir una grabación si el uso compartido de Drive de esa cuenta lo permite (por ejemplo, su carpeta “Meet Recordings” compartida con la universidad).',
+    connect: 'Conectar cuenta de Google',
+    reconnect: 'Volver a conectar',
+    connecting: 'Abriendo Google…',
+    disconnect: 'Desconectar',
+    disconnectConfirm:
+      '¿Desconectar la cuenta de Google? Su autorización se revoca en Google. Las reuniones ya creadas siguen funcionando, pero no se crean nuevas ni se importan grabaciones.',
+    keep: 'Mantenerla conectada',
+    disconnectedDone: 'Desconectada. La autorización se revocó en Google.',
+    disconnectedNotRevoked:
+      'Se desconectó aquí, pero Google no confirmó la revocación. Quita el acceso de AcademiaPath en la configuración de seguridad de la cuenta de Google (conexiones de terceros).',
+    results: {
+      connected: 'La cuenta de Google está conectada.',
+      denied: 'No se concedió el acceso en la página de Google. No cambió nada.',
+      invalid_state: 'Este intento de conexión no es válido (ya se usó o se inició en otra sesión del navegador). Empieza de nuevo.',
+      expired: 'El intento de conexión tardó más de 10 minutos. Empieza de nuevo.',
+      failed: 'Google no completó la conexión. No cambió nada; inténtalo de nuevo.',
+      scopes_missing: 'No se concedió el permiso para crear reuniones, así que no se conectó nada. Empieza de nuevo y permítelo.',
+      not_configured: 'Google Meet no está configurado en este servidor.',
+      forbidden: 'Solo los administradores pueden conectar la cuenta de Google.',
+      signed_out: 'Tu sesión terminó antes de que Google te devolviera. Inicia sesión y empieza de nuevo.',
+    },
+  },
+};
+
+export const integrations = { en, es };

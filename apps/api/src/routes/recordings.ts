@@ -17,10 +17,12 @@ import { getAuth } from '../auth/hooks.js';
 import { checkRecordingUrl, MAX_RECORDINGS_PER_SESSION, notifyRecordingStudents, recordingDedupeKey, recordingsOf, recordingsVisible, recordingView } from '../calendar/recordings.js';
 import { sessionViewerOf, sessionViews } from '../calendar/sessions.js';
 import type { Database } from '../db/client.js';
-import { calendarEvents, sessionRecordings } from '../db/schema/index.js';
+import { calendarEventMeetSpaces, calendarEvents, sessionRecordings } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
+import { requireMeetConfig } from '../integrations/google-meet/connection.js';
+import { checkNow, importOnVisit } from '../integrations/google-meet/recordings-import.js';
 import { withdrawNotifications } from '../messaging/notify.js';
-import { courseRecordingsSchema, eventParamsSchema, recordingInputSchema, recordingListSchema, recordingOrderSchema, recordingParamsSchema, recordingSchema } from './communication-schemas.js';
+import { courseRecordingsSchema, eventParamsSchema, recordingCheckSchema, recordingInputSchema, recordingListSchema, recordingOrderSchema, recordingParamsSchema, recordingSchema } from './communication-schemas.js';
 import { courseParamsSchema } from './grading-schemas.js';
 
 type EventRecord = typeof calendarEvents.$inferSelect;
@@ -85,6 +87,7 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     async (request) => {
       const { row } = await sessionAccess(db, request, request.params.eventId, false);
       if (!row.sessionMode) throw sessionNotFound();
+      await importOnVisit(app, [row]);
       return { items: await listOf(db, row.id) };
     },
   );
@@ -97,6 +100,12 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
       const access = await getCourseAccess(db, getAuth(request).user, request.params.id);
       if (!access) throw new ApiProblem(404, 'NOT_FOUND', 'Course not found.');
       const seesAllEvents = canInCourse(access, 'calendar.viewAll');
+      // AP-MEET-02: sessions of this course with a Google Meet that the caller may see are checked first (throttled).
+      const meetSessions = await db
+        .select()
+        .from(calendarEvents)
+        .where(and(eq(calendarEvents.courseId, access.course.id), sql`EXISTS (SELECT 1 FROM ${calendarEventMeetSpaces} ms WHERE ms.event_id = ${calendarEvents.id})`));
+      await importOnVisit(app, meetSessions.filter((row) => recordingsVisible(seesAllEvents, row.status)));
       const rows = (
         await db
           .select()
@@ -202,6 +211,22 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
         await recordAudit(tx, request, { action: 'recording.removed', entityType: 'session_recording', entityId: current.id, before: auditView(current), after: null });
       });
       return reply.code(204).send();
+    },
+  );
+
+  /**
+   * AP-MEET-02 "Check for recordings now": staff who manage the course calendar check a session's Google Meet at once
+   * (no 10-minute wait; the same 14-day window). Google errors are reported here (502), unlike on page loads.
+   */
+  app.post<{ Params: { eventId: string } }>(
+    '/calendar/events/:eventId/recordings/check',
+    { ...authenticatedWrite, schema: { params: eventParamsSchema, response: { 200: recordingCheckSchema } } },
+    async (request) => {
+      const { row, manage } = await sessionAccess(db, request, request.params.eventId, false);
+      if (!manage) throw forbidden();
+      requireMeetConfig(app);
+      if (!row.sessionMode) throw new ApiProblem(409, 'MEET_NO_SPACE', 'This session has no Google Meet created by AcademiaPath.');
+      return checkNow(app, row);
     },
   );
 

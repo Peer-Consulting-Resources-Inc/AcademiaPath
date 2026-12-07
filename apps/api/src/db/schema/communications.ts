@@ -169,10 +169,14 @@ export const sessionRecordings = pgTable(
     createdByUserId: uuid('created_by_user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'restrict' }),
+    /** AP-MEET-02: the Google Meet recording it was imported from (`conferenceRecords/…/recordings/…`); null when added by hand. */
+    sourceName: text('source_name'),
     ...timestamps(),
   },
   (t) => [
     index('session_recordings_event_position_idx').on(t.eventId, t.position),
+    uniqueIndex('session_recordings_source_unique').on(t.sourceName).where(sql`${t.sourceName} IS NOT NULL`),
+    check('session_recordings_source_check', sql`${t.sourceName} IS NULL OR ${t.sourceName} ~ '^conferenceRecords/[A-Za-z0-9_-]{1,128}/recordings/[A-Za-z0-9_-]{1,128}$'`),
     index('session_recordings_course_idx').on(t.courseId),
     foreignKey({ name: 'session_recordings_event_fk', columns: [t.eventId, t.courseId], foreignColumns: [calendarEvents.id, calendarEvents.courseId] }).onDelete('cascade'),
     check('session_recordings_title_check', sql`char_length(${t.title}) BETWEEN 1 AND 200`),

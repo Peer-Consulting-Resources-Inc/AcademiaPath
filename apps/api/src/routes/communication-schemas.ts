@@ -123,7 +123,7 @@ const recordingView = {
 } as const;
 const sessionView = {
   type: ['object', 'null'],
-  required: ['number', 'deliveryMode', 'joinUrl', 'units', 'activity', 'recordings'],
+  required: ['number', 'deliveryMode', 'joinUrl', 'units', 'activity', 'recordings', 'googleMeet'],
   additionalProperties: false,
   properties: {
     number: { type: 'integer' },
@@ -137,6 +137,8 @@ const sessionView = {
       properties: { id: uuid, title: { type: 'string' }, type: { type: 'string' } },
     },
     recordings: { type: 'array', maxItems: 10, items: recordingView },
+    /** AP-MEET-02: AcademiaPath created a Google Meet for this session (its link is, or was, the classroom link). */
+    googleMeet: { type: 'boolean' },
   },
 } as const;
 
@@ -255,6 +257,18 @@ export const recordingListSchema = {
   required: ['items'],
   additionalProperties: false,
   properties: { items: { type: 'array', maxItems: 10, items: recordingView } },
+} as const;
+
+/** AP-MEET-02 "Check for recordings now": what the check found and the session's recordings afterwards. */
+export const recordingCheckSchema = {
+  type: 'object',
+  required: ['result', 'imported', 'items'],
+  additionalProperties: false,
+  properties: {
+    result: { type: 'string', enum: ['checked', 'not_ended', 'window_closed'] },
+    imported: { type: 'integer', minimum: 0, maximum: 10 },
+    items: { type: 'array', maxItems: 10, items: recordingView },
+  },
 } as const;
 
 const unitRef = { type: 'object', required: ['id', 'title'], additionalProperties: false, properties: { id: uuid, title: { type: 'string' } } } as const;

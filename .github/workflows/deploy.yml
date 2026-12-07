@@ -8,6 +8,9 @@ name: Deploy to Cloud Run (demo)
 # Optional GitHub secret: API_PROXY_TOKEN (AP-SEC-06; `openssl rand -hex 32`). When set, the web app forwards each
 # browser's address to the API with it, so rate limits and audit records are per client; when empty or missing, neither
 # service gets it and every proxied request shares one address, as before. See infra/README.md.
+# Optional GitHub secrets: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and MEET_TOKEN_KEY (AP-MEET-02 Google Meet
+# automation; all three or none). Optional GitHub variable: MEET_ACCESS_TYPE (OPEN, TRUSTED or RESTRICTED; default
+# TRUSTED). Without the secrets the API gets none of them and Google Meet automation stays off. See infra/README.md.
 # Required in Secret Manager: academiapath-db-url (DATABASE_URL through the Cloud SQL socket).
 
 on:
@@ -107,9 +110,51 @@ jobs:
             exit 1
           fi
 
+      - name: Check the optional Google Meet settings
+        env:
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          MEET_TOKEN_KEY: ${{ secrets.MEET_TOKEN_KEY }}
+          MEET_ACCESS_TYPE: ${{ vars.MEET_ACCESS_TYPE }}
+        run: |
+          # AP-MEET-02: all three secrets or none (none: Google Meet automation stays off). Their formats are checked here,
+          # so they are safe in the API's environment list. Only which settings are present is printed, never a value.
+          present=0
+          for name in GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_SECRET MEET_TOKEN_KEY; do
+            if [ -n "${!name}" ]; then present=$((present + 1)); fi
+          done
+          if [ "$present" -eq 0 ]; then
+            echo "Google Meet secrets are not set: Google Meet automation stays off."
+          elif [ "$present" -ne 3 ]; then
+            echo "::error::Set all three Google Meet secrets (GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, MEET_TOKEN_KEY) or none of them."
+            exit 1
+          else
+            if ! [[ "$GOOGLE_OAUTH_CLIENT_ID" =~ ^[0-9]{6,30}-[0-9a-z]{6,64}\.apps\.googleusercontent\.com$ ]]; then
+              echo "::error::The GOOGLE_OAUTH_CLIENT_ID secret must be the client id of a Web application OAuth client (…apps.googleusercontent.com)."
+              exit 1
+            fi
+            if ! [[ "$GOOGLE_OAUTH_CLIENT_SECRET" =~ ^[A-Za-z0-9_-]{16,128}$ ]]; then
+              echo "::error::The GOOGLE_OAUTH_CLIENT_SECRET secret must be 16 to 128 letters, digits, - or _ (the OAuth client's secret)."
+              exit 1
+            fi
+            if ! [[ "$MEET_TOKEN_KEY" =~ ^([0-9A-Fa-f]{2}){32,}$ ]]; then
+              echo "::error::The MEET_TOKEN_KEY secret must be at least 64 hexadecimal characters (openssl rand -hex 32)."
+              exit 1
+            fi
+            echo "Google Meet secrets are set and well formed: Google Meet automation is configured."
+          fi
+          case "${MEET_ACCESS_TYPE:-TRUSTED}" in
+            OPEN|TRUSTED|RESTRICTED) echo "Google Meet access type: ${MEET_ACCESS_TYPE:-TRUSTED}" ;;
+            *) echo "::error::The MEET_ACCESS_TYPE variable must be OPEN, TRUSTED or RESTRICTED."; exit 1 ;;
+          esac
+
       - name: Deploy API
         env:
           API_PROXY_TOKEN: ${{ secrets.API_PROXY_TOKEN }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          MEET_TOKEN_KEY: ${{ secrets.MEET_TOKEN_KEY }}
+          MEET_ACCESS_TYPE: ${{ vars.MEET_ACCESS_TYPE }}
         run: |
           # ^@^ makes @ the separator between variables, because APP_ORIGINS is a comma-separated list.
           # ACCOUNT_INVITATION_DELIVERY=administrator_handoff (AP-DEMO-02): administrators may issue identity-confirmed,
@@ -118,6 +163,11 @@ jobs:
           # API_PROXY_TOKEN (AP-SEC-06): only when the secret is set; otherwise the variable is left out (feature off).
           PROXY_TOKEN_VAR=""
           if [ -n "$API_PROXY_TOKEN" ]; then PROXY_TOKEN_VAR="@API_PROXY_TOKEN=${API_PROXY_TOKEN}"; fi
+          # AP-MEET-02: only when the three secrets are set (checked above); otherwise none is set and Meet stays off.
+          MEET_VARS=""
+          if [ -n "$GOOGLE_OAUTH_CLIENT_ID" ] && [ -n "$GOOGLE_OAUTH_CLIENT_SECRET" ] && [ -n "$MEET_TOKEN_KEY" ]; then
+            MEET_VARS="@GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID}@GOOGLE_OAUTH_CLIENT_SECRET=${GOOGLE_OAUTH_CLIENT_SECRET}@MEET_TOKEN_KEY=${MEET_TOKEN_KEY}@MEET_ACCESS_TYPE=${MEET_ACCESS_TYPE:-TRUSTED}"
+          fi
           gcloud run deploy "$API_SERVICE" \
             --image="$API_IMAGE" \
             --region="$REGION" \
@@ -125,7 +175,7 @@ jobs:
             --execution-environment=gen2 \
             --add-cloudsql-instances="$SQL_INSTANCE" \
             --set-secrets=DATABASE_URL=academiapath-db-url:latest \
-            --set-env-vars="^@^NODE_ENV=production@API_HOST=0.0.0.0@LOG_LEVEL=info@APP_ORIGINS=${APP_ORIGINS}@SESSION_TTL_HOURS=8@DOCUMENT_STORAGE_DIR=/mnt/documents@DOCUMENT_MAX_UPLOAD_MB=10@ACCOUNT_INVITATION_DELIVERY=administrator_handoff@GOOGLE_CLOUD_PROJECT=${PROJECT_ID}${PROXY_TOKEN_VAR}" \
+            --set-env-vars="^@^NODE_ENV=production@API_HOST=0.0.0.0@LOG_LEVEL=info@APP_ORIGINS=${APP_ORIGINS}@SESSION_TTL_HOURS=8@DOCUMENT_STORAGE_DIR=/mnt/documents@DOCUMENT_MAX_UPLOAD_MB=10@ACCOUNT_INVITATION_DELIVERY=administrator_handoff@GOOGLE_CLOUD_PROJECT=${PROJECT_ID}${PROXY_TOKEN_VAR}${MEET_VARS}" \
             --clear-volume-mounts --clear-volumes \
             --add-volume=name=documents,type=cloud-storage,bucket="$DOCUMENTS_BUCKET" \
             --add-volume-mount=volume=documents,mount-path=/mnt/documents \

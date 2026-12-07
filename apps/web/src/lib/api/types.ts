@@ -123,6 +123,12 @@ export type SessionRecording = Schemas['SessionRecording'];
 export type SessionRecordingInput = Schemas['SessionRecordingInput'];
 export type SessionRecordingList = Schemas['SessionRecordingList'];
 export type CourseRecordings = Schemas['CourseRecordings'];
+export type SessionRecordingCheck = Schemas['SessionRecordingCheck'];
+export type GoogleMeetStatus = Schemas['GoogleMeetStatus'];
+export type GoogleMeetIntegration = Schemas['GoogleMeetIntegration'];
+export type GoogleMeetAvailability = Schemas['GoogleMeetAvailability'];
+export type GoogleMeetConnect = Schemas['GoogleMeetConnect'];
+export type GoogleMeetDisconnect = Schemas['GoogleMeetDisconnect'];
 
 export type TutorLanguage = Schemas['TutorLanguage'];
 export type TutorGuideAction = Schemas['TutorGuideAction'];

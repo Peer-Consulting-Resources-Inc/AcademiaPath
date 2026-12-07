@@ -344,6 +344,114 @@ attempts per address and email in 15 minutes (`LOGIN_RATE_LIMIT_MAX`). The count
    Expected: `401`, not `429`. If it is `429`, addresses are not forwarded: check both startup lines, and check that
    both services were deployed with the same token.
 
+## Google Meet automation (AP-MEET-02)
+
+AcademiaPath can create a Google Meet for a live online teaching session with **one organizer Google account** (the
+IT training account, a Google account that can record), and later add that meeting's recordings to the session. It is
+**completely inert until configured**: without the three secrets below, the API gets none of them, Administration ›
+Integrations › Google Meet says "Not configured", the session form's "Create Google Meet automatically" is disabled
+with "Not configured on this server", and nothing calls Google. Manual join links work exactly as before.
+
+How it works:
+- **Connect (administrators):** Administration › Integrations › Google Meet › "Connect Google account" runs the OAuth 2.0
+  authorization-code flow for web server applications with PKCE (S256), `access_type=offline` and `prompt=consent`.
+  The `state` is bound to the administrator's sign-in session, single use, valid 10 minutes. Scopes: `openid`, `email`,
+  `https://www.googleapis.com/auth/meetings.space.created` and `https://www.googleapis.com/auth/meetings.space.settings`.
+  **No Drive scope.** The refresh token is stored encrypted (AES-256-GCM, key derived from `MEET_TOKEN_KEY`); no token
+  is ever returned, logged or audited. Connecting and disconnecting are audited with the account email.
+- **Create meetings:** an instructor ticks "Create Google Meet automatically" on a live online session. The session is
+  saved first, then the API creates a Meet space (`spaces.create`) with the access type below and automatic recording
+  (`artifactConfig.recordingConfig.autoRecordingGeneration = ON`, needs the settings scope), and makes its meeting URI
+  the session's classroom link. If Google fails, the session is kept and the instructor sees why.
+- **Import recordings (no scheduler):** after a Meet-backed session ends, opening the session or the course's Class
+  recordings page (staff or student) checks Google, at most once every 10 minutes per session, for 14 days after the
+  end. Each recording whose file is generated (`FILE_GENERATED`) is added once as "Recording – YYYY-MM-DD HH:MM", with
+  the Drive link Google returns, and the students of a published session are notified. Staff also have "Check for
+  recordings now" in the session's recordings panel.
+- **Not done:** Drive sharing, attendance, transcripts, Calendar invitations, per-instructor accounts.
+- **Students and recordings:** recordings stay in the organizer account's Google Drive. AcademiaPath links to them and
+  changes no sharing, so **a student can open a recording only if that account's Drive sharing allows it** (for
+  example its "Meet Recordings" folder shared with the university, or each file shared as needed).
+
+Who joins without asking (`MEET_ACCESS_TYPE`, Meet's `SpaceConfig.accessType`; applies to meetings created afterwards):
+
+| Value | Meaning for students outside the organizer account's organization |
+| --- | --- |
+| `TRUSTED` (default) | Members of the organizer's organization (and dial-in users) join directly. Students from outside it, for example with a personal Gmail account, ask to join ("knock") and the host or a co-host admits them. |
+| `OPEN` | Anyone with the link joins without asking. |
+| `RESTRICTED` | Only invitees join directly. AcademiaPath sends no invitations, so the host has to admit every student. |
+
+### Setup checklist (technical lead)
+
+Merging to `main` deploys, and deploying needs Sagar's authorization; anything that may add Google Cloud cost also
+needs Claudio's approval. AcademiaPath adds no Google Cloud resource for this feature.
+
+1. **Organizer account.** Use the IT training account (a Google Workspace account whose edition includes Meet
+   recording). Automatic recording starts only when someone allowed to record (for example that account) joins.
+2. **Enable the Google Meet REST API** in project `elearning-514315` (Console: APIs & Services › Library › "Google
+   Meet REST API", or `gcloud services enable meet.googleapis.com --project=elearning-514315`).
+3. **OAuth consent screen** (Google Auth Platform):
+   - Audience: user type **External**, publishing status **In production**, **not Testing**. With Testing, Google's
+     refresh tokens expire after 7 days and the page shows "Reconnect needed" every week.
+   - Branding: app name "AcademiaPath", a support email.
+   - Data access (scopes): `openid`, `.../auth/userinfo.email`, `.../auth/meetings.space.created` and
+     `.../auth/meetings.space.settings`. Nothing else, no Drive scope. `meetings.space.created` is classified
+     Sensitive by Google, so an unverified app may show an "unverified app" warning on the consent page; for the one
+     organizer account this is expected (or submit the app for verification).
+4. **OAuth client:** Google Auth Platform › Clients › Create client › type **Web application**, name "AcademiaPath
+   web". Authorized redirect URIs: exactly
+   `https://academiapath-web-871079669510.us-central1.run.app/api/v1/integrations/google-meet/callback`, plus the same
+   path on the default `*.a.run.app` URL if administrators use that one. The Integrations page lists the exact URIs
+   (one per allowed web origin). No JavaScript origins are needed.
+5. **GitHub secrets** (values never on screen, in a file or in a chat). `gh secret set` asks for the value:
+   ```bash
+   gh secret set GOOGLE_OAUTH_CLIENT_ID --repo Peer-Consulting-Resources-Inc/AcademiaPath
+   ```
+   ```bash
+   gh secret set GOOGLE_OAUTH_CLIENT_SECRET --repo Peer-Consulting-Resources-Inc/AcademiaPath
+   ```
+   ```bash
+   openssl rand -hex 32 | gh secret set MEET_TOKEN_KEY --repo Peer-Consulting-Resources-Inc/AcademiaPath
+   ```
+   Optional (not a secret; default `TRUSTED`):
+   ```bash
+   gh variable set MEET_ACCESS_TYPE --body TRUSTED --repo Peer-Consulting-Resources-Inc/AcademiaPath
+   ```
+6. **Redeploy** (with authorization): run the "Deploy to Cloud Run (demo)" workflow. Its step "Check the optional Google
+   Meet settings" must say they are set and well formed (all three or none; it stops the deployment otherwise and never
+   prints a value). The API logs `Google Meet automation is configured` at startup.
+7. **Connect:** sign in as an administrator › Administration › Integrations › "Connect Google account", sign in at
+   Google as the organizer account and allow everything. Back on the page: "Connected", the account email, the time,
+   automatic recording "On".
+8. **Test with a live session:** as an instructor, create a published live online session starting in about 10
+   minutes with "Create Google Meet automatically"; the join button shows the Meet link. Join as the organizer account
+   (the recording starts) and as a test student; talk for a minute; end the meeting. When Google has generated the
+   file (it can take a while), open the session or the Class recordings page, or press "Check for recordings now":
+   "Recording – <date>" appears and students are notified. Open it as the test student: it plays only if the Drive
+   sharing allows it (step 9).
+9. **Drive sharing:** in the organizer account's Google Drive, share the "Meet Recordings" folder (or the files) the way
+   the institution allows, for example view access for the university's domain.
+
+**Turn it off:** delete the three secrets (`gh secret delete NAME --repo Peer-Consulting-Resources-Inc/AcademiaPath`)
+and redeploy; existing Meet links and imported recordings stay as they are. **Disconnect** from the Integrations page
+revokes the token at Google and deletes it. **Rotate `MEET_TOKEN_KEY`:** set a new value and redeploy; the stored token
+can no longer be read, the page shows "Reconnect needed", and an administrator connects again. Like `API_PROXY_TOKEN`,
+these are plain environment variables of the API service, readable by anyone who can view its configuration.
+
+### Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| The page says "Not configured" after a deploy | Not all three secrets reached the API: check the deploy step "Check the optional Google Meet settings" and the API startup line (`Google Meet is not configured: missing …` names what is missing). |
+| Google shows "Error 400: redirect_uri_mismatch" | The OAuth client's redirect URI must equal the one on the Integrations page exactly (https, host, path, no trailing slash). |
+| Back on the page with "not valid", "took longer than 10 minutes" or "Your session ended" | The attempt was started in another browser session, used twice, or took more than 10 minutes. Start again from the same browser. |
+| "The permission to create meetings was not granted" / automatic recording "Off" | A box was unticked on Google's consent page. Connect again and allow every permission. |
+| "Reconnect needed" | Google refused the stored token: access was removed in the account's security settings, the consent screen is in **Testing** (7-day tokens), the token went unused for about six months, or `MEET_TOKEN_KEY` changed. Connect again (and set the consent screen to In production). |
+| "Google Meet did not answer as expected" when creating a meeting | The Meet REST API is not enabled in the project, or Google failed. The API log line `Google Meet: creating a meeting space failed` gives the HTTP status and Google's error code (never a token). The session is kept; retry or paste a link by hand. |
+| No recording appears | Nobody recorded (automatic recording needs someone allowed to record to join); the file is not generated yet; the session ended more than 14 days ago; or nobody opened the session since (checks happen when it is opened, at most every 10 minutes). Use "Check for recordings now". Google keeps conference records for 30 days. |
+| Students cannot open a recording | Drive sharing of the organizer account (step 9). |
+| Students wait in the lobby | Expected with `TRUSTED` for accounts outside the organization and with `RESTRICTED`; the host admits them, or use `OPEN`. |
+
 ## Rules for changing the deployment
 
 - **No secrets in Git:** they go to Secret Manager and are mounted with `--set-secrets`.
@@ -368,6 +476,7 @@ attempts per address and email in 15 minutes (`LOGIN_RATE_LIMIT_MAX`). The count
 - [ ] Firebase Authentication on Identity Platform: console setup done; integration pending (see "Firebase Authentication" above and the functional spec)
 - [ ] Vertex AI for the tutor and document summaries (the API uses a local mock today)
 - [ ] Workload Identity Federation instead of the JSON key
+- [ ] AP-MEET-02: configure Google Meet automation (see "Google Meet automation (AP-MEET-02)" › "Setup checklist")
 - [ ] Load balancer, custom domain and Cloud Armor before production (then `CLIENT_IP_PROXY_HOPS=2` for the web service; see "Client addresses")
 - [ ] AP-SEC-06: create the `API_PROXY_TOKEN` secret, redeploy and run the verification above
 - [ ] AP-SEC-06 follow-ups: optionally replace the `/api/*` rewrite and `src/proxy.ts` with a streaming route handler, so not even the bodies below 1 MB are held in memory before forwarding; restrict the API's ingress to the web service (networking and cost approval); add a per-email sign-in limit across all addresses

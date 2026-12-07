@@ -17,3 +17,4 @@ export * from './groups.js';
 export * from './forums.js';
 export * from './rubrics.js';
 export * from './analytics.js';
+export * from './integrations.js';

@@ -8,7 +8,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { canInCourse, type CourseAccess } from '../auth/authorization.js';
 import type { Database } from '../db/client.js';
-import { activities, calendarEvents, calendarEventUnits, sections, teachingSessionModeEnum } from '../db/schema/index.js';
+import { activities, calendarEventMeetSpaces, calendarEvents, calendarEventUnits, sections, teachingSessionModeEnum } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
 import { lockedSectionIds } from '../progress/model.js';
 import { recordingsOf, recordingsVisible, type RecordingView } from './recordings.js';
@@ -23,6 +23,8 @@ export type SessionView = {
   activity: { id: string; title: string; type: string } | null;
   /** AP-MEET-01: the session's recordings this viewer may see (none while it is hidden or cancelled, for students). */
   recordings: RecordingView[];
+  /** AP-MEET-02: AcademiaPath created a Google Meet for this session. */
+  googleMeet: boolean;
 };
 /** What one viewer may see in one course (derived from their course permissions). */
 export type SessionViewer = { hiddenUnits: boolean; unapprovedActivities: boolean; lockedSections: Set<string>; anyJoinUrl: boolean; anyRecordings: boolean };
@@ -143,6 +145,9 @@ export async function sessionViews(reader: Reader, rows: readonly EventRecord[],
     : [];
   const activityById = new Map(linked.map((row) => [row.id, row]));
   const recordings = await recordingsOf(reader, sessions.map((row) => row.id));
+  const meetSpaces = new Set(
+    (await reader.select({ eventId: calendarEventMeetSpaces.eventId }).from(calendarEventMeetSpaces).where(inArray(calendarEventMeetSpaces.eventId, sessions.map((row) => row.id)))).map((row) => row.eventId),
+  );
   for (const row of sessions) {
     const viewer = viewerFor(row.courseId!);
     const activity = row.sessionActivityId ? activityById.get(row.sessionActivityId) : undefined;
@@ -162,6 +167,7 @@ export async function sessionViews(reader: Reader, rows: readonly EventRecord[],
       units: units.filter((unit) => unit.eventId === row.id && (viewer.hiddenUnits || unit.visible)).map((unit) => ({ id: unit.id, title: unit.title })),
       activity: shownActivity,
       recordings: recordingsVisible(viewer.anyRecordings, row.status) ? (recordings.get(row.id) ?? []) : [],
+      googleMeet: meetSpaces.has(row.id),
     });
   }
   return result;

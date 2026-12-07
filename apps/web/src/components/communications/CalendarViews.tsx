@@ -18,7 +18,7 @@ import { SelectField, TextField } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { Calendar, CalendarDueDate, CalendarEvent, CalendarEventInput, Course, CurrentUser, SessionRecording, TeachingSessionMode } from '@/lib/api/types';
+import type { Calendar, CalendarDueDate, CalendarEvent, CalendarEventInput, Course, CurrentUser, GoogleMeetStatus, SessionRecording, TeachingSessionMode } from '@/lib/api/types';
 import {
   DEFAULT_TIME_ZONE,
   EventStatusBadge,
@@ -388,6 +388,23 @@ function SessionPlan({ courseId, version }: { courseId: string; version: number 
 type SessionOptions = { status: 'idle' | 'loading' | 'error' } | { status: 'ready'; units: Array<{ id: string; title: string }>; activities: Array<{ id: string; label: string }> };
 
 /** The course's units and activities for the session form, loaded only when a session is being configured. */
+/** AP-MEET-02: whether Google Meets can be created (null while loading, on failure, or for institution events). */
+function useMeetAvailability(enabled: boolean): GoogleMeetStatus | null {
+  const [status, setStatus] = useState<GoogleMeetStatus | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    api
+      .googleMeetAvailability()
+      .then((value) => active && setStatus(value.status))
+      .catch(() => active && setStatus(null));
+    return () => {
+      active = false;
+    };
+  }, [enabled]);
+  return enabled ? status : null;
+}
+
 function useSessionOptions(courseId: string | null, enabled: boolean): SessionOptions {
   const [options, setOptions] = useState<SessionOptions>({ status: 'idle' });
   useEffect(() => {
@@ -595,8 +612,9 @@ function EventActions({ prefix, target, event, onChanged }: { prefix: string; ta
   if (event.status === 'cancelled') return null;
   return (
     <div className="mt-2 space-y-2" data-event-actions={event.title}>
-      {mode === 'edit' ? <EventForm prefix={`${prefix}-edit-${event.id}`} target={target} event={event} onSaved={() => {
-            setMode('idle');
+      {mode === 'edit' ? <EventForm prefix={`${prefix}-edit-${event.id}`} target={target} event={event} onSaved={(keepOpen) => {
+            // AP-MEET-02: saved, but the Google Meet failed: the form stays open with the explanation.
+            if (!keepOpen) setMode('idle');
             onChanged();
           }} onClose={() => setMode('idle')} /> : null}
       {mode === 'cancel' || mode === 'delete' ? (
@@ -746,6 +764,26 @@ function RecordingsManager({ event, onChanged }: { event: CalendarEvent; onChang
               ))}
             </ol>
           ) : null}
+          {event.session?.googleMeet && event.status !== 'cancelled' ? (
+            <div className="space-y-2 rounded-lg bg-slate-50 p-3" data-meet-recordings>
+              <p className="text-xs text-slate-600">{s.meetRecordingsHelp}</p>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={pending}
+                onClick={() =>
+                  void run(
+                    (csrf) => api.checkSessionRecordings(event.id, csrf),
+                    (value) => (value.result === 'checked' ? s.checkResult.checked(value.imported) : s.checkResult[value.result]),
+                  ).then((value) => {
+                    if (value && value.imported > 0) onChanged();
+                  })
+                }
+              >
+                {pending ? s.checkingRecordings : s.checkRecordings}
+              </Button>
+            </div>
+          ) : null}
           {event.status === 'cancelled' ? (
             <p className="text-sm text-slate-600">{s.recordingCancelled}</p>
           ) : recordings.length >= MAX_RECORDINGS ? (
@@ -830,8 +868,20 @@ function RecordingForm({
 }
 
 /** Create (no `event`) or edit an event. Times are wall-clock values in the chosen zone, sent with explicit offsets. */
-function EventForm({ prefix, target, event, onSaved, onClose }: { prefix: string; target: EventTarget; event?: CalendarEvent; onSaved: () => void; onClose?: () => void }) {
-  const { t } = useLocale();
+function EventForm({
+  prefix,
+  target,
+  event,
+  onSaved,
+  onClose,
+}: {
+  prefix: string;
+  target: EventTarget;
+  event?: CalendarEvent;
+  onSaved: (keepOpen?: boolean) => void;
+  onClose?: () => void;
+}) {
+  const { t, locale } = useLocale();
   const m = t.communications.calendar.manage;
   const { run, pending, result } = useCsrfAction();
   const initialZone = event?.timeZone ?? DEFAULT_TIME_ZONE;
@@ -860,12 +910,18 @@ function EventForm({ prefix, target, event, onSaved, onClose }: { prefix: string
   const [unitIds, setUnitIds] = useState<string[]>(event?.session?.units.map((unit) => unit.id) ?? []);
   const [activityId, setActivityId] = useState(event?.session?.activity?.id ?? '');
   const options = useSessionOptions(courseId, isSession);
+  // AP-MEET-02: "Create Google Meet automatically" for live online sessions without a Meet yet.
+  const meetStatus = useMeetAvailability(Boolean(courseId));
+  const [autoMeet, setAutoMeet] = useState(false);
+  const [meetError, setMeetError] = useState<unknown>(null);
+  const meetOffered = Boolean(courseId) && isSession && mode === 'live_online' && !event?.session?.googleMeet && meetStatus !== null;
+  const useMeet = meetOffered && autoMeet && meetStatus === 'connected';
   const sessionField = (): CalendarEventInput['session'] | 'invalid-number' | 'invalid-url' | undefined => {
     if (!courseId) return undefined;
     if (!isSession) return event?.session ? null : undefined;
     const number = Number(sessionNumber.trim());
     if (!/^\d+$/.test(sessionNumber.trim()) || number < 1 || number > 999) return 'invalid-number';
-    const link = mode === 'asynchronous' ? '' : joinUrl.trim();
+    const link = mode === 'asynchronous' || useMeet ? '' : joinUrl.trim();
     if (link) {
       try {
         if (new URL(link).protocol !== 'https:') return 'invalid-url';
@@ -894,15 +950,27 @@ function EventForm({ prefix, target, event, onSaved, onClose }: { prefix: string
     }
     if (session !== undefined) body = { ...body, session };
     setError(null);
+    setMeetError(null);
+    const withMeet = useMeet;
+    // The session is saved first; the Google Meet is created afterwards, so a Google failure never loses it.
     const saved = await run(
-      (csrf) =>
-        event
+      async (csrf) => {
+        const savedEvent = await (event
           ? api.updateEvent(event.id, body, csrf)
           : target.kind === 'course'
             ? api.createCourseEvent(target.courseId, body, csrf)
-            : api.createInstitutionEvent(body, csrf),
-      () => (event ? m.saved : m.created),
+            : api.createInstitutionEvent(body, csrf));
+        if (!withMeet) return { failure: null as unknown };
+        try {
+          await api.createSessionMeet(savedEvent.id, csrf);
+          return { failure: null as unknown };
+        } catch (failure) {
+          return { failure };
+        }
+      },
+      (value) => `${event ? m.saved : m.created}${withMeet && !value.failure ? ` ${sf.meetCreated}` : ''}`,
     );
+    if (saved?.failure) setMeetError(saved.failure);
     if (saved && !event) {
       setTitle('');
       setDescription('');
@@ -913,7 +981,7 @@ function EventForm({ prefix, target, event, onSaved, onClose }: { prefix: string
         setActivityId('');
       }
     }
-    if (saved) onSaved();
+    if (saved) onSaved(Boolean(event && saved.failure));
   };
 
   const form = (
@@ -972,11 +1040,30 @@ function EventForm({ prefix, target, event, onSaved, onClose }: { prefix: string
                   options={SESSION_MODES.map((value) => ({ value, label: sessionModes[value] }))}
                 />
               </div>
+              {meetOffered && meetStatus ? (
+                <div className="space-y-1" data-auto-meet={meetStatus}>
+                  <label className="flex items-center gap-2 text-sm text-slate-800">
+                    <input
+                      id={`${prefix}-session-auto-meet`}
+                      type="checkbox"
+                      checked={useMeet}
+                      disabled={meetStatus !== 'connected'}
+                      aria-describedby={`${prefix}-session-auto-meet-hint`}
+                      onChange={(e) => setAutoMeet(e.target.checked)}
+                    />
+                    {sf.autoMeet}
+                  </label>
+                  <p id={`${prefix}-session-auto-meet-hint`} className="text-xs text-slate-500">
+                    {meetStatus === 'connected' ? sf.autoMeetHint : sf.autoMeetUnavailable[meetStatus]}
+                  </p>
+                </div>
+              ) : null}
               {mode === 'asynchronous' ? (
                 <p className="text-sm text-slate-600">{sf.asyncNote}</p>
-              ) : (
+              ) : useMeet ? null : (
                 <TextField id={`${prefix}-session-join`} inputMode="url" label={sf.joinUrl} hint={sf.joinUrlHint} maxLength={2000} value={joinUrl} onChange={(e) => setJoinUrl(e.target.value)} />
               )}
+              {event?.session?.googleMeet ? <p className="text-xs text-slate-500">{sf.meetManaged}</p> : null}
               {options.status === 'ready' ? (
                 <>
                   <fieldset className="space-y-2">
@@ -1019,6 +1106,7 @@ function EventForm({ prefix, target, event, onSaved, onClose }: { prefix: string
       ) : null}
       {error ? <Alert tone="error">{error}</Alert> : null}
       {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
+      {meetError ? <Alert tone="error">{sf.meetFailed(describeApiError(meetError, locale))}</Alert> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size={event ? 'sm' : 'md'} disabled={pending}>
           {pending ? m.creating : event ? m.save : m.create}

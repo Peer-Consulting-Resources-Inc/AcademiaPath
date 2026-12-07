@@ -6,6 +6,7 @@ import type { ClamdEndpoint } from './documents/clamd.js';
 import type { StorageMountCheck } from './documents/readiness.js';
 import type { ScanEnforcement } from './documents/scanner.js';
 import { validateSignaturePolicy, type SignaturePolicy } from './documents/signature-freshness.js';
+import { deriveTokenKey } from './integrations/google-meet/token-box.js';
 
 export type AppConfig = {
   isProduction: boolean;
@@ -136,6 +137,33 @@ export type AppConfig = {
     buildSha: string | null;
     gcpProjectId: string | null;
   };
+  /**
+   * AP-MEET-02 Google Meet automation with one organizer account. Null (completely inert) unless all of
+   * GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and MEET_TOKEN_KEY are set; `googleMeetMissing` names the
+   * ones missing when only some are (logged at startup, names only). See integrations/google-meet and infra/README.md.
+   */
+  googleMeet: GoogleMeetConfig | null;
+  googleMeetMissing: string[];
+};
+
+/** How people outside the organizer account's organization join (Meet `SpaceConfig.accessType`). */
+export type MeetAccessType = 'OPEN' | 'TRUSTED' | 'RESTRICTED';
+export const MEET_ACCESS_TYPES: readonly MeetAccessType[] = ['OPEN', 'TRUSTED', 'RESTRICTED'];
+
+export type GoogleMeetConfig = {
+  clientId: string;
+  clientSecret: string;
+  /** AES-256 key derived from MEET_TOKEN_KEY (token-box.ts). */
+  tokenKey: Buffer;
+  /** MEET_ACCESS_TYPE (default TRUSTED). */
+  accessType: MeetAccessType;
+  /** Google's endpoints; a loopback fake (GOOGLE_FAKE_BASE_URL) in tests only, never in production. */
+  endpoints: { authorize: string; token: string; revoke: string; meet: string };
+  /**
+   * Longest wait for one Google request (6 s; tests shorten it). Creating a meeting makes at most four (refresh,
+   * create, and once more after a 401), so the answer comes before the web proxy's 30-second timeout.
+   */
+  timeoutMs: number;
 };
 
 export type InvitationDelivery = 'local_link' | 'disabled' | 'administrator_handoff';
@@ -337,6 +365,48 @@ function parseProxyToken(raw: string | undefined): { proxyToken: string | null; 
   return { proxyToken: value, proxyTokenTooShort: false };
 }
 
+const GOOGLE_ENDPOINTS = {
+  authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
+  token: 'https://oauth2.googleapis.com/token',
+  revoke: 'https://oauth2.googleapis.com/revoke',
+  meet: 'https://meet.googleapis.com/v2',
+} as const;
+const GOOGLE_MEET_SETTINGS = ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'MEET_TOKEN_KEY'] as const;
+
+/**
+ * AP-MEET-02: Google Meet is configured only when all three settings are set (missing ones are reported by name). A
+ * value that is set must be well formed, or the API does not start; error messages never include the value.
+ */
+function parseGoogleMeet(env: NodeJS.ProcessEnv, isProduction: boolean): { googleMeet: GoogleMeetConfig | null; googleMeetMissing: string[] } {
+  const value = (name: string) => env[name]?.trim() ?? '';
+  const accessType = value('MEET_ACCESS_TYPE') || 'TRUSTED';
+  if (!MEET_ACCESS_TYPES.includes(accessType as MeetAccessType)) throw new Error('MEET_ACCESS_TYPE must be OPEN, TRUSTED or RESTRICTED');
+  const fakeBase = value('GOOGLE_FAKE_BASE_URL');
+  if (fakeBase && isProduction) throw new Error('GOOGLE_FAKE_BASE_URL cannot be set in production');
+  if (fakeBase && !/^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/.test(fakeBase)) throw new Error('GOOGLE_FAKE_BASE_URL must be a loopback http://127.0.0.1:<port> address (tests only)');
+  const set = GOOGLE_MEET_SETTINGS.filter((name) => value(name));
+  if (set.length < GOOGLE_MEET_SETTINGS.length) {
+    return { googleMeet: null, googleMeetMissing: set.length ? GOOGLE_MEET_SETTINGS.filter((name) => !value(name)) : [] };
+  }
+  const clientId = value('GOOGLE_OAUTH_CLIENT_ID');
+  if (!/^[0-9]{6,30}-[0-9a-z]{6,64}\.apps\.googleusercontent\.com$/.test(clientId)) throw new Error('GOOGLE_OAUTH_CLIENT_ID must be a Google OAuth client id (…apps.googleusercontent.com)');
+  const clientSecret = value('GOOGLE_OAUTH_CLIENT_SECRET');
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(clientSecret)) throw new Error('GOOGLE_OAUTH_CLIENT_SECRET must be a Google OAuth client secret (16 to 128 letters, digits, - or _)');
+  const tokenKey = value('MEET_TOKEN_KEY');
+  if (!/^(?:[0-9A-Fa-f]{2}){32,}$/.test(tokenKey)) throw new Error('MEET_TOKEN_KEY must be at least 64 hexadecimal characters (an even number; for example from `openssl rand -hex 32`)');
+  return {
+    googleMeet: {
+      clientId,
+      clientSecret,
+      tokenKey: deriveTokenKey(tokenKey),
+      accessType: accessType as MeetAccessType,
+      endpoints: fakeBase ? { authorize: `${fakeBase}/o/oauth2/v2/auth`, token: `${fakeBase}/token`, revoke: `${fakeBase}/revoke`, meet: `${fakeBase}/v2` } : { ...GOOGLE_ENDPOINTS },
+      timeoutMs: 6_000,
+    },
+    googleMeetMissing: [],
+  };
+}
+
 /** Builds the application configuration from environment variables. Fails fast on invalid values. */
 /** A valid IANA time zone (default America/Lima); invalid values fail at startup instead of at render time. */
 export const DEFAULT_TIME_ZONE = 'America/Lima';
@@ -422,6 +492,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       buildSha: parseOptional(env.APP_BUILD_SHA, /^[0-9a-f]{7,40}$/, 'APP_BUILD_SHA must be a git commit SHA (7 to 40 lowercase hexadecimal characters)'),
       gcpProjectId: parseOptional(env.GOOGLE_CLOUD_PROJECT, /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, 'GOOGLE_CLOUD_PROJECT must be a Google Cloud project id'),
     },
+    ...parseGoogleMeet(env, isProduction),
   };
 }
 

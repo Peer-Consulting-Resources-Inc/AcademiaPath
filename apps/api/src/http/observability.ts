@@ -32,7 +32,14 @@ export const LOG_REDACT_PATHS = [
   'passwordHash',
   'token',
   'csrfToken',
+  // AP-MEET-02: Google OAuth tokens, codes and the client secret, should one ever reach a log call.
+  ...['refresh_token', 'access_token', 'id_token', 'code_verifier', 'client_secret', 'refreshToken', 'accessToken', 'idToken', 'codeVerifier', 'clientSecret'].flatMap((field) => [field, `*.${field}`]),
 ];
+
+/** AP-MEET-02: the Google callback's query carries the authorization code and the state; their values are never logged. */
+const OAUTH_CALLBACK = '/integrations/google-meet/callback';
+const OAUTH_SECRETS = /([?&](?:code|state)=)[^&#]*/g;
+export const loggableUrl = (url: string) => (url.includes(OAUTH_CALLBACK) ? url.replace(OAUTH_SECRETS, '$1[REDACTED]') : url);
 
 const SEVERITY: Record<string, string> = { trace: 'DEBUG', debug: 'DEBUG', info: 'INFO', warn: 'WARNING', error: 'ERROR', fatal: 'CRITICAL' };
 
@@ -50,7 +57,7 @@ export type LoggerBase = { level: string; stream?: { write(message: string): voi
 function serializeRequest(request: FastifyRequest) {
   return {
     method: request.method,
-    url: request.url,
+    url: loggableUrl(request.url),
     version: typeof request.headers?.['accept-version'] === 'string' ? request.headers['accept-version'] : undefined,
     host: request.host,
     remoteAddress: request.server ? clientAddress(request) : request.ip,
