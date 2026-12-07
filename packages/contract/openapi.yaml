@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.45.0
+  version: 0.46.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -304,6 +304,10 @@ tags:
     description: IMS Common Cartridge (.imscc) inspection, e.g. Canvas course exports (dry run; import is not available yet)
   - name: Progress
     description: Server-calculated learning progress, completion marks and section prerequisites
+  - name: Integrations
+    description: |
+      AP-MEET-02 Google Meet automation with one organizer account (inert until GOOGLE_OAUTH_CLIENT_ID,
+      GOOGLE_OAUTH_CLIENT_SECRET and MEET_TOKEN_KEY are set)
 paths:
   /api/v1/health:
     get:
@@ -5370,6 +5374,10 @@ paths:
       description: |
         Hidden events only for staff who manage or read every event of the course (administrators for
         institution-wide ones); anything else is `404`.
+        AP-MEET-02: a teaching session with a Google Meet created by AcademiaPath that ended at most 14 days ago is
+        first checked for recordings (at most once every 10 minutes per session, whoever opens which page); new
+        generated recordings are added as "Recording – <date>" (see `checkSessionRecordings`). Google failing
+        never changes this response's status.
       tags: [Calendar]
       security:
         - sessionCookie: []
@@ -5484,6 +5492,10 @@ paths:
         the recordings of any session of their course; students with an active enrollment in the published course
         and the design team only those of published sessions. Hidden or cancelled sessions (for them), ordinary
         events, other courses' events and unknown ids respond `404`.
+        AP-MEET-02: a teaching session with a Google Meet created by AcademiaPath that ended at most 14 days ago is
+        first checked for recordings (at most once every 10 minutes per session, whoever opens which page); new
+        generated recordings are added as "Recording – <date>" (see `checkSessionRecordings`). Google failing
+        never changes this response's status.
       tags: [Calendar]
       security:
         - sessionCookie: []
@@ -5542,6 +5554,220 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/calendar/events/{eventId}/meet:
+    post:
+      operationId: createSessionGoogleMeet
+      summary: Create a Google Meet for a live online teaching session
+      description: |
+        AP-MEET-02. `calendar.manage` in the event's course (instructors, administrators); others who can see the
+        event get `403`, everyone else `404`. Creates one Meet space (Meet REST API v2 `spaces.create`) with the
+        server's access type (`MEET_ACCESS_TYPE`: `TRUSTED` by default, `OPEN` or `RESTRICTED`) and, when the
+        connected account granted `meetings.space.settings`, automatic recording; its meeting URI becomes the
+        session's classroom link and the space name is stored. Asking again returns the same meeting (and puts its
+        link back if it was cleared) without creating another space. Refusals: `409 MEET_NOT_CONFIGURED`,
+        `409 MEET_NOT_CONNECTED`, `409 MEET_RECONNECT_NEEDED`, `409 EVENT_CANCELLED`, `409 MEET_JOIN_LINK_EXISTS`
+        (a manual link is never replaced), `422 MEET_SESSION_REQUIRED` (live online teaching sessions only) and
+        `502 MEET_UNAVAILABLE` (Google failed or did not answer; nothing changed). Audited
+        (`google_meet.space_created` and `calendar_event.updated`; never the link itself).
+      tags: [Calendar, Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: The event with the Meet link as its classroom link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarEvent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+  /api/v1/calendar/events/{eventId}/recordings/check:
+    post:
+      operationId: checkSessionRecordings
+      summary: Check a session's Google Meet for recordings now
+      description: |
+        AP-MEET-02 "Check for recordings now". `calendar.manage` in the event's course; others who can see the
+        session get `403`, everyone else `404`. Without the 10-minute wait, within the same 14 days after the end:
+        `result` is `not_ended` or `window_closed` (Google is not called) or `checked`. Recordings whose file Google
+        generated (`FILE_GENERATED`) are added once each (keyed by the Google recording's resource name), titled
+        "Recording – YYYY-MM-DD HH:MM" in the session's time zone, with the Drive link Google returns, within the
+        limit of 10 per session; audited as `recording.imported` by the system; students of a published session
+        are notified as for any new recording. Whether students can open the Drive file depends on the organizer
+        account's Drive sharing. Refusals: `409 MEET_NOT_CONFIGURED`, `409 MEET_NO_SPACE`,
+        `409 MEET_NOT_CONNECTED`, `409 MEET_RECONNECT_NEEDED`, `502 MEET_UNAVAILABLE`.
+      tags: [Calendar, Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: What the check found, and the session's recordings afterwards.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionRecordingCheck"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+  /api/v1/integrations/google-meet:
+    get:
+      operationId: getGoogleMeetIntegration
+      summary: The Google Meet integration (administrators)
+      description: |
+        AP-MEET-02. Administrators only (`403` for everyone else). The connected account's email and connection
+        time (never a token), whether new meetings are recorded automatically, the server's access type, and the
+        exact redirect URIs to register on the Google OAuth client (one per allowed web origin). `not_configured`
+        when the server lacks GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET or MEET_TOKEN_KEY (an account
+        connected earlier is then neither shown nor used).
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoogleMeetIntegration"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: disconnectGoogleMeet
+      summary: Disconnect the Google account (administrators)
+      description: |
+        AP-MEET-02. Administrators only. Revokes the refresh token at Google (best effort) and deletes it here in
+        any case; `revokedAtGoogle` says whether Google confirmed it (if not, remove AcademiaPath's access in the
+        Google account's security settings). Without a connection: `revokedAtGoogle: false`. Audited
+        (`google_meet.disconnected`, with the account email). `409 MEET_NOT_CONFIGURED` without the settings.
+        Meetings already created keep working; no new ones are created and no recordings are imported.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "200":
+          description: Disconnected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoogleMeetDisconnect"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/google-meet/availability:
+    get:
+      operationId: getGoogleMeetAvailability
+      summary: Whether Google Meets can be created
+      description: |
+        AP-MEET-02. Any signed-in person. Only the status (no account details): staff see the "Create Google Meet
+        automatically" option only when it is `connected`.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoogleMeetAvailability"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/integrations/google-meet/connect:
+    post:
+      operationId: connectGoogleMeet
+      summary: Start connecting the Google account (administrators)
+      description: |
+        AP-MEET-02. Administrators only. Returns Google's authorization URL for the OAuth 2.0 authorization-code
+        flow for web server applications: `response_type=code`, PKCE (`code_challenge_method=S256`),
+        `access_type=offline`, `prompt=consent`, a random `state` bound to the caller's sign-in session (stored only
+        as a hash, single use, valid 10 minutes) and the scopes `openid`, `email`,
+        `https://www.googleapis.com/auth/meetings.space.created` and
+        `https://www.googleapis.com/auth/meetings.space.settings` (no Drive scope). The redirect URI is the callback
+        on the web origin the request came from (`Origin`, if allowed; else the first allowed origin).
+        `409 MEET_NOT_CONFIGURED` without the settings.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "200":
+          description: Open this URL in the browser.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoogleMeetConnect"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/google-meet/callback:
+    get:
+      operationId: googleMeetCallback
+      summary: Google's redirect back after consent (browser navigation)
+      description: |
+        AP-MEET-02. Google sends the administrator's browser here with `code` and `state` (or `error` and `state`).
+        Always answers `302` to `/admin/integrations?googleMeet=<result>`: `connected`, `denied`, `invalid_state`
+        (unknown, used, or created by another sign-in session), `expired`, `failed` (the code exchange or the
+        identity check failed), `scopes_missing` (the meetings scope was not granted; the grant is revoked),
+        `forbidden` (no longer an administrator), `signed_out` or `not_configured`. The code is exchanged with the
+        request's PKCE verifier and redirect URI; the refresh token is stored sealed (AES-256-GCM, key from
+        MEET_TOKEN_KEY). Code and state values are redacted from request logs. Audited (`google_meet.connected`,
+        with the account email; never a token).
+      tags: [Integrations]
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect to the Integrations page with the result.
+          headers:
+            Location:
+              schema:
+                type: string
+              description: /admin/integrations?googleMeet=<result>
   /api/v1/calendar/events/{eventId}/recordings/order:
     put:
       operationId: reorderSessionRecordings
@@ -5645,6 +5871,9 @@ paths:
       description: |
         AP-MEET-01. Any caller with access to the course (students: an active enrollment in the published course);
         others `404`. Lists only sessions with recordings the caller may see (see `CourseRecordings`).
+        AP-MEET-02: the course's sessions with a Google Meet that the caller may see and that ended at most 14 days
+        ago are checked for recordings first (throttled per session as for `listSessionRecordings`; at most 5 per
+        request).
       tags: [Calendar]
       security:
         - sessionCookie: []
@@ -7861,7 +8090,9 @@ components:
         rule: `TOPIC_LOCKED`, `TOPIC_HIDDEN`, `POST_HIDDEN`, `EDIT_NOT_ALLOWED` (hidden, or already answered),
         `EDIT_WINDOW_CLOSED`, `IDEMPOTENCY_KEY_REUSED`; or a group rule: `GROUP_ARCHIVED`, `GROUP_NAME_TAKEN`; or a
         class recording rule: `RECORDING_LIMIT` (at most 10 per session); or a rubric template rule:
-        `RUBRIC_TEMPLATE_LIMIT` (at most 200 per course and 200 shared templates).
+        `RUBRIC_TEMPLATE_LIMIT` (at most 200 per course and 200 shared templates); or a Google Meet rule (AP-MEET-02):
+        `MEET_NOT_CONFIGURED`, `MEET_NOT_CONNECTED`, `MEET_RECONNECT_NEEDED`, `MEET_JOIN_LINK_EXISTS`,
+        `MEET_NO_SPACE`.
       content:
         application/problem+json:
           schema:
@@ -7872,9 +8103,24 @@ components:
             status: 409
             detail: The user is already enrolled in this course.
             code: ENROLLMENT_EXISTS
+    BadGateway:
+      description: |
+        AP-MEET-02 `MEET_UNAVAILABLE`: Google failed, answered unexpectedly or did not answer in time. Nothing was
+        changed; the request can be repeated.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: about:blank
+            title: Bad Gateway
+            status: 502
+            detail: Google Meet did not answer as expected. Nothing was changed; try again in a moment or add a link by hand.
+            code: MEET_UNAVAILABLE
     UnprocessableContent:
       description: |
-        The request is well-formed but refers to missing or incompatible data: `INVALID_TERM_DATES`,
+        The request is well-formed but refers to missing or incompatible data: `MEET_SESSION_REQUIRED` (AP-MEET-02:
+        a Google Meet only for live online teaching sessions), `INVALID_TERM_DATES`,
         `TERM_YEAR_MISMATCH`,
         `PROGRAM_NOT_FOUND`, `PROGRAM_INACTIVE`, `TERM_NOT_FOUND`, `TEMPLATE_NOT_FOUND`,
         `TEMPLATE_VERSION_NOT_FOUND`, `TEMPLATE_PROGRAM_MISMATCH`, `USER_NOT_FOUND`, `USER_INACTIVE`,
@@ -12553,8 +12799,9 @@ components:
       description: |
         AP-045. Session details as the caller may see them: students see only visible units, only activities they
         can open, and the classroom link of published sessions only. Null for ordinary events. AP-MEET-01:
-        `recordings` is empty for callers without `calendar.viewAll` unless the session is published.
-      required: [number, deliveryMode, joinUrl, units, activity, recordings]
+        `recordings` is empty for callers without `calendar.viewAll` unless the session is published. AP-MEET-02:
+        `googleMeet` says AcademiaPath created a Google Meet for the session.
+      required: [number, deliveryMode, joinUrl, units, activity, recordings, googleMeet]
       additionalProperties: false
       properties:
         number:
@@ -12594,6 +12841,77 @@ components:
           description: In display order.
           items:
             $ref: "#/components/schemas/SessionRecording"
+        googleMeet:
+          type: boolean
+    SessionRecordingCheck:
+      type: object
+      description: AP-MEET-02 "Check for recordings now".
+      required: [result, imported, items]
+      additionalProperties: false
+      properties:
+        result:
+          type: string
+          enum: [checked, not_ended, window_closed]
+        imported:
+          type: integer
+          minimum: 0
+          maximum: 10
+        items:
+          type: array
+          maxItems: 10
+          description: The session's recordings afterwards, in display order.
+          items:
+            $ref: "#/components/schemas/SessionRecording"
+    GoogleMeetStatus:
+      type: string
+      description: |
+        AP-MEET-02. `not_configured`: the server lacks the settings (inert); `disconnected`: no account;
+        `connected`; `reconnect_needed`: Google refused the stored grant (revoked, expired or unreadable) until an
+        administrator connects again.
+      enum: [not_configured, disconnected, connected, reconnect_needed]
+    GoogleMeetIntegration:
+      type: object
+      required: [status, accountEmail, connectedAt, autoRecording, accessType, redirectUris]
+      additionalProperties: false
+      properties:
+        status:
+          $ref: "#/components/schemas/GoogleMeetStatus"
+        accountEmail:
+          type: [string, "null"]
+        connectedAt:
+          type: [string, "null"]
+          format: date-time
+        autoRecording:
+          type: boolean
+          description: New meetings are recorded automatically (the account granted meetings.space.settings).
+        accessType:
+          type: [string, "null"]
+          enum: [OPEN, TRUSTED, RESTRICTED, null]
+        redirectUris:
+          type: array
+          items:
+            type: string
+    GoogleMeetAvailability:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          $ref: "#/components/schemas/GoogleMeetStatus"
+    GoogleMeetConnect:
+      type: object
+      required: [authorizationUrl]
+      additionalProperties: false
+      properties:
+        authorizationUrl:
+          type: string
+    GoogleMeetDisconnect:
+      type: object
+      required: [revokedAtGoogle]
+      additionalProperties: false
+      properties:
+        revokedAtGoogle:
+          type: boolean
     SessionRecording:
       type: object
       description: |

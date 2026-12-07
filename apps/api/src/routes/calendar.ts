@@ -4,13 +4,16 @@ import { readAssignment } from '../assignments/model.js';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, isAdministrator, type CourseAccess } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
-import { notifyRecordingStudents, sessionRecordingRows } from '../calendar/recordings.js';
+import { notifyRecordingStudents, recordingsVisible, sessionRecordingRows } from '../calendar/recordings.js';
 import { FULL_VIEWER, NO_SESSION, resolveSession, saveUnits, sessionViewerOf, sessionViews, unitIdsOf, type SessionInput, type SessionView, type SessionViewer } from '../calendar/sessions.js';
 import { isCalendarDate, isValidTimeZone, nextDay, startOfDay } from '../calendar/time.js';
 import type { Database } from '../db/client.js';
-import { activities, calendarEvents, courses, enrollments, sections } from '../db/schema/index.js';
+import { activities, calendarEventMeetSpaces, calendarEvents, courses, enrollments, sections } from '../db/schema/index.js';
 import { getPgError } from '../db/errors.js';
 import { ApiProblem } from '../http/errors.js';
+import { canAutoRecord, requireMeetConfig, withAccessToken } from '../integrations/google-meet/connection.js';
+import { createSpace } from '../integrations/google-meet/google.js';
+import { importOnVisit } from '../integrations/google-meet/recordings-import.js';
 import { lockedSectionIds } from '../progress/model.js';
 import { calendarQuerySchema, calendarSchema, eventInputSchema, eventListSchema, eventParamsSchema, eventSchema } from './communication-schemas.js';
 import { courseParamsSchema } from './grading-schemas.js';
@@ -288,6 +291,8 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
     async (request) => {
       const row = await load(db, request.params.eventId);
       const { course, access } = await authorize(request, row);
+      // AP-MEET-02: a session with a Google Meet that ended recently is checked for recordings first (throttled).
+      if (access && row.sessionMode && recordingsVisible(canInCourse(access, 'calendar.viewAll'), row.status)) await importOnVisit(app, [row]);
       const viewer = access ? await viewerOf(access, linksActivity([row])) : RESTRICTED_VIEWER;
       return view(row, course, (await sessionViews(db, [row], () => viewer)).get(row.id) ?? null);
     },
@@ -431,6 +436,50 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         };
       }, announceRecordings);
     },
+  );
+
+  /**
+   * AP-MEET-02: creates a Google Meet for a live online teaching session (one Meet space, see
+   * integrations/google-meet) and makes its meeting URI the classroom link. The session is locked while Google is
+   * asked; if Google fails, nothing changes (502). A manual link is never replaced. Asking again returns the same
+   * meeting (and puts its link back if it was cleared) without creating another space.
+   */
+  app.post<{ Params: { eventId: string } }>(
+    '/calendar/events/:eventId/meet',
+    { ...authenticatedWrite, schema: { params: eventParamsSchema, response: { 200: eventSchema } } },
+    async (request) =>
+      change(request, request.params.eventId, 'calendar_event.updated', async (row, at, tx) => {
+        const meet = requireMeetConfig(app);
+        if (row.status === 'cancelled') throw cancelledConflict();
+        if (row.scope !== 'course' || row.sessionMode !== 'live_online') {
+          throw new ApiProblem(422, 'MEET_SESSION_REQUIRED', 'Google Meet can only be created for live online teaching sessions.');
+        }
+        const [existing] = await tx.select().from(calendarEventMeetSpaces).where(eq(calendarEventMeetSpaces.eventId, row.id));
+        if (existing && row.joinUrl === existing.meetingUri) return null;
+        if (row.joinUrl) throw new ApiProblem(409, 'MEET_JOIN_LINK_EXISTS', 'This session already has a classroom link. Remove it first to create a Google Meet.');
+        if (existing) return { values: { joinUrl: existing.meetingUri } };
+        const space = await withAccessToken(app, 'creating a meeting space', (token, connection) =>
+          createSpace(meet, token, { accessType: meet.accessType, autoRecording: canAutoRecord(connection) }).then((created) => ({ ...created, autoRecording: canAutoRecord(connection) })),
+        );
+        await tx.insert(calendarEventMeetSpaces).values({
+          eventId: row.id,
+          courseId: row.courseId!,
+          spaceName: space.name,
+          meetingUri: space.meetingUri,
+          accessType: meet.accessType,
+          autoRecording: space.autoRecording,
+          createdByUserId: getAuth(request).user.id,
+          createdAt: at,
+        });
+        await recordAudit(tx, request, {
+          action: 'google_meet.space_created',
+          entityType: 'calendar_event',
+          entityId: row.id,
+          before: null,
+          after: { accessType: meet.accessType, autoRecording: space.autoRecording },
+        });
+        return { values: { joinUrl: space.meetingUri } };
+      }),
   );
 
   app.post<{ Params: { eventId: string } }>(

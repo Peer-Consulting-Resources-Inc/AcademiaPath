@@ -101,6 +101,11 @@ import type {
   SessionRecording,
   SessionRecordingInput,
   SessionRecordingList,
+  SessionRecordingCheck,
+  GoogleMeetIntegration,
+  GoogleMeetAvailability,
+  GoogleMeetConnect,
+  GoogleMeetDisconnect,
   CalendarEvent,
   CalendarEventInput,
   CalendarEventList,
@@ -420,6 +425,14 @@ export const api = {
     apiRequest<void>('DELETE', `/calendar/events/${encodeURIComponent(eventId)}/recordings/${encodeURIComponent(recordingId)}`, { csrfToken }),
   reorderRecordings: (eventId: string, recordingIds: string[], csrfToken: string) =>
     apiRequest<SessionRecordingList>('PUT', `/calendar/events/${encodeURIComponent(eventId)}/recordings/order`, { body: { recordingIds }, csrfToken }),
+  // AP-MEET-02 Google Meet automation (one organizer account; inert until configured on the server).
+  createSessionMeet: (eventId: string, csrfToken: string) => apiRequest<CalendarEvent>('POST', `/calendar/events/${encodeURIComponent(eventId)}/meet`, { csrfToken }),
+  checkSessionRecordings: (eventId: string, csrfToken: string) =>
+    apiRequest<SessionRecordingCheck>('POST', `/calendar/events/${encodeURIComponent(eventId)}/recordings/check`, { csrfToken }),
+  googleMeetIntegration: () => apiRequest<GoogleMeetIntegration>('GET', '/integrations/google-meet'),
+  googleMeetAvailability: () => apiRequest<GoogleMeetAvailability>('GET', '/integrations/google-meet/availability'),
+  connectGoogleMeet: (csrfToken: string) => apiRequest<GoogleMeetConnect>('POST', '/integrations/google-meet/connect', { csrfToken }),
+  disconnectGoogleMeet: (csrfToken: string) => apiRequest<GoogleMeetDisconnect>('DELETE', '/integrations/google-meet', { csrfToken }),
 
   // Messaging and notifications (AP-026): who may read or write is decided by the API on every request.
   messagingSummary: () => apiRequest<MessagingSummary>('GET', '/me/messaging/summary'),

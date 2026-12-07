@@ -69,6 +69,7 @@ export function buildNavigation(
         { href: '/admin/forums', label: t.nav.courseForums },
         { href: '/admin/groups', label: t.nav.studentGroups },
         { href: '/admin/rubrics', label: t.nav.sharedRubrics },
+        { href: '/admin/integrations', label: t.nav.integrations },
       ],
     });
   }

@@ -116,6 +116,17 @@ const en = {
       removeConfirm: (title: string) => `Remove “${title}”? Its notification is withdrawn.`,
       keep: 'Keep it',
       recordingLimit: 'This session has 10 recordings, the maximum.',
+      // AP-MEET-02: recordings of a Google Meet created by AcademiaPath.
+      meetRecordingsHelp:
+        'Recordings of this Google Meet are added automatically after the session ends (checked when the session or its recordings are opened, for 14 days). Students can open them only if the organizer account’s Google Drive sharing allows it.',
+      checkRecordings: 'Check for recordings now',
+      checkingRecordings: 'Checking…',
+      checkResult: {
+        checked: (n: number) =>
+          n === 0 ? 'No new recordings yet. Google can take a while to prepare the file after the meeting ends.' : n === 1 ? '1 new recording added.' : `${n} new recordings added.`,
+        not_ended: 'The session has not ended yet. Recordings are checked after it ends.',
+        window_closed: 'Recordings are only checked during the 14 days after the session.',
+      },
       recordingCancelled: 'This session is cancelled: no recording can be added, but existing ones can be edited or removed.',
       recordingTitleInvalid: 'Enter a title of at most 200 characters.',
       recordingUrlInvalid: 'Enter a full https:// link without spaces.',
@@ -142,6 +153,17 @@ const en = {
         loadFailed: 'The units and activities could not be loaded.',
         numberRange: 'Enter a whole session number from 1 to 999.',
         joinUrlInvalid: 'Enter a full https:// link, or leave it empty.',
+        // AP-MEET-02
+        autoMeet: 'Create Google Meet automatically',
+        autoMeetHint: 'When you save, AcademiaPath creates a Google Meet with the institution’s organizer account and uses its link as the classroom link.',
+        autoMeetUnavailable: {
+          not_configured: 'Not configured on this server.',
+          disconnected: 'An administrator must first connect a Google account (Administration › Integrations).',
+          reconnect_needed: 'An administrator must connect the Google account again (Administration › Integrations).',
+        },
+        meetManaged: 'Google Meet created by AcademiaPath.',
+        meetCreated: 'Google Meet created; its link is the classroom link.',
+        meetFailed: (reason: string) => `The session was saved, but the Google Meet was not created: ${reason} You can try again from Edit, or paste a link by hand.`,
       },
     },
     manage: {
@@ -321,6 +343,16 @@ const es: CommunicationMessages = {
       removeConfirm: (title: string) => `¿Quitar «${title}»? Se retira su notificación.`,
       keep: 'Conservarla',
       recordingLimit: 'Esta sesión tiene 10 grabaciones, el máximo.',
+      meetRecordingsHelp:
+        'Las grabaciones de este Google Meet se agregan automáticamente cuando termina la sesión (se revisan al abrir la sesión o sus grabaciones, durante 14 días). Los estudiantes solo pueden abrirlas si el uso compartido de Google Drive de la cuenta organizadora lo permite.',
+      checkRecordings: 'Buscar grabaciones ahora',
+      checkingRecordings: 'Buscando…',
+      checkResult: {
+        checked: (n: number) =>
+          n === 0 ? 'Todavía no hay grabaciones nuevas. Google puede tardar un poco en preparar el archivo después de la reunión.' : n === 1 ? 'Se agregó 1 grabación nueva.' : `Se agregaron ${n} grabaciones nuevas.`,
+        not_ended: 'La sesión aún no termina. Las grabaciones se revisan cuando termina.',
+        window_closed: 'Las grabaciones solo se revisan durante los 14 días posteriores a la sesión.',
+      },
       recordingCancelled: 'Esta sesión está cancelada: no se pueden agregar grabaciones, pero sí editar o quitar las existentes.',
       recordingTitleInvalid: 'Ingresa un título de hasta 200 caracteres.',
       recordingUrlInvalid: 'Ingresa un enlace completo con https:// y sin espacios.',
@@ -347,6 +379,16 @@ const es: CommunicationMessages = {
         loadFailed: 'No se pudieron cargar las unidades y actividades.',
         numberRange: 'Ingresa un número de sesión entero de 1 a 999.',
         joinUrlInvalid: 'Ingresa un enlace completo con https://, o déjalo vacío.',
+        autoMeet: 'Crear Google Meet automáticamente',
+        autoMeetHint: 'Al guardar, AcademiaPath crea un Google Meet con la cuenta organizadora de la institución y usa su enlace como enlace del aula.',
+        autoMeetUnavailable: {
+          not_configured: 'No configurado en este servidor.',
+          disconnected: 'Primero un administrador debe conectar una cuenta de Google (Administración › Integraciones).',
+          reconnect_needed: 'Un administrador debe volver a conectar la cuenta de Google (Administración › Integraciones).',
+        },
+        meetManaged: 'Google Meet creado por AcademiaPath.',
+        meetCreated: 'Google Meet creado; su enlace es el enlace del aula.',
+        meetFailed: (reason: string) => `La sesión se guardó, pero no se creó el Google Meet: ${reason} Puedes intentarlo de nuevo desde Editar o pegar un enlace a mano.`,
       },
     },
     manage: {

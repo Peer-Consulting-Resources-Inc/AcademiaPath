@@ -19,7 +19,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import { DEV_USERS, seedDevUsers } from '../../scripts/seed-dev-users.js';
 import { buildApp } from '../../src/app.js';
 import { hashPassword } from '../../src/auth/password.js';
-import { loadConfig } from '../../src/config.js';
+import { loadConfig, type AppConfig } from '../../src/config.js';
 import { userCredentials, users } from '../../src/db/schema/index.js';
 import { createTestDatabase } from './database.js';
 import { multipartBody } from './documents.js';
@@ -85,8 +85,13 @@ export function expectProblem(res: LightMyRequestResponse, status: number, code?
 /** Not signed in: 401 UNAUTHENTICATED (the requireAuth guard runs before anything else). */
 export const expectUnauthenticated = (res: LightMyRequestResponse) => expectProblem(res, 401, 'UNAUTHENTICATED');
 
-/** `clock` (AP-ANALYTICS-01): the API server clock, for rules that depend on the current time. */
-export async function createWorld(options: { clock?: () => Date } = {}) {
+/**
+ * `clock` (AP-ANALYTICS-01): the API server clock, for rules that depend on the current time. AP-MEET-02: `env` adds
+ * settings to the test configuration, `configure` adjusts the loaded configuration and `logger` captures log lines.
+ */
+export async function createWorld(
+  options: { clock?: () => Date; env?: Record<string, string>; configure?: (config: AppConfig) => void; logger?: { level: string; stream: { write(line: string): void } } } = {},
+) {
   const password = randomBytes(18).toString('base64url');
   const database = await createTestDatabase();
   const storageRoot = await mkdtemp(join(tmpdir(), 'ap-authz-'));
@@ -97,10 +102,13 @@ export async function createWorld(options: { clock?: () => Date } = {}) {
     assert.ok(user);
     await database.db.insert(userCredentials).values({ userId: user.id, passwordHash });
   }
+  const config = loadConfig({ NODE_ENV: 'test', APP_ORIGINS: WEB_ORIGIN, LOGIN_RATE_LIMIT_MAX: '1000', DOCUMENT_STORAGE_DIR: join(storageRoot, 'store'), ...options.env });
+  options.configure?.(config);
   const app = buildApp({
-    config: loadConfig({ NODE_ENV: 'test', APP_ORIGINS: WEB_ORIGIN, LOGIN_RATE_LIMIT_MAX: '1000', DOCUMENT_STORAGE_DIR: join(storageRoot, 'store') }),
+    config,
     database: database.db,
     ...(options.clock ? { clock: options.clock } : {}),
+    ...(options.logger ? { logger: options.logger } : {}),
   });
   await app.ready();
 
