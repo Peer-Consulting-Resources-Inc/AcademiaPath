@@ -16,3 +16,4 @@ export * from './messaging.js';
 export * from './groups.js';
 export * from './forums.js';
 export * from './rubrics.js';
+export * from './analytics.js';
