@@ -67,13 +67,23 @@ describe('interface language', () => {
   });
 
   it('dates use the interface language', async () => {
+    // AP-QA-10: the demo term's dates follow the seed's clock, so the expected texts come from the stored term,
+    // formatted in the page like the interface does (en-US "Mmm d, yyyy"; es-PE "d mmm yyyy").
+    const terms = await apiGet<{ items: Array<{ code: string; startsOn: string }> }>('admin', '/terms');
+    const startsOn = terms.items.find((term) => term.code === '2026-2')!.startsOn;
+    const shown = (page: Page, tag: string) =>
+      page.evaluate(([value, locale]) => new Date(`${value}T00:00:00`).toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' }), [startsOn, tag] as const);
     const en = await open('en', 'admin', '/admin/academics');
-    assert.match(await en.locator('main').innerText(), /Aug 17, 2026/);
+    const enDate = await shown(en, 'en-US');
+    assert.match(enDate, /^[A-Z][a-z]{2} \d{1,2}, \d{4}$/, 'English month first');
+    assert.ok((await en.locator('main').innerText()).includes(enDate), enDate);
     await en.context().close();
     const es = await open('es', 'admin', '/admin/academics');
+    const esDate = await shown(es, 'es-PE');
+    assert.match(esDate, /^\d{1,2}\s+(de\s+)?[a-z]{3,4}\.?\s+(de\s+)?\d{4}$/i, 'Spanish day first');
     const esText = await es.locator('main').innerText();
-    assert.match(esText, /17\s+(de\s+)?ago\.?\s+(de\s+)?2026/i);
-    assert.doesNotMatch(esText, /Aug 17, 2026/);
+    assert.ok(esText.includes(esDate), esDate);
+    assert.ok(!esText.includes(enDate), 'no English date on the Spanish page');
     await es.context().close();
   });
 

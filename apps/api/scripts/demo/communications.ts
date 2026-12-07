@@ -3,10 +3,13 @@
  * ITIL instructor and the administrator. Idempotent: everything is found by title before it is created.
  * Dates are relative to when the seed runs (re-seeding a fresh database regenerates upcoming dates):
  * the scheduled announcement publishes three days later at 08:00 Lima time, and the review session is two
- * days later from 19:00 to 20:30 Lima time. The institutional event is the real end of term 2026-2.
+ * days later from 19:00 to 20:30 Lima time. The institutional event (and the announcement's text) is the end
+ * date of the demo term as stored, so it matches an existing term. Existing events are looked up from that
+ * term's start until after now, so a later re-run finds them (AP-QA-10).
  */
-import { dateIn } from '../../src/calendar/time.js';
+import { dateIn, startOfDay } from '../../src/calendar/time.js';
 import type { Actor } from './api.js';
+import { addDays, queryWindows, spanishDayMonth, type TermPeriod } from './dates.js';
 
 const ZONE = 'America/Lima';
 const DAY = 86_400_000;
@@ -25,14 +28,16 @@ export const DEMO_COMMUNICATIONS = {
   },
   institution: {
     title: 'Cierre del semestre 2026-2',
-    body: 'El semestre 2026-2 termina el 11 de diciembre. Las notas finales se publican en cada curso.',
+    body: (endsOn: string) => `El semestre 2026-2 termina el ${spanishDayMonth(endsOn)}. Las notas finales se publican en cada curso.`,
   },
   courseEvent: { title: 'Sesión de repaso en vivo: ITIL 4', description: 'Repaso de los módulos 1 a 3 y preguntas sobre la tarea.' },
-  institutionEvent: { title: 'Fin del semestre 2026-2', date: '2026-12-11' },
+  /** On the demo term's last day. */
+  institutionEvent: { title: 'Fin del semestre 2026-2' },
 } as const;
 
-export async function seedCommunications(actors: { instructor: Actor; admin: Actor }, courseId: string, tally: Tally, now = new Date()) {
+export async function seedCommunications(actors: { instructor: Actor; admin: Actor }, courseId: string, tally: Tally, when: { now: Date; term: TermPeriod }) {
   const { instructor, admin } = actors;
+  const { now, term } = when;
   const d = DEMO_COMMUNICATIONS;
 
   const courseAnnouncements = await instructor.listAll<Ref>(`/courses/${courseId}/announcements?status=all`);
@@ -45,11 +50,17 @@ export async function seedCommunications(actors: { instructor: Actor; admin: Act
   await ensureAnnouncement(instructor, courseAnnouncements, `/courses/${courseId}/announcements`, d.welcome, {}, true);
   const scheduledDate = dateIn(new Date(now.getTime() + 3 * DAY), ZONE);
   await ensureAnnouncement(instructor, courseAnnouncements, `/courses/${courseId}/announcements`, d.scheduled, { publishAt: `${scheduledDate}T08:00:00-05:00` });
-  await ensureAnnouncement(admin, await admin.listAll<Ref>('/announcements?status=all'), '/announcements', d.institution, {});
+  await ensureAnnouncement(admin, await admin.listAll<Ref>('/announcements?status=all'), '/announcements', { title: d.institution.title, body: d.institution.body(term.endsOn) }, {});
 
-  // A window around the seed date, wide enough to find the demo events on a re-run.
-  const range = `from=${new Date(now.getTime() - 30 * DAY).toISOString()}&to=${new Date(now.getTime() + 360 * DAY).toISOString()}`;
-  const courseEvents = (await instructor.call<{ events: Ref[] }>('GET', `/courses/${courseId}/calendar?${range}`)).events;
+  // From 30 days before the demo term started until a year after now: an event created by any earlier run is found.
+  const windows = queryWindows(startOfDay(addDays(term.startsOn, -30), ZONE), new Date(now.getTime() + 365 * DAY));
+  const courseEvents: Ref[] = [];
+  const institutionEvents: Ref[] = [];
+  for (const { from, to } of windows) {
+    const range = `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+    courseEvents.push(...(await instructor.call<{ events: Ref[] }>('GET', `/courses/${courseId}/calendar?${range}`)).events);
+    institutionEvents.push(...(await admin.call<{ items: Ref[] }>('GET', `/calendar/events?${range}`)).items);
+  }
   if (courseEvents.some((event) => event.title === d.courseEvent.title)) tally('calendar events', false);
   else {
     const date = dateIn(new Date(now.getTime() + 2 * DAY), ZONE);
@@ -63,15 +74,14 @@ export async function seedCommunications(actors: { instructor: Actor; admin: Act
     });
     tally('calendar events', true);
   }
-  const institutionEvents = (await admin.call<{ items: Ref[] }>('GET', `/calendar/events?from=2026-01-01T00:00:00Z&to=2027-01-01T00:00:00Z`)).items;
   if (institutionEvents.some((event) => event.title === d.institutionEvent.title)) tally('calendar events', false);
   else {
     await admin.call('POST', '/calendar/events', {
       title: d.institutionEvent.title,
       description: 'Último día del semestre académico 2026-2.',
       allDay: true,
-      startDate: d.institutionEvent.date,
-      endDate: d.institutionEvent.date,
+      startDate: term.endsOn,
+      endDate: term.endsOn,
       timeZone: ZONE,
       status: 'published',
     });

@@ -1,6 +1,7 @@
 /**
  * DEVELOPMENT ONLY: seeds the AcademiaPath demonstration dataset (three published courses and one draft
- * offering in term 2026-2) through the real API, signed in as the synthetic role accounts.
+ * offering in term 2026-2) through the real API, signed in as the synthetic role accounts. Every date is derived
+ * from the seed's clock (demo/dates.ts), so the dataset never expires; term and course codes stay fixed.
  *
  *   DEV_SEED_PASSWORD=... pnpm db:seed:demo
  *
@@ -22,6 +23,7 @@ import { loadConfig, type AppConfig } from '../src/config.js';
 import { createDatabase, type Database } from '../src/db/client.js';
 import { signIn, type Actor } from './demo/api.js';
 import { DEMO_COMMUNICATIONS, seedCommunications } from './demo/communications.js';
+import { demoDates, type DemoDates, type TermPeriod } from './demo/dates.js';
 import { DEMO_MESSAGING, seedMessaging } from './demo/messaging.js';
 import { DEMO_FORUMS, seedForums } from './demo/forums.js';
 import { DEMO_GROUPS, seedGroups } from './demo/groups.js';
@@ -42,6 +44,7 @@ import {
 import { assertDevSeedAllowed, DEV_USERS, upsertSyntheticUsers } from './seed-dev-users.js';
 
 type Ref = { id: string; code: string };
+type Term = Ref & TermPeriod;
 type Template = Ref & { latestVersion: { version: number } | null };
 type Course = Ref & { termId: string; status: string };
 type Section = { id: string; title: string };
@@ -67,6 +70,8 @@ export type SeedDemoOptions = {
   env?: NodeJS.ProcessEnv;
   /** Where to write the files for the live upload step (outside the repository); null to skip. */
   uploadFilesDir?: string | null;
+  /** The clock every demo date is derived from (default: the real time). AP-QA-10. */
+  clock?: () => Date;
 };
 
 /** How the dataset steps act as each persona: signed-in API clients over the private in-process API. */
@@ -76,6 +81,11 @@ export type SeedDatasetOptions = {
   env: NodeJS.ProcessEnv;
   uploadFilesDir?: string | null;
   actors: DemoActors;
+  /**
+   * The clock every demo date is derived from (default: the real time): term dates, due dates, scheduled
+   * announcements and events. Also the in-process API's clock. AP-QA-10.
+   */
+  clock?: () => Date;
 };
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -97,6 +107,7 @@ export async function seedDemo(db: Database, options: SeedDemoOptions): Promise<
   return seedDemoDataset(db, {
     env,
     uploadFilesDir: options.uploadFilesDir ?? null,
+    ...(options.clock ? { clock: options.clock } : {}),
     actors: async (app, origin) => {
       const actors = {} as Record<Persona, Actor>;
       for (const persona of Object.keys(ACCOUNTS) as Persona[]) actors[persona] = await signIn(app, origin, ACCOUNTS[persona], options.password);
@@ -120,7 +131,9 @@ export async function seedDemoDataset(db: Database, options: SeedDatasetOptions)
   // A private in-process API instance; only its sign-in rate limit is raised so repeated runs can sign in.
   const base = loadConfig(options.env);
   const config = { ...base, loginRateLimit: { max: 1000, windowMs: base.loginRateLimit.windowMs } };
-  const app = buildApp({ config, database: db });
+  const clock = options.clock ?? (() => new Date());
+  const dates = demoDates(clock());
+  const app = buildApp({ config, database: db, clock });
   await app.ready();
   let closeActors = async () => {};
   try {
@@ -139,15 +152,17 @@ export async function seedDemoDataset(db: Database, options: SeedDatasetOptions)
         tally('programs', true);
       }
     }
-    const terms = new Map((await admin.listAll<Ref>('/terms')).map((t) => [t.code, t.id]));
+    // Terms are found by code; a term created now gets dates around the seed's clock. An existing term keeps its dates.
+    const terms = new Map((await admin.listAll<Term>('/terms')).map((t) => [t.code, t]));
     for (const term of TERMS) {
       if (terms.has(term.code)) tally('terms', false);
       else {
-        terms.set(term.code, (await admin.call<Ref>('POST', '/terms', term)).id);
+        terms.set(term.code, await admin.call<Term>('POST', '/terms', { code: term.code, name: term.name, ...dates.terms[term.period] }));
         tally('terms', true);
       }
     }
-    const termId = terms.get(DEMO_TERM)!;
+    const demoTerm = terms.get(DEMO_TERM)!;
+    const termId = demoTerm.id;
     const templates = new Map((await admin.listAll<Template>('/course-templates')).map((t) => [t.code, t.id]));
     for (const course of COURSES) {
       if (templates.has(course.subject.code)) {
@@ -195,7 +210,7 @@ export async function seedDemoDataset(db: Database, options: SeedDatasetOptions)
         const section = sections.find((s) => s.title === sectionSpec.title);
         if (!section) throw new Error(`Course ${course.code} has no section "${sectionSpec.title}" (an existing subject ${course.subject.code} has different sections).`);
         for (const spec of sectionSpec.activities) {
-          const activity = await ensureActivity(instructor, courseId, section.id, spec, tally);
+          const activity = await ensureActivity(instructor, courseId, section.id, spec, tally, dates);
           await applyReviewTarget(instructor, reviewer, courseId, activity, spec, tally);
         }
       }
@@ -213,7 +228,7 @@ export async function seedDemoDataset(db: Database, options: SeedDatasetOptions)
     }
 
     // ---------------------------------------------------------------- Announcements and calendar (AP-025)
-    await seedCommunications({ instructor, admin }, courseIds.get(DEMO_COMMUNICATIONS.courseCode)!, tally);
+    await seedCommunications({ instructor, admin }, courseIds.get(DEMO_COMMUNICATIONS.courseCode)!, tally, { now: dates.now, term: demoTerm });
 
     // ---------------------------------------------------------------- Messages (AP-026)
     await seedMessaging(actors, courseIds.get(DEMO_MESSAGING.courseCode)!, tally);
@@ -248,7 +263,7 @@ export async function seedDemoDataset(db: Database, options: SeedDatasetOptions)
   }
 }
 
-async function ensureActivity(instructor: Actor, courseId: string, sectionId: string, spec: ActivitySpec, tally: (kind: string, created: boolean) => void): Promise<Activity> {
+async function ensureActivity(instructor: Actor, courseId: string, sectionId: string, spec: ActivitySpec, tally: (kind: string, created: boolean) => void, dates: DemoDates): Promise<Activity> {
   const list = `/courses/${courseId}/sections/${sectionId}/activities`;
   let activity = (await instructor.listAll<Activity>(list)).find((a) => a.title === spec.title);
   const kind = { page: 'pages', link: 'links', quiz: 'quizzes', assignment: 'assignments', document: 'documents' }[spec.kind];
@@ -265,7 +280,7 @@ async function ensureActivity(instructor: Actor, courseId: string, sectionId: st
             ? { type: 'link', title: spec.title, url: spec.url, description: spec.description }
             : spec.kind === 'quiz'
               ? { type: 'quiz', title: spec.title, instructions: spec.instructions, attemptLimit: spec.attemptLimit, timeLimitMinutes: spec.timeLimitMinutes, shuffleQuestions: false, shuffleOptions: false }
-              : { type: 'assignment', title: spec.title, instructions: spec.instructions, dueAt: spec.dueAt, lateUntil: null, rubric: spec.rubric };
+              : { type: 'assignment', title: spec.title, instructions: spec.instructions, dueAt: dates.dueAt(spec.dueInDays), lateUntil: null, rubric: spec.rubric };
       activity = await instructor.call<Activity>('POST', list, body);
     }
     tally(kind, true);

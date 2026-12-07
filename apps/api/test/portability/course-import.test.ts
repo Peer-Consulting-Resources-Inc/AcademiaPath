@@ -20,13 +20,14 @@ import { loadConfig } from '../../src/config.js';
 import { activities, activityCompletions, assignmentSubmissions, courseDocuments, courses, enrollments, quizAttempts, quizQuestions, resourceFolders, sectionPrerequisites, sections, users } from '../../src/db/schema/index.js';
 import { analyzePackage, type ImportPreview } from '../../src/portability/course-import.js';
 import { packageContentHash, type CoursePackage, type PackageActivity } from '../../src/portability/course-package.js';
+import { futureDate } from '../helpers/dates.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { makePdf, multipartBody } from '../helpers/documents.js';
 
 const PASSWORD = randomBytes(18).toString('base64url');
 const COOKIE = 'ap_session';
 const ORIGIN = 'http://localhost:3000';
-const DUE = '2027-04-30T23:59:00.000Z';
+const DUE = futureDate(120); // AP-QA-10: relative, so the suite never expires.
 const EMAILS = {
   admin: 'admin@academiapath.example',
   instructor: 'instructor@academiapath.example',
@@ -151,7 +152,7 @@ describe('course import API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
       ok(await call('instructor', 'POST', `/courses/${ids.courseA}/activities/${ids.quiz}/questions`, body), 201);
     }
     await approve(ids.quiz);
-    ids.assignment = await create(ids.unit3, { type: 'assignment', title: 'Service map', instructions: 'Map one service.', dueAt: '2026-12-04T23:59:00.000Z', lateUntil: '2026-12-06T23:59:00.000Z', rubric: [{ title: 'Accuracy', description: 'Correct activities.', maxPoints: 12 }, { title: 'Clarity', maxPoints: 8 }] });
+    ids.assignment = await create(ids.unit3, { type: 'assignment', title: 'Service map', instructions: 'Map one service.', dueAt: futureDate(30), lateUntil: futureDate(32), rubric: [{ title: 'Accuracy', description: 'Correct activities.', maxPoints: 12 }, { title: 'Clarity', maxPoints: 8 }] });
     await approve(ids.assignment);
     // Student work in the source course, which an import must never carry.
     ok(await call('student', 'PUT', `/courses/${ids.courseA}/activities/${ids.welcome}/completion`));
