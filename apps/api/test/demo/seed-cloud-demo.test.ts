@@ -269,7 +269,9 @@ describe('cloud demo seed on PostgreSQL', { skip: testServerUrl ? false : 'TEST_
     assert.ok(feed.includes('Bienvenidos al módulo de práctica') && feed.includes('Cierre del semestre 2026-2') && !feed.includes('Recordatorio: entrega de la tarea'), 'scheduled announcement stays hidden');
     const calendar = (await student.call('GET', '/me/calendar')).json as { events: Array<{ title: string }> };
     assert.ok(calendar.events.some((e) => e.title === 'Sesión de repaso en vivo: ITIL 4'), 'the course event (two days after seeding)');
-    const term = (await student.call('GET', '/me/calendar?from=2026-11-01T00:00:00-05:00&to=2026-12-31T00:00:00-05:00')).json as { dueDates: unknown[] };
+    // AP-QA-10: due dates are three weeks after the seed runs; look at the next two months, whenever this runs.
+    const window = `from=${encodeURIComponent(new Date().toISOString())}&to=${encodeURIComponent(new Date(Date.now() + 60 * 86_400_000).toISOString())}`;
+    const term = (await student.call('GET', `/me/calendar?${window}`)).json as { dueDates: unknown[] };
     assert.ok(term.dueDates.length >= 2, 'assignment due dates of the enrolled courses');
     await student.close();
 

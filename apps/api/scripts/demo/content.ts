@@ -4,6 +4,7 @@
  */
 import type { CourseRole } from '../../src/db/schema/index.js';
 import type { SyntheticUser } from '../seed-dev-users.js';
+import { DUE_IN_DAYS } from './dates.js';
 import { demoDocx, demoPdf } from './documents.js';
 
 export const ACCOUNTS = {
@@ -28,14 +29,16 @@ export const PROGRAMS = [
   { code: 'CDIA', name: 'Data Science and Artificial Intelligence', description: 'Synthetic demo program: data, machine learning and responsible AI.' },
 ] as const;
 
+/**
+ * The demo terms. Codes and names never change (a re-run recognizes existing terms and their courses by code); the
+ * dates of a term created now come from the seed's clock (demo/dates.ts): the current term covers today and the
+ * previous one ends before it starts. AP-QA-10: no fixed date, so the seed never expires.
+ */
 export const TERMS = [
-  { code: '2026-1', name: 'Semestre 2026-1', startsOn: '2026-03-16', endsOn: '2026-07-10' },
-  { code: '2026-2', name: 'Semestre 2026-2', startsOn: '2026-08-17', endsOn: '2026-12-11' },
+  { code: '2026-1', name: 'Semestre 2026-1', period: 'previous' },
+  { code: '2026-2', name: 'Semestre 2026-2', period: 'current' },
 ] as const;
 export const DEMO_TERM = '2026-2';
-
-/** 23:59 on 4 December 2026 in Lima (UTC-5): inside term 2026-2 and after the demo date. */
-const DUE = '2026-12-05T04:59:00.000Z';
 
 export type ReviewTarget = 'approved' | 'submitted' | 'returned' | 'draft';
 export type QuestionSpec =
@@ -45,7 +48,7 @@ export type ActivitySpec = { title: string; state: ReviewTarget; returnComment?:
   | { kind: 'page'; body: string }
   | { kind: 'link'; url: string; description: string }
   | { kind: 'quiz'; instructions: string; attemptLimit: number; timeLimitMinutes: number | null; questions: QuestionSpec[] }
-  | { kind: 'assignment'; instructions: string; dueAt: string; rubric: Array<{ title: string; maxPoints: number; description?: string }> }
+  | { kind: 'assignment'; instructions: string; dueInDays: number; rubric: Array<{ title: string; maxPoints: number; description?: string }> }
   | { kind: 'document'; fileName: string; build: () => Buffer }
 );
 export type SectionSpec = { title: string; visible: boolean; activities: ActivitySpec[] };
@@ -197,7 +200,7 @@ const itil: CourseSpec = {
           state: 'approved',
           instructions:
             'Choose one service you use at the university (for example the virtual campus or the library loan service). In 300 to 500 words, describe how the six value chain activities contribute to it and propose one improvement.',
-          dueAt: DUE,
+          dueInDays: DUE_IN_DAYS,
           rubric: [
             { title: 'Analysis of the value chain', maxPoints: 6, description: 'Each activity is described accurately for the chosen service.' },
             { title: 'Use of ITIL concepts', maxPoints: 4, description: 'Correct use of value, outcomes and guiding principles.' },
@@ -402,7 +405,7 @@ const pm: CourseSpec = {
           title: PM_CHARTER,
           state: 'approved',
           instructions: 'Write a one-page charter for a small campus project of your choice (for example a peer tutoring program). Use the structure from the charter guide.',
-          dueAt: DUE,
+          dueInDays: DUE_IN_DAYS,
           rubric: [
             { title: 'Completeness', maxPoints: 5, description: 'All charter elements are present.' },
             { title: 'Clarity of objectives', maxPoints: 3, description: 'Objectives are specific and measurable.' },
@@ -581,7 +584,7 @@ const ai: CourseSpec = {
           title: AI_ESSAY,
           state: 'approved',
           instructions: 'Propón un uso de IA para un servicio de la universidad (300 a 500 palabras). Describe los datos, cómo evaluarías el modelo y qué medidas de uso responsable aplicarías.',
-          dueAt: DUE,
+          dueInDays: DUE_IN_DAYS,
           rubric: [
             { title: 'Análisis del caso', maxPoints: 5 },
             { title: 'Evaluación y ética', maxPoints: 3 },

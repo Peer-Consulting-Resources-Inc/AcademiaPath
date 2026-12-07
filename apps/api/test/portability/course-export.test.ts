@@ -33,6 +33,7 @@ import {
   type CoursePackage,
   type PackageActivity,
 } from '../../src/portability/course-package.js';
+import { futureDate } from '../helpers/dates.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { makeDocx, makePdf, makePptx, multipartBody } from '../helpers/documents.js';
 import { zipEntries } from '../helpers/zip.js';
@@ -40,6 +41,8 @@ import { zipEntries } from '../helpers/zip.js';
 const PASSWORD = randomBytes(18).toString('base64url');
 const COOKIE = 'ap_session';
 const ORIGIN = 'http://localhost:3000';
+/** AP-QA-10: the source assignments' due date, relative so the suite never expires. */
+const SOURCE_DUE = futureDate(30);
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const EMAILS = {
   admin: 'admin@academiapath.example',
@@ -197,7 +200,7 @@ describe('course export API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
       type: 'assignment',
       title: 'Service map',
       instructions: 'Map one university service to the value chain.',
-      dueAt: '2026-12-04T23:59:00.000Z',
+      dueAt: SOURCE_DUE,
       lateUntil: null,
       rubric: [{ title: 'Accuracy', description: 'Correct value-chain activities.', maxPoints: 12 }, { title: 'Clarity', maxPoints: 8 }],
     });
@@ -280,7 +283,7 @@ describe('course export API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
 
     assert.deepEqual(activityIn(pkg, 'Service map').approved!.content, {
       instructions: 'Map one university service to the value chain.',
-      dueAt: '2026-12-04T23:59:00.000Z',
+      dueAt: SOURCE_DUE,
       lateUntil: null,
       rubric: [
         { key: 'c1', title: 'Accuracy', description: 'Correct value-chain activities.', maxPoints: 12 },

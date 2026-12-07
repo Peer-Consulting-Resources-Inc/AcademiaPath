@@ -39,6 +39,7 @@ import { LocalDocumentStorage } from '../../src/documents/storage.js';
 import { mockSummaryProvider } from '../../src/documents/summary.js';
 import { ArchiveImportError, importCourseArchive, type ArchiveImportDeps, type ArchiveImportProblem } from '../../src/portability/archive-import.js';
 import { packageContentHash, type CoursePackage } from '../../src/portability/course-package.js';
+import { futureDate } from '../helpers/dates.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { makeDocx, makePdf, makePptx, multipartBody } from '../helpers/documents.js';
 import { buildZip, type ZipSpec } from '../helpers/scorm.js';
@@ -47,7 +48,7 @@ import { zipEntries } from '../helpers/zip.js';
 const PASSWORD = randomBytes(18).toString('base64url');
 const COOKIE = 'ap_session';
 const ORIGIN = 'http://localhost:3000';
-const DUE = '2027-01-15T23:59:00.000Z';
+const DUE = futureDate(120); // AP-QA-10: relative, so the suite never expires.
 const EMAILS = { admin: 'admin@academiapath.example', instructor: 'instructor@academiapath.example', reviewer: 'reviewer@academiapath.example', student: 'student@academiapath.example' } as const;
 type Person = keyof typeof EMAILS;
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -162,7 +163,7 @@ describe('course archive import engine (PostgreSQL)', { skip: testServerUrl ? fa
     ok(await call('instructor', 'POST', `/courses/${ids.source}/activities/${ids.quiz}/questions`, { type: 'single_choice', prompt: 'Which practice restores service?', points: 2, options: [{ text: 'Incident management', isCorrect: true }, { text: 'Change enablement', isCorrect: false }] }), 201);
     ok(await call('instructor', 'POST', `/courses/${ids.source}/activities/${ids.quiz}/questions`, { type: 'true_false', prompt: 'Value is co-created.', points: 1, correctAnswer: true }), 201);
     await approve(ids.quiz);
-    ids.assignment = await create(ids.unit2, { type: 'assignment', title: 'Service map', instructions: 'Map one service.', dueAt: '2026-12-04T23:59:00.000Z', lateUntil: null, rubric: [{ title: 'Accuracy', maxPoints: 10 }] });
+    ids.assignment = await create(ids.unit2, { type: 'assignment', title: 'Service map', instructions: 'Map one service.', dueAt: futureDate(30), lateUntil: null, rubric: [{ title: 'Accuracy', maxPoints: 10 }] });
     await approve(ids.assignment);
     ids.docx = await upload(ids.unit2, DOCS.docx, 'Import notes');
     ids.pptx = await upload(ids.unit2, DOCS.pptx, 'Import slides');
