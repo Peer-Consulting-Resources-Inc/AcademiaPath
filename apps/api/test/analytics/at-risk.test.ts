@@ -479,4 +479,50 @@ describe('at-risk students report (AP-ANALYTICS-01, PostgreSQL)', { skip: testSe
       expectProblem(await w.call('instructor', 'GET', `${A()}/at-risk${bad}`), 400);
     }
   });
+
+  // ---- AP-ANALYTICS-01 follow-up: late enrollees (enrollment start = enrollments.created_at) ----
+
+  it('a student who enrolled after an assignment closed is not flagged for it, but is for one that closed later', async () => {
+    await newStudent('newcomer', 'Nora', 'Ccori');
+    const enrolledAt = (at: Date) => sql('UPDATE enrollments SET created_at = $1 WHERE id = $2', [at, ids['enrollment:newcomer']]);
+    const missing = async () => (await item(users.newcomer!))!.missingAssignments.map((m) => m.title);
+    // "Ensayo 4" closed 5 days ago, "Ensayo 1" 3 days ago. Enrolled one minute after "Ensayo 4" closed:
+    await enrolledAt(new Date(ago(5).getTime() + 60_000));
+    assert.deepEqual(await missing(), ['Ensayo 1'], 'not "Ensayo 4" (closed before the enrollment), but the later one');
+    const row = (await item(users.newcomer!))!;
+    assert.equal(row.missingCount, 1);
+    assert.equal(row.signals.find((s) => s.type === 'missing_work')!.reason, '1 overdue assignment with no submission');
+    // One minute before it closed: both.
+    await enrolledAt(new Date(ago(5).getTime() - 60_000));
+    assert.deepEqual(await missing(), ['Ensayo 4', 'Ensayo 1']);
+  });
+
+  it('the pace of a late enrollee is measured from their enrollment, not from the term start', async () => {
+    // Enrolled 4 days ago (11 October in Lima): 4 of the 62 days to the term end have passed, so about 6 % is
+    // expected (the course as a whole: 50 %). Nothing done yet: 6 points behind.
+    await sql('UPDATE enrollments SET created_at = $1 WHERE id = $2', [ago(4), ids['enrollment:newcomer']]);
+    try {
+      await setThresholds({ paceGapPoints: 6 });
+      const atBoundary = await report();
+      assert.equal(atBoundary.course.expectedPercent, 50, 'the course pace is unchanged');
+      const newcomer = atBoundary.items.find((i) => i.student.id === users.newcomer)!;
+      assert.equal(newcomer.completionPercent, 0);
+      assert.ok(!types(newcomer).includes('behind_schedule'), 'a 6-point gap is allowed');
+      await setThresholds({ paceGapPoints: 5 });
+      const behind = (await item(users.newcomer!))!.signals.find((s) => s.type === 'behind_schedule');
+      assert.deepEqual(behind, {
+        type: 'behind_schedule',
+        reason: 'Completed 0% of the course; about 6% expected by now (a gap of 6 points; more than 5 allowed)',
+        completionPercent: 0,
+        expectedPercent: 6,
+        gapPoints: 6,
+        allowedGapPoints: 5,
+      });
+      // Students enrolled from the start keep the course pace (the student: 37 % done, 50 % expected).
+      const student = (await item(users.student!))!.signals.find((s) => s.type === 'behind_schedule');
+      assert.equal(student?.expectedPercent, 50);
+    } finally {
+      await setThresholds({});
+    }
+  });
 });

@@ -1,6 +1,7 @@
 /**
  * AP-ANALYTICS-01 at-risk students in the browser (run through e2e/run.sh against the production build). An isolated
- * course has one approved assignment whose due date has passed and the student never submitted it. With pace and
+ * course has one approved assignment whose due date passed two days ago and the student (enrolled ten days ago) never
+ * submitted it. With pace and
  * inactivity effectively off (100 points, 180 days: they depend on today's date), the student has one signal: medium.
  * The instructor sees the flag with a readable reason, lowers "overdue assignments that alone mean high risk" to 1 with
  * the keyboard, and the flag becomes high; the same in Spanish; the CSV downloads; a non-editing instructor reads it
@@ -25,6 +26,18 @@ async function open(role: Role, locale: Locale): Promise<Page> {
 }
 const studentRow = (page: Page) => page.locator(`[data-risk-student="${EMAIL.student}"]`);
 
+/** Runs SQL on the run's disposable database. */
+async function sql(query: string, params: unknown[]) {
+  const pg = ((await import(process.env.PG_MODULE!)) as { default: typeof import('pg') }).default;
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    await client.query(query, params);
+  } finally {
+    await client.end();
+  }
+}
+
 before(async () => {
   browser = await launch();
   course = await isolatedCourse(`ZZ-RISK-${TAG}`, `Seminar ${TAG}`, [
@@ -43,6 +56,8 @@ before(async () => {
   });
   await apiWrite('instructor', 'POST', `/courses/${course.courseId}/activities/${id}/submit`, {});
   await apiWrite('reviewer', 'POST', `/courses/${course.courseId}/activities/${id}/review`, { decision: 'approve' });
+  // The enrollments started before the assignment closed (a deadline that passed before a student enrolled never counts).
+  await sql("UPDATE enrollments SET created_at = now() - interval '10 days' WHERE course_id = $1", [course.courseId]);
   await apiWrite('instructor', 'PUT', `/courses/${course.courseId}/at-risk/thresholds`, THRESHOLDS);
 });
 after(async () => {

@@ -4,15 +4,18 @@
  * read, from records the course already keeps, and carries its reason and numbers.
  *
  * - Missing work: approved assignments that students can see (activity and unit visible) whose deadline has passed
- *   (the late window if there is one, otherwise the due date) and that the student never submitted.
+ *   (the late window if there is one, otherwise the due date) and that the student never submitted. A deadline that
+ *   passed before the student's enrollment started does not count (they never had the chance to submit).
  * - Low performance: the student's course average on RELEASED grades only (the gradebook's own calculation, with its
  *   weighting) is below the threshold, once at least the minimum number of grades has been released. Compared exactly
  *   (59.99 % is below 60 %); shown rounded down to one decimal.
  * - Inactivity: no course activity for at least the threshold in whole days, only while the course is running
  *   (published, between its start and end dates). Counted from the last activity, but never from before the course
  *   started or the student enrolled.
- * - Behind schedule: the completion percentage is more than the allowed points below the expected pace (the elapsed
- *   share of the course's dates, in whole days). Skipped for a course without dates or without tracked activities.
+ * - Behind schedule: the completion percentage is more than the allowed points below the expected pace: the elapsed
+ *   share, in whole days, of the student's own part of the course (from the later of the term start and their
+ *   enrollment day to the term end). Skipped for a course without dates or without tracked activities, and for a
+ *   student who enrolled after the course ended.
  *
  * Risk level: high with two or more signals or with missing work at the high threshold; medium with one; else none.
  */
@@ -138,14 +141,26 @@ export type CourseTiming = {
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 
+/**
+ * The expected completion (0–100, whole days, rounded down) of a student who started on `startedOn` (a calendar date
+ * in the institution time zone; null: the term start): the elapsed share of the days from the later of the term start
+ * and that date to the term end. Null without course dates, or when the student started after the course ended.
+ */
+export function expectedPace(period: CoursePeriod, startedOn: string | null, now: Date, timeZone: string): number | null {
+  if (!period) return null;
+  const from = startedOn && startedOn > period.startsOn ? startedOn : period.startsOn;
+  const totalDays = daysBetween(from, period.endsOn) + 1;
+  if (totalDays <= 0) return null;
+  const elapsed = Math.min(Math.max(daysBetween(from, dateIn(now, timeZone)), 0), totalDays);
+  return Math.floor((elapsed * 100) / totalDays);
+}
+
 export function courseTiming(period: CoursePeriod, published: boolean, now: Date, timeZone: string): CourseTiming {
   if (!period) return { running: published, expectedPercent: null, startsAt: null };
   const today = dateIn(now, timeZone);
-  const totalDays = daysBetween(period.startsOn, period.endsOn) + 1;
-  const elapsed = Math.min(Math.max(daysBetween(period.startsOn, today), 0), totalDays);
   return {
     running: published && period.startsOn <= today && today <= period.endsOn,
-    expectedPercent: Math.floor((elapsed * 100) / totalDays),
+    expectedPercent: expectedPace(period, null, now, timeZone),
     startsAt: startOfDay(period.startsOn, timeZone),
   };
 }

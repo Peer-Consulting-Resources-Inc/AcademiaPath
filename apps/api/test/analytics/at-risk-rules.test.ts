@@ -8,6 +8,7 @@ import {
   behindScheduleSignal,
   courseTiming,
   DEFAULT_RISK_THRESHOLDS,
+  expectedPace,
   floorTenths,
   inactivitySignal,
   lowPerformanceSignal,
@@ -107,5 +108,19 @@ describe('at-risk rules (AP-ANALYTICS-01)', () => {
     assert.equal(courseTiming(term, false, NOW, LIMA).running, false, 'an unpublished course is not running');
     // Without dates: no expected pace (the pace signal is skipped); running only means published.
     assert.deepEqual(courseTiming(null, true, NOW, LIMA), { running: true, expectedPercent: null, startsAt: null });
+  });
+
+  it('expected pace of a late enrollee: from the later of the term start and their enrollment day (AP-ANALYTICS-01 follow-up)', () => {
+    const term = { startsOn: '2026-08-17', endsOn: '2026-12-11' };
+    assert.equal(expectedPace(term, null, NOW, LIMA), 50, 'no enrollment day: the course pace');
+    assert.equal(expectedPace(term, '2026-08-01', NOW, LIMA), 50, 'enrolled before the term: the course pace');
+    // Enrolled on 11 October: 4 of the 62 days from 11 October to 11 December have passed.
+    assert.equal(expectedPace(term, '2026-10-11', NOW, LIMA), 6);
+    assert.equal(expectedPace(term, '2026-10-15', NOW, LIMA), 0, 'enrolled today');
+    assert.equal(expectedPace(term, '2026-12-12', NOW, LIMA), null, 'enrolled after the term ended: no pace signal');
+    assert.equal(expectedPace(null, '2026-10-11', NOW, LIMA), null, 'no course dates');
+    // The boundary for that late enrollee: 0 % done is 6 points behind.
+    assert.equal(behindScheduleSignal(0, expectedPace(term, '2026-10-11', NOW, LIMA), { ...T, paceGapPoints: 6 }), null);
+    assert.equal(behindScheduleSignal(0, expectedPace(term, '2026-10-11', NOW, LIMA), { ...T, paceGapPoints: 5 })?.type, 'behind_schedule');
   });
 });

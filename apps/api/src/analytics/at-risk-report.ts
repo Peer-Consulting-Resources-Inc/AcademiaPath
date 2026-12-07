@@ -13,11 +13,13 @@ import type { Database } from '../db/client.js';
 import { activities, assignmentSubmissions, courseRiskThresholds, courses, enrollments, grades, sections, terms, users } from '../db/schema/index.js';
 import { loadGradebookColumns, releasedCourseGradeExact, type ReleasedState } from '../grading/gradebook.js';
 import { loadGradingPolicy, weightingCategories } from '../grading/policy.js';
+import { dateIn } from '../calendar/time.js';
 import { completedAtSql, eligibleActivity, summarize } from '../progress/model.js';
 import {
   behindScheduleSignal,
   courseTiming,
   DEFAULT_RISK_THRESHOLDS,
+  expectedPace,
   floorTenths,
   inactivitySignal,
   lowPerformanceSignal,
@@ -180,8 +182,12 @@ export async function buildAtRiskReport(executor: Reader, course: CourseRecord, 
 
   const lastActivity = await lastActivityByUser(executor, courseId, now);
 
+  // A student's enrollment started at enrollments.created_at: one row per course and student (reactivating an
+  // inactive enrollment keeps it). Deadlines that passed before it never count, and their pace starts that day.
   const results = students.map((student): AtRiskStudent => {
-    const missing = overdue.filter((assignment) => !submitted.has(`${assignment.activityId}|${student.id}`));
+    const missing = overdue.filter(
+      (assignment) => assignment.deadline.getTime() >= student.enrolledAt.getTime() && !submitted.has(`${assignment.activityId}|${student.id}`),
+    );
     const states = releasedByUser.get(student.id);
     const released = releasedCourseGradeExact(columns, categories, (activityId) => states?.get(activityId));
     const completion = summarize(student.completedCount, total).percent;
@@ -191,7 +197,7 @@ export async function buildAtRiskReport(executor: Reader, course: CourseRecord, 
       missingWorkSignal(missing, thresholds),
       lowPerformanceSignal({ exact: released.exact, gradedItems: released.grade.gradedItems }, thresholds),
       inactivitySignal({ now, running: timing.running, lastActivityAt, since }, thresholds),
-      behindScheduleSignal(completion, timing.expectedPercent, thresholds),
+      behindScheduleSignal(completion, expectedPace(period, dateIn(student.enrolledAt, options.timeZone), now, options.timeZone), thresholds),
     ].filter((signal): signal is RiskSignal => signal !== null);
     return {
       student: { id: student.id, email: student.email, givenName: student.givenName, familyName: student.familyName },

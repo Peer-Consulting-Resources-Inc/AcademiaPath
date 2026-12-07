@@ -3213,13 +3213,15 @@ export interface paths {
          *     flag is computed when the report is read and carries its reason (English text) and numbers. One row per
          *     student with an active enrollment. Signals:
          *     `missing_work` — approved assignments students can see whose deadline (the late window if any, otherwise the
-         *     due date) has passed with no submission; `low_performance` — the average of RELEASED grades only (the
+         *     due date) has passed with no submission, not counting deadlines that passed before the student's enrollment
+         *     started; `low_performance` — the average of RELEASED grades only (the
          *     gradebook's calculation and weighting) is below `lowGradePercent`, once at least `minReleasedGrades` grades
          *     are released (compared exactly; shown rounded down to one decimal); `inactivity` — no course activity for at
          *     least `inactivityDays` whole days, only while the course is running (published, between its term dates), counted
          *     from the last activity but never from before the course start or the enrollment; `behind_schedule` — the
-         *     completion percentage is more than `paceGapPoints` below the expected pace (the elapsed share of the course's
-         *     dates in whole days); skipped without course dates or tracked activities. Course activity: assignment
+         *     completion percentage is more than `paceGapPoints` below the expected pace: the elapsed share, in whole days,
+         *     of the student's own part of the course (from the later of the term start and their enrollment day to the term
+         *     end); skipped without course dates or tracked activities, or for a student who enrolled after the course ended. Course activity: assignment
          *     submissions, quiz attempts started and submitted (not the automatic close of a time-limited attempt),
          *     completion marks, forum topics and replies written or edited, course messages sent and conversations read,
          *     course announcements read and guided-tutor requests. Level: `high` with two or more signals or with at least
