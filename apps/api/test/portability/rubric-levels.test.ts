@@ -16,13 +16,14 @@ import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
 import type { ImportPreview } from '../../src/portability/course-import.js';
 import { packageContentHash, type CoursePackage } from '../../src/portability/course-package.js';
+import { futureDate } from '../helpers/dates.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { multipartBody } from '../helpers/documents.js';
 
 const PASSWORD = randomBytes(18).toString('base64url');
 const COOKIE = 'ap_session';
 const ORIGIN = 'http://localhost:3000';
-const DUE = '2027-04-30T23:59:00.000Z';
+const DUE = futureDate(120); // AP-QA-10: relative, so the suite never expires.
 const ADMIN = 'admin@academiapath.example';
 const REVIEWER = 'reviewer@academiapath.example';
 type Level = { id: string; title: string; description: string | null; points: number };
