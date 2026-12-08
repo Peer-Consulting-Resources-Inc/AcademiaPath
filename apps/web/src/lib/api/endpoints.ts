@@ -263,8 +263,8 @@ export const api = {
     apiRequest<Section>('PUT', `${course(id)}/sections/${encodeURIComponent(sectionId)}`, { body, csrfToken }),
   reorderSections: (id: string, sectionIds: string[], csrfToken: string) =>
     apiRequest<SectionList>('PUT', `${course(id)}/sections/order`, { body: { sectionIds }, csrfToken }),
-  importEnrollments: (courseId: string, csv: string, apply: boolean, csrfToken: string) =>
-    apiRequest<EnrollmentImportResult>('POST', `${course(courseId)}/enrollments/import`, { body: { csv, apply }, csrfToken }),
+  importEnrollments: (courseId: string, csv: string, options: { apply: boolean; identityConfirmed?: boolean }, csrfToken: string) =>
+    apiRequest<EnrollmentImportResult>('POST', `${course(courseId)}/enrollments/import`, { body: { csv, ...options }, csrfToken }),
 
   // User accounts (administrators). Passwords and activation tokens are never returned by these reads.
   listUsers: (filters: UserFilters, page?: PageRequest) => {

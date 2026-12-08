@@ -201,9 +201,9 @@ describe('demo rehearsal (AP-DEMO-06)', () => {
       await page.locator('#import-course').selectOption(ids.course);
       await page.locator('#import-csv').fill(['email,role', ...STUDENTS.map((s) => `${s.email},student`), `${EMAIL.student},student`].join('\n'));
       await page.getByRole('button', { name: u.preview, exact: true }).click();
-      await page.getByText(u.previewSummary(4, 0, 0)).waitFor();
+      await page.getByText(u.previewSummary(4, 0, 0, 0)).waitFor();
       await page.getByRole('button', { name: u.apply, exact: true }).click();
-      await page.getByText(u.applied(4)).waitFor();
+      await page.getByText(u.applied(4, 0)).waitFor();
       await shot(page, 'b-bulk-enrollment');
     });
     await close(page);

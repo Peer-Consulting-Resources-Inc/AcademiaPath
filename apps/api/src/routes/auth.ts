@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import { auditIp } from '../audit.js';
 import { clientAddress } from '../http/client-address.js';
 import { clearSessionCookie, setSessionCookie } from '../auth/cookies.js';
@@ -58,6 +59,9 @@ async function findOpenInvitation(db: Database, token: string) {
   return row ?? null;
 }
 
+
+/** AP-ENROLL-02 activation limits: attempts per invitation token and per client address, in 15-minute windows. */
+export const ACTIVATION_LIMITS = Object.freeze({ perToken: 10, perAddress: 200, windowMs: 15 * 60_000 });
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
   const { db, config } = app;
@@ -120,19 +124,46 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   // ---- Account activation (pre-authentication, like sign-in: Origin check and rate limit) ----
 
-  const activationRateLimit = (name: string) => ({
-    rateLimit: {
-      max: config.loginRateLimit.max * 2,
-      timeWindow: config.loginRateLimit.windowMs,
-      keyGenerator: (request: FastifyRequest) => `${name}:${clientAddress(request)}`,
+  /**
+   * AP-ENROLL-02: a class activates from one network address (a school NAT), so the limits are per invitation token
+   * (ACTIVATION_LIMITS.perToken) and, more loosely, per client address (AP-SEC-06 clientAddress; perAddress), each
+   * counted separately for the preview and the activation, across all API instances (the shared store). The token is
+   * kept in the key only as a SHA-256 digest (and the store keeps only a digest of the key).
+   */
+  const activationLimits = (name: string, path: string) => ({
+    config: {
+      rateLimit: {
+        max: ACTIVATION_LIMITS.perAddress,
+        timeWindow: ACTIVATION_LIMITS.windowMs,
+        keyGenerator: (request: FastifyRequest) => `${name}:${clientAddress(request)}`,
+      },
     },
+    // After body validation, so the token is known. The plugin applies one limit per request, so this second one is
+    // checked with its lower-level limiter and answers exactly like the plugin's own 429.
+    preHandler: tokenLimit(
+      app.createRateLimit({
+        max: ACTIVATION_LIMITS.perToken,
+        timeWindow: ACTIVATION_LIMITS.windowMs,
+        keyGenerator: (request: FastifyRequest) => `${name}-token:${createHash('sha256').update((request.body as { token: string }).token).digest('hex')}`,
+        sharedRoute: `${app.prefix}${path}`,
+      } as Parameters<typeof app.createRateLimit>[0]),
+    ),
   });
+  const tokenLimit =
+    (limiter: ReturnType<typeof app.createRateLimit>): preHandlerAsyncHookHandler =>
+    async (request, reply) => {
+      const result = await limiter(request);
+      if (!result.isAllowed && result.isExceeded) {
+        reply.header('retry-after', String(result.ttlInSeconds));
+        throw new ApiProblem(429, 'RATE_LIMITED', 'Too many attempts. Try again later.');
+      }
+    };
 
   app.post<{ Body: { token: string } }>(
     '/auth/activation/preview',
     {
       schema: { body: activationPreviewBodySchema, response: { 200: activationPreviewSchema } },
-      config: activationRateLimit('activation-preview'),
+      ...activationLimits('activation-preview', '/auth/activation/preview'),
     },
     async (request) => {
       const invitation = await findOpenInvitation(db, request.body.token);
@@ -143,7 +174,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Body: { token: string; password: string } }>(
     '/auth/activate',
-    { schema: { body: activationBodySchema }, config: activationRateLimit('activation') },
+    { schema: { body: activationBodySchema }, ...activationLimits('activation', '/auth/activate') },
     async (request, reply) => {
       const { token, password } = request.body;
       const invitation = await findOpenInvitation(db, token);

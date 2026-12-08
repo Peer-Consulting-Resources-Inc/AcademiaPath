@@ -349,16 +349,18 @@ describe('web → API request headers through the real web proxy (AP-SEC-06)', (
   });
 
   it('activation and ordinary JSON writes forward the client address', async () => {
-    // Activation is limited per client address (2 × LOGIN_RATE_LIMIT_MAX, 100 here): A uses its attempts, B still has its own.
-    const limit = 2 * Number(process.env.E2E_LOGIN_RATE_LIMIT_MAX);
-    const preview = async (address: string) => {
-      const res = await fetch(`${API}/auth/activation/preview`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, 'x-forwarded-for': address }, body: JSON.stringify({ token: 'y'.repeat(43) }) });
+    // Activation is limited per client address (AP-ENROLL-02: 200 in 15 minutes, besides 10 per link), so each attempt
+    // uses a different (unknown) link: A uses its attempts, B still has its own.
+    const limit = 200;
+    const preview = async (address: string, attempt: number) => {
+      const token = `y${String(attempt).padStart(42, '0')}`;
+      const res = await fetch(`${API}/auth/activation/preview`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, 'x-forwarded-for': address }, body: JSON.stringify({ token }) });
       await res.arrayBuffer();
       return res.status;
     };
-    for (let attempt = 1; attempt <= limit; attempt += 1) assert.equal(await preview('203.0.113.88'), 400, `attempt ${attempt}`);
-    assert.equal(await preview('203.0.113.88'), 429, 'A has used its activation attempts');
-    assert.equal(await preview('203.0.113.89'), 400, 'B has its own');
+    for (let attempt = 1; attempt <= limit; attempt += 1) assert.equal(await preview('203.0.113.88', attempt), 400, `attempt ${attempt}`);
+    assert.equal(await preview('203.0.113.88', limit + 1), 429, 'A has used its activation attempts');
+    assert.equal(await preview('203.0.113.89', 1), 400, 'B has its own');
     // An administrator's ordinary JSON write (creating an account) is audited with the client address.
     await signInFrom({ 'x-forwarded-for': '203.0.113.90' });
     const res = await fetch(`${API}/users`, {

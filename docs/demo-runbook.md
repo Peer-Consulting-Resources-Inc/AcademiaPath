@@ -72,10 +72,12 @@ Times are what a presenter needs at a calm pace. In the automated rehearsal ever
 ### b. Students (administrator, then a new student, 5 min)
 
 1. Sidebar › **Users** › **New user**: **Given name(s)**, **Family name(s)**, **Email** › **Create user**. Repeat for 2–3
-   students. (Bulk enrollment only enrolls accounts that already exist; there is no bulk account creation.)
+   students. (Alternatively, a CSV with `email;given_name;family_name` columns in step 2 creates new student accounts
+   too, and offers their activation links once as a CSV download.)
 2. **Users** › **Bulk enroll (CSV)**: choose the **Course**, and in **CSV rows** paste one email per line (an
-   `email,role` header is allowed), including `student@academiapath.example` › **Preview**. Expected: "N to enroll · 0
-   already enrolled · 0 with errors" › **Apply enrollments**. Expected: "N students enrolled."
+   `email,role` header is allowed), including `student@academiapath.example` › **Preview**. Expected: "N existing to
+   enroll · 0 new accounts · 0 already enrolled · 0 with errors" › **Apply enrollments**. Expected: "N students
+   enrolled."
 3. Activation: **Users** › open one new student › tick "I verified this person's identity and will give them the link
    privately." › **Create a new activation link**. Copy the **Activation link**.
 4. In a private window open the link: **Activate your account** shows the account's email. Type a **New password**

@@ -14,7 +14,7 @@ import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
 import { accountInvitations, auditLog, enrollments, sessions, userCredentials, users, type SystemRole } from '../../src/db/schema/index.js';
 import { isSyntheticAddress, isValidEmail, normalizeEmail } from '../../src/users/accounts.js';
-import { parseEnrollmentCsv } from '../../src/routes/enrollments.js';
+import { parseEnrollmentCsv } from '../../src/users/bulk-onboarding.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 
 const ORIGIN = 'http://localhost:3000';
@@ -51,9 +51,9 @@ describe('pure helpers', () => {
   });
 
   it('parses enrollment CSV rows without dropping any', () => {
-    const rows = parseEnrollmentCsv('email,role\nA@x.example\n\n"b@x.example",student\nnot-an-email\nc@x.example,instructor\nd@x.example,dean\na@x.example\ne@x.example,student,extra');
+    const { rows } = parseEnrollmentCsv('email,role\nA@x.example\n\n"b@x.example",student\nnot-an-email\nc@x.example,instructor\nd@x.example,dean\na@x.example\ne@x.example,student,extra');
     assert.deepEqual(
-      rows.map((r) => [r.line, r.outcome, r.errorCode]),
+      rows.map((r) => [r.line, r.errorCode ? 'error' : 'create', r.errorCode]),
       [
         [2, 'create', null],
         [4, 'create', null],
@@ -564,16 +564,15 @@ describe('user management API (PostgreSQL)', { skip: testServerUrl ? false : 'TE
     assert.equal(stillActive!.isActive, true);
   });
 
-  it('rate limits activation attempts per client address', async () => {
-    const limited = makeApp({ LOGIN_RATE_LIMIT_MAX: '1' });
+  it('rate limits activation attempts per token (AP-ENROLL-02: 10 per 15 minutes)', async () => {
+    const limited = makeApp();
     try {
-      // AP-P1-CLOSE: attempts are counted across instances (in the database), so this file's other activation
-      // requests from the default address would count here too; this client has its own address.
-      const attempt = () =>
-        limited.inject({ method: 'POST', url: '/api/v1/auth/activation/preview', headers: { origin: ORIGIN }, payload: { token: 'y'.repeat(43) }, remoteAddress: '198.51.100.31' });
-      expectProblem(await attempt(), 400, 'INVITATION_INVALID');
-      expectProblem(await attempt(), 400, 'INVITATION_INVALID');
-      assert.equal((await attempt()).statusCode, 429);
+      // AP-P1-CLOSE: attempts are counted across instances (in the database); this client has its own address.
+      const attempt = (token: string) =>
+        limited.inject({ method: 'POST', url: '/api/v1/auth/activation/preview', headers: { origin: ORIGIN }, payload: { token }, remoteAddress: '198.51.100.31' });
+      for (let i = 0; i < 10; i += 1) expectProblem(await attempt('y'.repeat(43)), 400, 'INVITATION_INVALID');
+      assert.equal((await attempt('y'.repeat(43))).statusCode, 429);
+      expectProblem(await attempt('v'.repeat(43)), 400, 'INVITATION_INVALID');
     } finally {
       await limited.close();
     }
@@ -664,8 +663,8 @@ describe('user management API (PostgreSQL)', { skip: testServerUrl ? false : 'TE
     assert.deepEqual(
       preview.json().rows.map((r: { line: number; outcome: string; errorCode: string | null }) => [r.line, r.outcome, r.errorCode]),
       [
-        [2, 'create', null],
-        [3, 'create', null],
+        [2, 'enroll', null],
+        [3, 'enroll', null],
         [4, 'unchanged', null],
         [5, 'error', 'DUPLICATE_ROW'],
         [6, 'error', 'INVALID_EMAIL'],
@@ -676,7 +675,7 @@ describe('user management API (PostgreSQL)', { skip: testServerUrl ? false : 'TE
         [11, 'error', 'ROLE_NOT_ALLOWED'],
       ],
     );
-    assert.deepEqual(preview.json().summary, { total: 10, create: 2, unchanged: 1, errors: 7 });
+    assert.deepEqual(preview.json().summary, { total: 10, enroll: 2, createAccount: 0, unchanged: 1, errors: 7 });
 
     const countA = async () => (await database.pool.query('SELECT count(*)::int AS n FROM enrollments WHERE course_id = $1', [course.a.id])).rows[0].n;
     const beforeApply = await countA();
@@ -686,11 +685,11 @@ describe('user management API (PostgreSQL)', { skip: testServerUrl ? false : 'TE
     const clean = [p1!.email, `${p2!.email},student`, p3!.email].join('\r\n');
     const applied = await call('POST', `/courses/${course.a.id}/enrollments/import`, admin, { csv: clean, apply: true });
     assert.equal(applied.statusCode, 200, applied.body);
-    assert.deepEqual([applied.json().applied, applied.json().summary], [true, { total: 3, create: 2, unchanged: 1, errors: 0 }]);
+    assert.deepEqual([applied.json().applied, applied.json().summary], [true, { total: 3, enroll: 2, createAccount: 0, unchanged: 1, errors: 0 }]);
     assert.equal(await countA(), beforeApply + 2);
-    assert.ok((await audits('enrollments.imported')).some((a) => a.entity === course.a.id && (a.metadata as { after: { created: number } }).after.created === 2));
+    assert.ok((await audits('enrollments.imported')).some((a) => a.entity === course.a.id && (a.metadata as { after: { enrolled: number } }).after.enrolled === 2));
     const rerun = (await call('POST', `/courses/${course.a.id}/enrollments/import`, admin, { csv: clean, apply: true })).json();
-    assert.deepEqual(rerun.summary, { total: 3, create: 0, unchanged: 3, errors: 0 }, 'repeatable');
+    assert.deepEqual(rerun.summary, { total: 3, enroll: 0, createAccount: 0, unchanged: 3, errors: 0 }, 'repeatable');
 
     expectProblem(await call('POST', '/courses/00000000-0000-4000-8000-000000000000/enrollments/import', admin, { csv: clean }), 404, 'NOT_FOUND');
     const tooMany = Array.from({ length: 501 }, (_, i) => `bulk${i}@academiapath.example`).join('\n');

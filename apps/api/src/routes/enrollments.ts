@@ -1,6 +1,9 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../audit.js';
+import { getAuth } from '../auth/hooks.js';
+import type { Database } from '../db/client.js';
 import { getPgError } from '../db/errors.js';
 import {
   assignmentSubmissions,
@@ -16,8 +19,10 @@ import {
   studentGroupMembers,
 } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
-import { isValidEmail, normalizeEmail } from '../users/accounts.js';
+import { activationPath, isSyntheticAddress, issueInvitation } from '../users/accounts.js';
+import { activationLinksCsv, ImportFileError, MAX_IMPORT_ROWS, parseEnrollmentCsv, type ActivationLink, type ImportField, type ParsedFile, type ParsedRow } from '../users/bulk-onboarding.js';
 import { courseIdParamsSchema, enrollmentSchema } from './course-schemas.js';
+import { auditInvitation } from './users.js';
 import {
   enrollmentImportBodySchema,
   enrollmentImportResultSchema,
@@ -27,60 +32,79 @@ import {
 } from './user-schemas.js';
 
 type EnrollmentParams = { id: string; enrollmentId: string };
-type ImportRow = { line: number; email: string; role: string | null; outcome: 'create' | 'unchanged' | 'error'; errorCode: ImportErrorCode | null };
-
-export const MAX_IMPORT_ROWS = 500;
-const COURSE_ROLES = new Set<string>(['design_team', 'instructor', 'non_editing_instructor', 'student']);
+type Outcome = 'enroll' | 'create_account' | 'unchanged' | 'error';
+type PlannedRow = ParsedRow & { outcome: Outcome; userId?: string };
+type ImportBody = { csv: string; apply: boolean; identityConfirmed: boolean };
 
 const enrollmentNotFound = () => new ApiProblem(404, 'NOT_FOUND', 'Enrollment not found.');
+/** New accounts without a preferred_language get the institution's language (the users table default). */
+const DEFAULT_LOCALE = 'es' as const;
 
-/** Strips optional surrounding double quotes from a simple CSV field. */
-const unquote = (value: string) => {
-  const trimmed = value.trim();
-  return trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"') ? trimmed.slice(1, -1).trim() : trimmed;
-};
-
-/** Parses `email[,role]` lines (optional `email,role` header, blank lines ignored) without dropping any row. */
-export function parseEnrollmentCsv(csv: string): ImportRow[] {
-  const rows: ImportRow[] = [];
-  const seen = new Set<string>();
-  let headerChecked = false;
-  csv.split(/\r?\n/).forEach((text, index) => {
-    const line = index + 1;
-    if (!text.trim()) return;
-    const fields = text.split(',').map(unquote);
-    if (!headerChecked) {
-      headerChecked = true;
-      if (fields[0]?.toLowerCase() === 'email' && (fields.length === 1 || fields[1]?.toLowerCase() === 'role')) return;
-    }
-    const email = normalizeEmail(fields[0] ?? '');
-    const roleText = fields[1]?.trim().toLowerCase() || null;
-    const error = (errorCode: ImportErrorCode) => rows.push({ line, email: fields[0] ?? '', role: roleText, outcome: 'error', errorCode });
-    if (fields.length > 2) return void error('INVALID_ROW');
-    if (!isValidEmail(email)) return void error('INVALID_EMAIL');
-    if (roleText !== null && !COURSE_ROLES.has(roleText)) return void error('INVALID_ROLE');
-    // Staff roles grant content and grading permissions: they are assigned one person at a time.
-    if (roleText !== null && roleText !== 'student') return void error('ROLE_NOT_ALLOWED');
-    if (seen.has(email)) return void error('DUPLICATE_ROW');
-    seen.add(email);
-    rows.push({ line, email, role: 'student', outcome: 'create', errorCode: null });
-  });
-  return rows;
-}
-
-const summarize = (rows: ImportRow[]) => ({
+const summarize = (rows: PlannedRow[]) => ({
   total: rows.length,
-  create: rows.filter((r) => r.outcome === 'create').length,
+  enroll: rows.filter((r) => r.outcome === 'enroll').length,
+  createAccount: rows.filter((r) => r.outcome === 'create_account').length,
   unchanged: rows.filter((r) => r.outcome === 'unchanged').length,
   errors: rows.filter((r) => r.outcome === 'error').length,
 });
+
+/**
+ * Decides each valid row against the database: an existing account is enrolled (or is already enrolled, or cannot be),
+ * a missing one is created when the file has names for it. Columns other than the email are ignored for existing
+ * accounts (an import never changes an account).
+ */
+async function planRows(executor: Pick<Database, 'select'>, courseId: string, parsed: ParsedFile): Promise<PlannedRow[]> {
+  const valid = parsed.rows.filter((r) => !r.errorCode);
+  const emails = valid.map((r) => r.email);
+  const known = emails.length
+    ? await executor
+        .select({ email: sql<string>`lower(${users.email})`, id: users.id, isActive: users.isActive, role: enrollments.role, status: enrollments.status })
+        .from(users)
+        .leftJoin(enrollments, and(eq(enrollments.userId, users.id), eq(enrollments.courseId, courseId)))
+        .where(sql`lower(${users.email}) IN (${sql.join(emails.map((e) => sql`${e}`), sql`, `)})`)
+    : [];
+  const byEmail = new Map(known.map((k) => [k.email, k]));
+  const ids = valid.map((r) => r.institutionalId).filter((id): id is string => Boolean(id));
+  const taken = new Set(
+    ids.length ? (await executor.select({ id: users.institutionalId }).from(users).where(inArray(users.institutionalId, ids))).map((row) => row.id) : [],
+  );
+  const idsInFile = new Set<string>();
+  return parsed.rows.map((row): PlannedRow => {
+    if (row.errorCode) return { ...row, outcome: 'error' };
+    const fail = (errorCode: ImportErrorCode, errorField: ImportField): PlannedRow => ({ ...row, outcome: 'error', errorCode, errorField });
+    const match = byEmail.get(row.email);
+    if (match) {
+      if (!match.isActive) return fail('USER_INACTIVE', 'email');
+      if (match.role !== null && match.role !== 'student') return fail('ROLE_CONFLICT', 'email');
+      if (match.role === 'student' && match.status !== 'active') return fail('ENROLLMENT_INACTIVE', 'email');
+      if (match.role === 'student') return { ...row, outcome: 'unchanged' };
+      return { ...row, outcome: 'enroll', userId: match.id };
+    }
+    // A file without name columns (the original email[,role] format) only enrolls existing accounts.
+    if (!parsed.hasNameColumns) return fail('USER_NOT_FOUND', 'email');
+    if (!row.givenName) return fail('NAME_REQUIRED', 'given_name');
+    if (!row.familyName) return fail('NAME_REQUIRED', 'family_name');
+    if (row.institutionalId) {
+      if (taken.has(row.institutionalId) || idsInFile.has(row.institutionalId)) return fail('INSTITUTIONAL_ID_TAKEN', 'institutional_id');
+      idsInFile.add(row.institutionalId);
+    }
+    return { ...row, outcome: 'create_account' };
+  });
+}
+
+/** The activation links file name: course code and local date and time, e.g. activation-links-ITIL-2026-2-20261208-1530.csv. */
+function linksFilename(courseCode: string, at: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(at);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `activation-links-${courseCode.replace(/[^A-Za-z0-9-]/g, '')}-${part('year')}${part('month')}${part('day')}-${part('hour')}${part('minute')}.csv`;
+}
 
 /**
  * Administrator enrollment management beyond `POST /courses/:id/enrollments` (in courses.ts): changing a
  * course role or status, and a validated, previewable CSV import of student enrollments.
  */
 export const enrollmentRoutes: FastifyPluginAsync = async (app) => {
-  const { db } = app;
+  const { db, config } = app;
   const adminWrite = { preValidation: [app.requireAuth, app.requireCsrf, app.requireAdministrator] };
 
   app.addHook('onSend', async (_request, reply, payload) => {
@@ -180,67 +204,120 @@ export const enrollmentRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.post<{ Params: { id: string }; Body: { csv: string; apply: boolean } }>(
+  /**
+   * AP-ENROLL-02 bulk student onboarding (administrators only, like every enrollment change). Preview plans each row
+   * and changes nothing. Apply re-plans inside one transaction and either does everything or nothing: it creates the
+   * missing accounts (students, `user` system role), enrolls every row, issues the new accounts' activation links
+   * through ACCOUNT_INVITATION_DELIVERY, and records one summary audit (counts and the file's SHA-256, never emails)
+   * next to the usual per-account, per-enrollment and per-link records (never a token). Issued links come back once,
+   * in `activationLinks` (a CSV file for the administrator); only their hashes are stored. Re-applying the same file
+   * changes nothing and records nothing.
+   */
+  app.post<{ Params: { id: string }; Body: ImportBody }>(
     '/courses/:id/enrollments/import',
     { ...adminWrite, schema: { params: courseIdParamsSchema, body: enrollmentImportBodySchema, response: { 200: enrollmentImportResultSchema } } },
-    async (request) => {
-      const [course] = await db.select({ id: courses.id }).from(courses).where(eq(courses.id, request.params.id));
+    async (request, reply) => {
+      // The apply response can carry activation links: no browser or proxy may keep a copy (like the user routes).
+      reply.header('cache-control', 'no-store');
+      const [course] = await db.select({ id: courses.id, code: courses.code }).from(courses).where(eq(courses.id, request.params.id));
       if (!course) throw new ApiProblem(404, 'NOT_FOUND', 'Course not found.');
-      const parsed = parseEnrollmentCsv(request.body.csv);
-      if (parsed.length > MAX_IMPORT_ROWS) {
+      let parsed: ParsedFile;
+      try {
+        parsed = parseEnrollmentCsv(request.body.csv);
+      } catch (error) {
+        if (error instanceof ImportFileError) throw new ApiProblem(422, error.code, error.message);
+        throw error;
+      }
+      if (parsed.rows.length > MAX_IMPORT_ROWS) {
         throw new ApiProblem(422, 'IMPORT_TOO_LARGE', `Import at most ${MAX_IMPORT_ROWS} rows at a time.`);
       }
-
-      const validate = async (executor: Pick<typeof db, 'select'>) => {
-        const emails = parsed.filter((r) => r.outcome !== 'error').map((r) => r.email);
-        const known = emails.length
-          ? await executor
-              .select({ email: sql<string>`lower(${users.email})`, id: users.id, isActive: users.isActive, role: enrollments.role, status: enrollments.status })
-              .from(users)
-              .leftJoin(enrollments, and(eq(enrollments.userId, users.id), eq(enrollments.courseId, course.id)))
-              .where(sql`lower(${users.email}) IN (${sql.join(emails.map((e) => sql`${e}`), sql`, `)})`)
-          : [];
-        const byEmail = new Map(known.map((k) => [k.email, k]));
-        const rows = parsed.map((row): ImportRow & { userId?: string } => {
-          if (row.outcome === 'error') return row;
-          const match = byEmail.get(row.email);
-          const fail = (errorCode: ImportErrorCode) => ({ ...row, outcome: 'error' as const, errorCode });
-          if (!match) return fail('USER_NOT_FOUND');
-          if (!match.isActive) return fail('USER_INACTIVE');
-          if (match.role !== null && match.role !== 'student') return fail('ROLE_CONFLICT');
-          if (match.role === 'student' && match.status !== 'active') return fail('ENROLLMENT_INACTIVE');
-          if (match.role === 'student') return { ...row, outcome: 'unchanged' };
-          return { ...row, userId: match.id };
-        });
-        return rows;
-      };
-
-      const report = (rows: Array<ImportRow & { userId?: string }>, applied: boolean) => ({
+      const delivery = config.accounts.invitationDelivery;
+      type Invitations = { status: 'issued' | 'disabled' | 'synthetic_only'; issued: number; notIssued: number } | null;
+      type Links = { filename: string; count: number; expiresAt: Date; csv: string } | null;
+      const report = (rows: PlannedRow[], applied: boolean, invitations: Invitations = null, activationLinks: Links = null) => ({
         applied,
-        rows: rows.map(({ userId: _userId, ...row }) => row),
+        delivery,
+        rows: rows.map((row) => ({
+          line: row.line,
+          email: row.email,
+          givenName: row.givenName,
+          familyName: row.familyName,
+          role: row.outcome === 'error' ? null : 'student',
+          outcome: row.outcome,
+          errorCode: row.errorCode,
+          errorField: row.errorField,
+        })),
         summary: summarize(rows),
+        invitations,
+        activationLinks,
       });
 
-      if (!request.body.apply) return report(await validate(db), false);
+      if (!request.body.apply) return report(await planRows(db, course.id, parsed), false);
 
       try {
         return await db.transaction(async (tx) => {
-          const rows = await validate(tx);
+          const rows = await planRows(tx, course.id, parsed);
           const errors = rows.filter((r) => r.outcome === 'error').length;
           if (errors > 0) {
             throw new ApiProblem(422, 'IMPORT_HAS_ERRORS', `${errors} row(s) have errors, so nothing was applied. Preview the file to see them.`);
           }
-          const toCreate = rows.filter((r) => r.outcome === 'create' && r.userId);
-          for (const row of toCreate) {
-            const [created] = await tx.insert(enrollments).values({ courseId: course.id, userId: row.userId!, role: 'student' }).returning();
-            if (!created) throw new Error('Enrollment was not created');
+          const creating = rows.filter((r) => r.outcome === 'create_account');
+          if (creating.length && delivery === 'administrator_handoff' && request.body.identityConfirmed !== true) {
+            throw new ApiProblem(
+              422,
+              'INVITATION_CONFIRMATION_REQUIRED',
+              "Confirm that you verified these people's identities and will give each of them their activation link privately.",
+            );
+          }
+          const changing = rows.filter((r) => r.outcome === 'create_account' || r.outcome === 'enroll');
+          if (!changing.length) return report(rows, true);
+
+          const auth = getAuth(request);
+          const issued: ActivationLink[] = [];
+          let notIssued = 0;
+          const origin = typeof request.headers.origin === 'string' && config.allowedOrigins.includes(request.headers.origin) ? request.headers.origin : config.allowedOrigins[0]!;
+          for (const row of creating) {
+            const values = {
+              email: row.email,
+              givenName: row.givenName!,
+              familyName: row.familyName!,
+              institutionalId: row.institutionalId,
+              systemRole: 'user' as const,
+              preferredLocale: row.preferredLocale ?? DEFAULT_LOCALE,
+              isActive: true,
+            };
+            const [created] = await tx.insert(users).values(values).returning({ id: users.id });
+            if (!created) throw new Error('User was not created');
+            row.userId = created.id;
+            const { institutionalId, ...audited } = values;
+            await recordAudit(tx, request, {
+              action: 'user.created',
+              entityType: 'user',
+              entityId: created.id,
+              before: null,
+              after: { ...audited, ...(institutionalId ? { institutionalId } : {}), source: 'csv_import' },
+            });
+          }
+          for (const row of changing) {
+            const [enrollment] = await tx.insert(enrollments).values({ courseId: course.id, userId: row.userId!, role: 'student' }).returning();
+            if (!enrollment) throw new Error('Enrollment was not created');
             await recordAudit(tx, request, {
               action: 'enrollment.created',
               entityType: 'enrollment',
-              entityId: created.id,
+              entityId: enrollment.id,
               before: null,
-              after: { courseId: course.id, userId: created.userId, role: created.role, status: created.status, source: 'csv_import' },
+              after: { courseId: course.id, userId: enrollment.userId, role: enrollment.role, status: enrollment.status, source: 'csv_import' },
             });
+          }
+          for (const row of creating) {
+            // The same rules as one account: never with delivery disabled; local links only for synthetic addresses.
+            if (delivery === 'disabled' || (delivery === 'local_link' && !isSyntheticAddress(row.email))) {
+              notIssued += 1;
+              continue;
+            }
+            const invitation = await issueInvitation(tx, { userId: row.userId!, createdByUserId: auth.user.id, ttlHours: config.accounts.invitationTtlHours });
+            await auditInvitation(tx, request, row.userId!, invitation, delivery);
+            issued.push({ email: row.email, givenName: row.givenName!, familyName: row.familyName!, link: `${origin}${activationPath(invitation.token)}`, expiresAt: invitation.expiresAt });
           }
           const summary = summarize(rows);
           await recordAudit(tx, request, {
@@ -248,14 +325,33 @@ export const enrollmentRoutes: FastifyPluginAsync = async (app) => {
             entityType: 'course',
             entityId: course.id,
             before: null,
-            after: { created: summary.create, unchanged: summary.unchanged, total: summary.total },
+            after: {
+              enrolled: changing.length,
+              accountsCreated: creating.length,
+              unchanged: summary.unchanged,
+              total: summary.total,
+              invitationsIssued: issued.length,
+              delivery,
+              fileSha256: createHash('sha256').update(request.body.csv, 'utf8').digest('hex'),
+            },
           });
-          return report(rows, true);
+          const invitations: Invitations = creating.length
+            ? { status: delivery === 'disabled' ? 'disabled' : issued.length ? 'issued' : 'synthetic_only', issued: issued.length, notIssued }
+            : null;
+          const links: Links = issued.length
+            ? {
+                filename: linksFilename(course.code, app.now(), config.institution.timeZone),
+                count: issued.length,
+                expiresAt: issued[0]!.expiresAt,
+                csv: activationLinksCsv(issued, parsed.delimiter),
+              }
+            : null;
+          return report(rows, true, invitations, links);
         });
       } catch (error) {
-        // A concurrent enrollment made a validated row stale: the whole import rolled back.
+        // A concurrent change (an account or enrollment created meanwhile) made a planned row stale: all rolled back.
         if (getPgError(error)?.code === '23505') {
-          throw new ApiProblem(409, 'IMPORT_CONFLICT', 'Enrollments changed while importing; nothing was applied. Preview again.');
+          throw new ApiProblem(409, 'IMPORT_CONFLICT', 'Accounts or enrollments changed while importing; nothing was applied. Preview again.');
         }
         throw error;
       }
