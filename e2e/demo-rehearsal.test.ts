@@ -17,8 +17,8 @@
  *
  * English throughout, with Spanish spot checks. It records how long each step and each page took and every browser
  * console error, and fails on console errors. Everything it creates uses a unique DEMO-… code and synthetic
- * @academiapath.example accounts; the demo accounts are only used, never changed. External links never leave the
- * machine (the Meet and recording links are answered locally).
+ * @academiapath.example accounts; the demo accounts are only used, never changed, and every enrollment in the course is
+ * made inactive at the end. External links never leave the machine (the Meet and recording links are answered locally).
  */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -27,7 +27,7 @@ import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { makeDocx, makePdf } from '../apps/api/test/helpers/documents.ts';
 import { joinPhase, startsSoon } from '../apps/web/src/components/communications/joinWindow.ts';
-import { apiGet, BASE, context, EMAIL, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
+import { apiGet, apiWrite, BASE, context, EMAIL, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
 
 const EN = MESSAGES.en;
 const TAG = Date.now().toString(36).toUpperCase();
@@ -113,6 +113,14 @@ before(async () => {
 });
 after(async () => {
   await browser?.close();
+  // Like every isolated course of the suite: its enrollments are made inactive, so no later test (for example the
+  // instructor dashboard's request budget) sees the demo accounts in this extra course.
+  if (ids.course) {
+    const roster = await apiGet<{ items: Array<{ id: string; status: string }> }>('admin', `/courses/${ids.course}/enrollments?limit=100`);
+    for (const enrollment of roster.items.filter((item) => item.status === 'active')) {
+      await apiWrite('admin', 'PUT', `/courses/${ids.course}/enrollments/${enrollment.id}`, { status: 'inactive' });
+    }
+  }
   const slow = loads.filter((load) => load.seconds > 2);
   const report = { tag: TAG, timings, loads, slowPages: slow, consoleErrors, failedRequests };
   if (process.env.DEMO_REHEARSAL_REPORT) await writeFile(process.env.DEMO_REHEARSAL_REPORT, JSON.stringify(report, null, 2));
