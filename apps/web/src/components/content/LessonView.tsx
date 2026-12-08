@@ -149,7 +149,7 @@ function LessonContent({ courseId, activityId, user }: { courseId: string; activ
         {/* The guided tutor studies the approved version of lessons and documents (the API enforces access). */}
         {abilities.tutor && (activity.type === 'page' || activity.type === 'file') && (activity.review === null || activity.review.status === 'approved' || activity.liveVersion !== null) ? (
           <Link href={`/courses/${courseId}/tutor?activity=${activity.id}`} className={buttonClasses({ variant: 'secondary', size: 'sm', className: 'mt-3' })}>
-            {t.tutor.askAboutLesson}
+            {activity.type === 'file' ? t.tutor.askAboutDocument : t.tutor.askAboutLesson}
           </Link>
         ) : null}
       </div>
