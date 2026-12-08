@@ -13,12 +13,14 @@ import type { Browser, Page } from 'playwright';
 import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale } from './support.ts';
 
 const TAG = Date.now().toString(36).toLowerCase();
+// The accounts this file creates sort after the demo accounts (like the ZZ- course codes): the user list is ordered by
+// email, 20 per page, and later files expect the demo accounts on its first page.
 const NEW = [
-  { email: `ana.onb.${TAG}@academiapath.example`, given: 'Ana', family: 'Quispe Mamani', language: 'es' },
-  { email: `luis.onb.${TAG}@academiapath.example`, given: 'Luis', family: 'Huamán', language: 'es' },
-  { email: `mary.onb.${TAG}@academiapath.example`, given: 'Mary', family: 'Smith', language: 'en' },
+  { email: `zz.onb.ana.${TAG}@academiapath.example`, given: 'Ana', family: 'Quispe Mamani', language: 'es' },
+  { email: `zz.onb.luis.${TAG}@academiapath.example`, given: 'Luis', family: 'Huamán', language: 'es' },
+  { email: `zz.onb.mary.${TAG}@academiapath.example`, given: 'Mary', family: 'Smith', language: 'en' },
 ];
-const EXISTING = `existing.onb.${TAG}@academiapath.example`;
+const EXISTING = `zz.onb.existing.${TAG}@academiapath.example`;
 let browser: Browser;
 let course: Awaited<ReturnType<typeof isolatedCourse>>;
 let courseCode = '';
@@ -127,7 +129,7 @@ describe('bulk student onboarding (AP-ENROLL-02)', () => {
     const u = MESSAGES.es.users;
     const page = await adminPage('es');
     await page.locator('#import-course').selectOption(course.courseId);
-    await page.locator('#import-csv').fill(`email;given_name;family_name\nnuevo.sin.apellido.${TAG}@academiapath.example;Nuevo;\n${NEW[1]!.email};;`);
+    await page.locator('#import-csv').fill(`email;given_name;family_name\nzz.onb.nuevo.${TAG}@academiapath.example;Nuevo;\n${NEW[1]!.email};;`);
     await page.getByRole('button', { name: u.preview, exact: true }).click();
     await page.getByRole('heading', { name: u.previewSummary(0, 0, 1, 1) }).waitFor();
     const problem = page.locator('[data-import-row="2"]');
