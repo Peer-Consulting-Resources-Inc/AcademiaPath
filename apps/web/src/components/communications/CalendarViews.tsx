@@ -35,7 +35,7 @@ import {
   todayIn,
   wallTimeToInstant,
 } from './communicationDisplay';
-import { isGoogleMeet, joinPhase, linkHost } from './joinWindow';
+import { isGoogleMeet, joinPhase, linkHost, startsSoon } from './joinWindow';
 
 type Load<T> = { status: 'loading' } | { status: 'not-found' } | { status: 'error'; message: string } | { status: 'ready'; data: T };
 const WINDOW_DAYS = 30;
@@ -306,10 +306,11 @@ function JoinLink({ event, joinUrl, staff, now }: { event: CalendarEvent; joinUr
     </a>
   );
   if (phase === 'open') {
+    const soon = startsSoon(event, now);
     return (
-      <div className="flex flex-wrap items-center gap-2" data-join-state="open">
+      <div className="flex flex-wrap items-center gap-2" data-join-state="open" data-join-live={soon ? 'soon' : 'live'}>
         {link(true)}
-        <Badge tone="success">{s.joinOpen}</Badge>
+        <Badge tone="success">{soon ? s.joinSoon : s.joinOpen}</Badge>
       </div>
     );
   }

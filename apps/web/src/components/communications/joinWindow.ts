@@ -29,6 +29,15 @@ export function joinPhase(event: JoinTiming, now: Date): JoinPhase {
   return at < Date.parse(event.endsAt) ? 'open' : 'ended';
 }
 
+/**
+ * AP-DEMO-06: inside the join window but before the start (the 15 minutes early), so the badge says "starting soon"
+ * rather than "live now". All-day sessions are live for their whole dates.
+ */
+export function startsSoon(event: JoinTiming, now: Date): boolean {
+  if (event.allDay && event.startDate && event.endDate) return false;
+  return joinPhase(event, now) === 'open' && now.getTime() < Date.parse(event.startsAt);
+}
+
 /** A Google Meet link: its host is exactly meet.google.com. */
 export function isGoogleMeet(url: string): boolean {
   try {

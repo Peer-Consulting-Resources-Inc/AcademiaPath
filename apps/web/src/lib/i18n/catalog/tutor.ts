@@ -52,6 +52,7 @@ const en = {
   correctAnswer: 'correct answer',
   restart: 'Start over',
   askAboutLesson: 'Ask the guided tutor about this lesson',
+  askAboutDocument: 'Ask the guided tutor about this document',
 };
 
 export type TutorMessages = typeof en;
@@ -106,6 +107,7 @@ const es: TutorMessages = {
   correctAnswer: 'respuesta correcta',
   restart: 'Empezar de nuevo',
   askAboutLesson: 'Preguntar al tutor guiado sobre esta lección',
+  askAboutDocument: 'Preguntar al tutor guiado sobre este documento',
 };
 
 export const tutor = { en, es };

@@ -600,7 +600,7 @@ export function SubjectPanel({ subjectId, program, term, offerings, onChanged }:
                     {h.openCourse}
                     <span className="sr-only"> {course.code}</span>
                   </Link>
-                  <Link href="/admin/courses" className={buttonClasses({ variant: 'ghost', size: 'sm' })}>
+                  <Link href={`/admin/courses/${course.id}`} className={buttonClasses({ variant: 'ghost', size: 'sm' })}>
                     {h.enrollments}
                     <span className="sr-only"> {h.forCourse(course.code)}</span>
                   </Link>

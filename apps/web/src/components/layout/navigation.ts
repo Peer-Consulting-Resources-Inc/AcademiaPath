@@ -79,7 +79,8 @@ export function buildNavigation(
     const base = `/courses/${courseId}`;
     const items: NavItem[] = [{ href: base, label: t.nav.courseContent, exact: true, activeFor: [`${base}/activities`, `${base}/attempts`] }];
     // Announcements and calendar: every course role (students see published items only) and administrators.
-    items.push({ href: `${base}/announcements`, label: t.nav.announcements }, { href: `${base}/calendar`, label: t.nav.calendar });
+    // AP-DEMO-06: named after the course, so they differ from the institution-wide Announcements and Calendar above.
+    items.push({ href: `${base}/announcements`, label: t.nav.courseAnnouncements }, { href: `${base}/calendar`, label: t.nav.courseCalendar });
     // Class recordings (AP-MEET-01): the same roles; students see the recordings of published sessions only.
     items.push({ href: `${base}/recordings`, label: t.nav.classRecordings });
     // Rubric templates (AP-RUBRIC-02): the course's assignment authors (instructors, the design team) and administrators.
