@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.47.0
+  version: 0.48.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -268,6 +268,8 @@ tags:
     description: The signed-in user
   - name: Users
     description: Account administration (administrators only)
+  - name: Audit
+    description: The audit log, read-only (administrators only)
   - name: Academic structure
     description: Programs, terms and versioned course templates (administrators only)
   - name: Courses
@@ -623,6 +625,211 @@ paths:
                 $ref: "#/components/schemas/MyProgressList"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/audit-log:
+    get:
+      operationId: listAuditLog
+      summary: List audit log entries
+      description: |
+        AP-AUDIT-01. Administrators only (every course role gets 403 `FORBIDDEN`; there is no course-level viewer).
+        Newest first by time, then id, with a stable cursor. The date range is required, in calendar days of the
+        institution time zone, and covers at most 366 days (422 `RANGE_INVALID` otherwise, or when `to` is before
+        `from`). Filters combine. Each entry names its actor, its course (when it has one) and the client IP address.
+        Before/after data is only in `GET /audit-log/{id}`.
+      tags: [Audit]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First calendar day (institution time zone), included.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: Last calendar day (institution time zone), included; at most 366 days after `from` counting both.
+          schema:
+            type: string
+            format: date
+        - name: actorId
+          in: query
+          description: Only entries by this user.
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          description: Only these actions (repeat the parameter for several, at most 20).
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            uniqueItems: true
+            items:
+              $ref: "#/components/schemas/AuditAction"
+        - name: entityType
+          in: query
+          description: Only entries about this kind of entity (for example `activity`, `assignment_submission`).
+          schema:
+            type: string
+            pattern: "^[a-z][a-z_]{0,63}$"
+        - name: entityId
+          in: query
+          description: Only entries about this entity; requires `entityType`.
+          schema:
+            type: string
+            format: uuid
+        - name: courseId
+          in: query
+          description: |
+            Only entries of this course: the course itself, entries that recorded its id, and entries about one of
+            its entities (activities, submissions, grades, quiz attempts, enrollments, ...).
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of entries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditLogPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/audit-log/export.csv:
+    get:
+      operationId: exportAuditLog
+      summary: Export audit log entries as CSV
+      description: |
+        AP-AUDIT-01. Administrators only. The same filters as the list, without pagination, at most 10,000 rows:
+        when more would match, 422 `EXPORT_TOO_LARGE` and nothing is exported. Columns, in this order:
+        `created_at` (institution time zone, with its offset), `actor_name`, `actor_email`, `action`, `entity_type`,
+        `entity_id`, `course_code`, `ip_address`, `before`, `after`, `context` (the last three as JSON, redacted as
+        in the detail). UTF-8 with a byte order mark, every field quoted, CRLF line ends; text that a spreadsheet
+        could run as a formula (starting with `=`, `+`, `-`, `@`, tab or carriage return) is prefixed with an
+        apostrophe. `Cache-Control: no-store`. Audited as `audit_log.exported` with the filters and the row count
+        only.
+      tags: [Audit]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First calendar day (institution time zone), included.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: Last calendar day (institution time zone), included; at most 366 days after `from` counting both.
+          schema:
+            type: string
+            format: date
+        - name: actorId
+          in: query
+          description: Only entries by this user.
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          description: Only these actions (repeat the parameter for several, at most 20).
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            uniqueItems: true
+            items:
+              $ref: "#/components/schemas/AuditAction"
+        - name: entityType
+          in: query
+          description: Only entries about this kind of entity (for example `activity`, `assignment_submission`).
+          schema:
+            type: string
+            pattern: "^[a-z][a-z_]{0,63}$"
+        - name: entityId
+          in: query
+          description: Only entries about this entity; requires `entityType`.
+          schema:
+            type: string
+            format: uuid
+        - name: courseId
+          in: query
+          description: |
+            Only entries of this course: the course itself, entries that recorded its id, and entries about one of
+            its entities (activities, submissions, grades, quiz attempts, enrollments, ...).
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The entries as a CSV file (`Content-Disposition` attachment, `audit-log-YYYYMMDD-YYYYMMDD.csv`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            text/csv:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/audit-log/{id}:
+    get:
+      operationId: getAuditLogEntry
+      summary: Get one audit log entry with its before/after data
+      description: |
+        AP-AUDIT-01. Administrators only. `before`, `after` and `context` (any other recorded data, such as a
+        sign-in's session id) are shown redacted: free text (`feedback`, `comment`, `comments`, `reason`,
+        `revocationReason`, `note`, `notes`) and anything token-, password-, secret-, credential- or API-key-like
+        appear as `[redacted]`. Since AP-AUDIT-01 grading, review and revocation entries store lengths
+        (`feedbackLength`, `commentLength`, `reasonLength`) instead of text; older entries are never rewritten.
+      tags: [Audit]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The entry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditLogEntryDetail"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/users:
     get:
       operationId: listUsers
@@ -8163,7 +8370,9 @@ components:
         `GRADE_CATEGORY_DUPLICATE`, `GRADE_CATEGORY_ACTIVITY_DUPLICATE`, `GRADE_CATEGORY_ACTIVITY_INVALID`,
         `GRADE_WEIGHTS_INVALID` or `GRADE_RELEASE_DUPLICATE`; or a certificate rule:
         `CERTIFICATE_POLICY_INVALID` or `CERTIFICATE_NOT_ELIGIBLE`; or an announcement or calendar rule:
-        `PUBLISH_AT_INVALID`, `EVENT_TIME_INVALID`, `INVALID_TIME_ZONE` or `RANGE_INVALID`; or
+        `PUBLISH_AT_INVALID`, `EVENT_TIME_INVALID`, `INVALID_TIME_ZONE` or `RANGE_INVALID`; or an audit log rule:
+        `RANGE_INVALID` (more than 366 days, or ending before it starts) or `EXPORT_TOO_LARGE` (more than 10,000
+        entries in one CSV export); or
         `RECIPIENT_NOT_ALLOWED` (a direct conversation that is not between a student and the course's teaching
         staff); or `REPLY_NESTING_LIMIT` (a forum reply to a reply to a reply); or `MEMBER_NOT_ELIGIBLE` (only
         active students of the group's course can join it); or a class recording rule: `RECORDING_URL_INVALID`,
@@ -8546,6 +8755,7 @@ components:
             - INVITATION_SYNTHETIC_ONLY
             - INVITATION_CONFIRMATION_REQUIRED
             - IMPORT_HEADER_INVALID
+            - EXPORT_TOO_LARGE
             - ACCOUNT_ALREADY_ACTIVATED
             - INVITATION_INVALID
             - PASSWORD_TOO_WEAK
@@ -14047,6 +14257,193 @@ components:
         createdAt:
           type: string
           format: date-time
+    AuditAction:
+      type: string
+      description: An action the API writes to the audit log (AP-AUDIT-01).
+      enum:
+        - account.activated
+        - activity.approved
+        - activity.completion_marked
+        - activity.completion_unmarked
+        - activity.created
+        - activity.organized
+        - activity.reordered
+        - activity.returned
+        - activity.submitted
+        - activity.updated
+        - announcement.archived
+        - announcement.created
+        - announcement.published
+        - announcement.scheduled
+        - announcement.unscheduled
+        - announcement.updated
+        - assignment.graded
+        - assignment.submitted
+        - audit_log.exported
+        - auth.login
+        - auth.logout
+        - calendar_event.cancelled
+        - calendar_event.created
+        - calendar_event.deleted
+        - calendar_event.updated
+        - certificate.issued
+        - certificate.revoked
+        - certificate_policy.updated
+        - conversation.locked
+        - conversation.unlocked
+        - course.archive_exported
+        - course.created
+        - course.email_recipients_listed
+        - course.exported
+        - course.imported
+        - course.published
+        - course.unpublished
+        - course.updated
+        - course_risk.exported
+        - course_risk_thresholds.updated
+        - course_template.created
+        - course_template.version_created
+        - document.summary_generated
+        - document.upload_abandoned
+        - document.upload_rejected
+        - document.upload_replayed
+        - document.uploaded
+        - enrollment.created
+        - enrollment.deleted
+        - enrollment.updated
+        - enrollments.imported
+        - forum.post.hidden
+        - forum.post.restored
+        - forum.topic.hidden
+        - forum.topic.locked
+        - forum.topic.pinned
+        - forum.topic.restored
+        - forum.topic.unlocked
+        - forum.topic.unpinned
+        - google_meet.connected
+        - google_meet.disconnected
+        - google_meet.space_created
+        - grade.recorded
+        - grade.released
+        - gradebook.exported
+        - grades.released
+        - grades.released_selection
+        - grading_policy.updated
+        - group.archived
+        - group.created
+        - group.member_added
+        - group.member_removed
+        - group.restored
+        - group.updated
+        - message.hidden
+        - program.created
+        - program.updated
+        - program_manager.granted
+        - program_manager.revoked
+        - quiz.attempt_graded
+        - quiz.attempt_started
+        - quiz.attempt_submitted
+        - quiz.question_added
+        - quiz.question_removed
+        - quiz.question_updated
+        - quiz.questions_imported
+        - recording.added
+        - recording.imported
+        - recording.removed
+        - recording.updated
+        - resource_folder.created
+        - resource_folder.deleted
+        - resource_folder.renamed
+        - resource_folder.reordered
+        - rubric_template.created
+        - rubric_template.deleted
+        - rubric_template.updated
+        - section.created
+        - section.prerequisites_updated
+        - section.updated
+        - sections.reordered
+        - storage.write_recovered
+        - storage.write_recovery_failed
+        - term.created
+        - term.updated
+        - user.created
+        - user.deactivated
+        - user.invitation_issued
+        - user.reactivated
+        - user.updated
+    AuditLogEntry:
+      type: object
+      additionalProperties: false
+      required: [id, createdAt, action, entityType, entityId, actor, course, ipAddress]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        action:
+          type: string
+          description: Usually one of `AuditAction`.
+        entityType:
+          type: string
+        entityId:
+          type: [string, "null"]
+        actor:
+          description: Null for system actions.
+          type: [object, "null"]
+          additionalProperties: false
+          required: [id, name, email]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+            email:
+              type: string
+        course:
+          description: The entry's course, when it has one.
+          type: [object, "null"]
+          additionalProperties: false
+          required: [id, code, title]
+          properties:
+            id:
+              type: string
+              format: uuid
+            code:
+              type: string
+            title:
+              type: string
+        ipAddress:
+          type: [string, "null"]
+    AuditLogEntryDetail:
+      allOf:
+        - $ref: "#/components/schemas/AuditLogEntry"
+        - type: object
+          required: [before, after, context]
+          properties:
+            before:
+              type: [object, "null"]
+              additionalProperties: true
+            after:
+              type: [object, "null"]
+              additionalProperties: true
+            context:
+              description: Other recorded data (a sign-in's session id), when there is any.
+              type: [object, "null"]
+              additionalProperties: true
+    AuditLogPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditLogEntry"
+        nextCursor:
+          type: [string, "null"]
     UserPage:
       type: object
       required: [items, nextCursor]

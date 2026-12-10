@@ -1,5 +1,8 @@
 import { API_BASE, ApiError, apiRequest, apiUpload } from './client';
 import type {
+  AuditLogEntryDetail,
+  AuditLogFilters,
+  AuditLogPage,
   CourseEmailRecipients,
   CourseImportPreview,
   CourseImportRequest,
@@ -178,6 +181,17 @@ function withPage(path: string, page?: PageRequest): string {
 
 const course = (id: string) => `/courses/${encodeURIComponent(id)}`;
 
+/** Audit log filters as query parameters (one `action` per selected action). */
+function auditQuery(filters: AuditLogFilters): string {
+  const params = new URLSearchParams({ from: filters.from, to: filters.to });
+  if (filters.actorId) params.set('actorId', filters.actorId);
+  for (const action of filters.actions ?? []) params.append('action', action);
+  if (filters.courseId) params.set('courseId', filters.courseId);
+  if (filters.entityType) params.set('entityType', filters.entityType);
+  if (filters.entityId) params.set('entityId', filters.entityId);
+  return params.toString();
+}
+
 export type CourseFilters = { termId?: string; programId?: string; templateId?: string };
 
 function withFilters(path: string, filters: CourseFilters): string {
@@ -275,6 +289,25 @@ export const api = {
     return apiRequest<UserPage>('GET', query ? `${path}${path.includes('?') ? '&' : '?'}${query}` : path);
   },
   getUser: (id: string) => apiRequest<UserDetail>('GET', user(id)),
+
+  // AP-AUDIT-01: the audit log (administrators). Recorded data arrives already redacted.
+  listAuditLog: (filters: AuditLogFilters, page?: PageRequest) => {
+    const path = withPage('/audit-log', page);
+    const query = auditQuery(filters);
+    return apiRequest<AuditLogPage>('GET', `${path}${path.includes('?') ? '&' : '?'}${query}`);
+  },
+  getAuditLogEntry: (id: string) => apiRequest<AuditLogEntryDetail>('GET', `/audit-log/${encodeURIComponent(id)}`),
+  /** The filtered entries as a CSV Blob (same-origin, with the session cookie); 422 EXPORT_TOO_LARGE above 10,000. */
+  exportAuditLogCsv: async (filters: AuditLogFilters) => {
+    const response = await fetch(`${API_BASE}/audit-log/export.csv?${auditQuery(filters)}`, { credentials: 'same-origin', headers: { accept: 'text/csv' } });
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new ApiError(response.status, problem && typeof problem === 'object' && 'status' in problem ? problem : null);
+    }
+    const disposition = response.headers.get('content-disposition') ?? '';
+    const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'audit-log.csv';
+    return { blob: await response.blob(), fileName };
+  },
   createUser: (body: UserCreate, csrfToken: string) => apiRequest<UserCreateResult>('POST', '/users', { body, csrfToken }),
   updateUser: (id: string, body: UserUpdate, csrfToken: string) => apiRequest<UserDetail>('PUT', user(id), { body, csrfToken }),
   deactivateUser: (id: string, csrfToken: string) => apiRequest<UserDetail>('POST', `${user(id)}/deactivate`, { csrfToken }),

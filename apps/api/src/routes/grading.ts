@@ -424,15 +424,15 @@ export const gradingRoutes: FastifyPluginAsync = async (app) => {
           action: 'assignment.graded',
           entityType: 'assignment_submission',
           entityId: submission.id,
-          // AP-RUBRIC-01: level ids and comment lengths, never the comment text.
+          // AP-RUBRIC-01: level ids and comment lengths, never the comment text. AP-AUDIT-01: the same for the feedback.
           before: current
-            ? { points: current.points, maxPoints: current.maxPoints, feedback: current.feedback, ...auditScores([...previous.values()]), revision: current.revision }
+            ? { points: current.points, maxPoints: current.maxPoints, feedbackLength: current.feedback?.length ?? 0, ...auditScores([...previous.values()]), revision: current.revision }
             : null,
           after: {
             studentUserId: submission.userId,
             points: grade.points,
             maxPoints: grade.maxPoints,
-            feedback: grade.feedback,
+            feedbackLength: grade.feedback?.length ?? 0,
             ...auditScores(scored),
             revision: grade.revision,
           },

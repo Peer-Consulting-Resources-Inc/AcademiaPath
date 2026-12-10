@@ -441,6 +441,9 @@ describe('course completion certificates (PostgreSQL)', { skip: testServerUrl ? 
     const detail = await ok<Certificate>('admin', 'GET', `/certificates/${certs.s1!.id}`);
     assert.deepEqual(detail.history!.map((event) => event.action), ['certificate.issued', 'certificate.revoked']);
     assert.deepEqual([detail.history![1]!.actor!.id, detail.history![1]!.reason], [as.instructor.userId, 'Issued in error (synthetic test).']);
+    // AP-AUDIT-01: the audit row keeps the reason's length, never its text (history reads it from the certificate).
+    const revocation = await query<{ after: Record<string, unknown> }>("SELECT metadata->'after' AS after FROM audit_log WHERE action = 'certificate.revoked' AND entity_id = $1", [certs.s1!.id]);
+    assert.deepEqual([revocation.length, revocation[0]!.after.reasonLength, 'reason' in revocation[0]!.after], [1, 'Issued in error (synthetic test).'.length, false]);
     assert.equal((await ok<Certificate>('s1', 'GET', `/certificates/${certs.s1!.id}`)).history, undefined, 'students get no audit history');
     assert.ok((await count("SELECT count(*)::int AS n FROM audit_log WHERE action = 'certificate_policy.updated' AND entity_id = $1", [ids.courseA])) >= 5);
     assert.equal(await count("SELECT count(*)::int AS n FROM audit_log WHERE action LIKE 'certificate%' AND metadata::text ~ $1", [certs.s1!.verificationPath.slice(8)]), 0, 'tokens are never logged');

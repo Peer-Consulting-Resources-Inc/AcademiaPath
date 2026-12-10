@@ -16,6 +16,7 @@ import { tutor } from './catalog/tutor';
 import { progress } from './catalog/progress';
 import { atRisk } from './catalog/atRisk';
 import { integrations } from './catalog/integrations';
+import { auditLog } from './catalog/auditLog';
 import { resources } from './catalog/resources';
 import { assessment } from './catalog/assessment';
 import { gradebook } from './catalog/gradebook';
@@ -117,6 +118,7 @@ const en = {
     rubrics: 'Rubrics',
     sharedRubrics: 'Shared rubrics',
     integrations: 'Integrations',
+    auditLog: 'Audit log',
     atRisk: 'At-risk students',
     institutionCommunications: 'Announcements & calendar',
     messages: 'Messages',
@@ -242,7 +244,7 @@ const en = {
     setup: 'Course setup',
     notAvailableTitle: 'Not available yet',
     notAvailableIntro: 'These administration areas have no backend support in this version and are intentionally not offered:',
-    notAvailable: ['Institutional single sign-on (SSO)', 'System settings', 'Reports and analytics', 'Audit log viewer'],
+    notAvailable: ['Institutional single sign-on (SSO)', 'System settings', 'Reports and analytics'],
     emptyTitle: 'No academic records yet',
     emptyDescription: 'Start with the academic structure: create an academic year, a term, a program and a subject.',
     programsTitle: 'Programs & subjects',
@@ -326,6 +328,7 @@ const en = {
   progress: progress.en,
   atRisk: atRisk.en,
   integrations: integrations.en,
+  auditLog: auditLog.en,
   resources: resources.en,
   assessment: assessment.en,
   gradebook: gradebook.en,
@@ -651,6 +654,7 @@ const es: Messages = {
     rubrics: 'Rúbricas',
     sharedRubrics: 'Rúbricas compartidas',
     integrations: 'Integraciones',
+    auditLog: 'Registro de auditoría',
     atRisk: 'Estudiantes en riesgo',
     institutionCommunications: 'Anuncios y calendario',
     messages: 'Mensajes',
@@ -777,7 +781,7 @@ const es: Messages = {
     setup: 'Configuración de cursos',
     notAvailableTitle: 'Aún no disponible',
     notAvailableIntro: 'Estas áreas de administración no tienen soporte en el backend en esta versión y no se ofrecen:',
-    notAvailable: ['Inicio de sesión único institucional (SSO)', 'Configuración del sistema', 'Reportes y analítica', 'Visor del registro de auditoría'],
+    notAvailable: ['Inicio de sesión único institucional (SSO)', 'Configuración del sistema', 'Reportes y analítica'],
     emptyTitle: 'Aún no hay registros académicos',
     emptyDescription: 'Comienza por la estructura académica: crea un año académico, un periodo, un programa y una asignatura.',
     programsTitle: 'Programas y asignaturas',
@@ -861,6 +865,7 @@ const es: Messages = {
   progress: progress.es,
   atRisk: atRisk.es,
   integrations: integrations.es,
+  auditLog: auditLog.es,
   resources: resources.es,
   assessment: assessment.es,
   gradebook: gradebook.es,
