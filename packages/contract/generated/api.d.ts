@@ -7016,14 +7016,14 @@ export interface components {
             ref: number;
             /**
              * Format: uuid
-             * @description The approved lesson the excerpt comes from.
+             * @description The approved lesson or document the excerpt comes from.
              */
             activityId: string;
             /** Format: uuid */
             sectionId: string;
-            /** @description Title of the approved lesson version. */
+            /** @description Title of the approved lesson or document version. */
             title: string;
-            /** @description Verbatim text from the approved lesson, possibly shortened with "…"; never translated. */
+            /** @description Verbatim text from the approved lesson or document page, possibly shortened with "…"; never translated. */
             excerpt: string;
             /**
              * @description Detected language of the source passage (simple word-list heuristic).
@@ -7031,6 +7031,18 @@ export interface components {
              */
             sourceLanguage: "en" | "es" | "unknown";
             matchesRequestedLanguage: boolean;
+            location?: components["schemas"]["TutorSourceLocation"];
+        };
+        /**
+         * @description AP-TUTOR-02. Where in an approved document a passage is: the extracted segment (a PDF page, a
+         *     PPTX slide or a DOCX paragraph) and the extraction's own label (`Page 150`). `segmentIndex` is
+         *     the document view's `#segment-N` anchor. Only present for documents; lessons have none.
+         */
+        TutorSourceLocation: {
+            segmentIndex: number;
+            /** @enum {string} */
+            kind: "page" | "slide" | "paragraph";
+            label: string;
         };
         TutorUsageSummary: {
             limit: number;
@@ -7119,6 +7131,8 @@ export interface components {
             /** @enum {string|null} */
             sourceLanguage: "en" | "es" | "unknown" | null;
             matchesRequestedLanguage: boolean;
+            /** @description AP-TUTOR-02. The document page a quote comes from; each page of a document is its own reference. */
+            location?: components["schemas"]["TutorSourceLocation"];
         };
         TutorFocus: {
             /** Format: uuid */

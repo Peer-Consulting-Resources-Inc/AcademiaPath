@@ -7,12 +7,12 @@ import type { Database } from '../db/client.js';
 import { enrollments, tutorUsage } from '../db/schema/index.js';
 import { ApiProblem, sendError } from '../http/errors.js';
 import { mockTutorProvider, type TutorLanguage, type TutorProvider } from '../tutor/provider.js';
-import { firstApprovedLessons, openingSources, searchApprovedLessons, selectSources, type TutorScope, type TutorSource } from '../tutor/retrieval.js';
+import { firstApprovedLessons, openingSources, searchApprovedDocumentPages, searchApprovedLessons, selectSources, type TutorScope, type TutorSource } from '../tutor/retrieval.js';
 import { searchTerms } from '../tutor/text.js';
 import { learnerProgress, lockedSectionsFor } from '../progress/model.js';
 import { answerQuestion, checkPractice, guide, resolveQuestion, type GuideResult, type NextStep, type SuggestedAction } from '../tutor/guide.js';
 import { GUIDE_TEXT } from '../tutor/guide-text.js';
-import { loadMaterials, loadQuizzes, type Material } from '../tutor/materials.js';
+import { loadMaterials, loadQuizzes, searchDocumentHits, type Material } from '../tutor/materials.js';
 import {
   tutorGuideResponseSchema,
   tutorGuideSchema,
@@ -112,7 +112,8 @@ export const tutorRoutes: FastifyPluginAsync = async (app) => {
         language,
         providerMode: provider.mode,
         outcome: sources.length ? 'grounded' : 'insufficient_material',
-        sourceActivityIds: sources.map((source) => source.activityId),
+        // Each cited activity once (several pages of one document are one activity).
+        sourceActivityIds: [...new Set(sources.map((source) => source.activityId))],
       });
       return { limited: false as const, result, usage: { limit, windowMinutes, usedInWindow: window.used + 1 } };
     });
@@ -126,10 +127,18 @@ export const tutorRoutes: FastifyPluginAsync = async (app) => {
     excerpt: source.excerpt,
     sourceLanguage: source.sourceLanguage,
     matchesRequestedLanguage: source.sourceLanguage === language,
+    // AP-TUTOR-02: the page (slide, paragraph) of an approved document; absent for lessons.
+    ...(source.location ? { location: source.location } : {}),
   });
   const providerSources = (sources: TutorSource[]) =>
     sources.map((source, index) => ({ ref: index + 1, title: source.title, excerpt: source.excerpt, sourceLanguage: source.sourceLanguage, keyTerms: source.keyTerms }));
   const providerInfo = (language: TutorLanguage) => ({ mode: provider.mode, label: provider.label(language) });
+  /**
+   * AP-TUTOR-02: typed questions search approved lessons AND every page of the approved documents (lessons first on
+   * equal scores, as they were the only source before).
+   */
+  const searchApproved = async (tx: Pick<Database, 'select'>, scope: TutorScope, terms: string[]) =>
+    selectSources([...(await searchApprovedLessons(tx, scope, terms)), ...(await searchApprovedDocumentPages(tx, scope, terms))], terms);
 
   app.post<{ Params: Params; Body: { question: string; language: TutorLanguage } }>(
     '/courses/:id/tutor/messages',
@@ -140,7 +149,7 @@ export const tutorRoutes: FastifyPluginAsync = async (app) => {
       const { question, language } = request.body;
       const outcome = await runTutorRequest(access, user.id, 'message', language, async (tx) => {
         const terms = searchTerms(question);
-        const sources = selectSources(await searchApprovedLessons(tx, await scopeOf(tx, access), terms), terms);
+        const sources = await searchApproved(tx, await scopeOf(tx, access), terms);
         // Provider input: the question and numbered approved excerpts only; no names, emails or ids.
         const text = provider.answer({ question, language, sources: providerSources(sources) });
         return { sources, result: { text, citations: sources.map((source, index) => citationOf(source, index + 1, language)) } };
@@ -171,7 +180,7 @@ export const tutorRoutes: FastifyPluginAsync = async (app) => {
         let sources: TutorSource[];
         if (topic) {
           const terms = searchTerms(topic);
-          sources = selectSources(await searchApprovedLessons(tx, await scopeOf(tx, access), terms), terms);
+          sources = await searchApproved(tx, await scopeOf(tx, access), terms);
         } else {
           sources = openingSources(await firstApprovedLessons(tx, await scopeOf(tx, access)));
         }
@@ -242,10 +251,13 @@ export const tutorRoutes: FastifyPluginAsync = async (app) => {
       const lesson = activityId ? (materials.find((m) => m.activityId === activityId) ?? null) : null;
       if (activityId && !lesson) throw notFound('Lesson');
 
-      const resolved: SuggestedAction | 'start' | null = action === 'ask' ? resolveQuestion(question!).intent : action;
+      const asked = action === 'ask' ? resolveQuestion(question!) : null;
+      const resolved: SuggestedAction | 'start' | null = action === 'ask' ? asked!.intent : action;
       const quizzes = resolved === 'start' || resolved === 'quiz_prep' ? await loadQuizzes(db, scope) : undefined;
       const next = resolved === 'next' ? await nextStep(access, user.id, materials, lesson) : undefined;
-      const base = { language, courseTitle: access.course.title, materials, lesson, variant, quizzes, next, isStudent: canAsCourseRole(access, 'progress.own') };
+      // AP-TUTOR-02: a typed question's topic is searched on every page of the approved documents (indexed).
+      const documentHits = asked?.topicTerms.length ? await searchDocumentHits(db, scope, asked.topicTerms) : [];
+      const base = { language, courseTitle: access.course.title, materials, lesson, variant, quizzes, next, isStudent: canAsCourseRole(access, 'progress.own'), documentHits };
       const outcome =
         action === 'ask' ? answerQuestion(question!, base) : { ...guide({ ...base, action, topicTerms: [] }), intent: null };
       return {

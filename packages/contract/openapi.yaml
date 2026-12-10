@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.48.0
+  version: 0.49.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -51,9 +51,11 @@ info:
     templates) are reusable across years and terms; a course is one offering of a subject in a term.
 
     Tutor: a course-grounded tutor for students, instructors and non-editing instructors. It searches
-    only approved lesson text the caller may read in the course (PostgreSQL full-text search) and
-    answers through a local, deterministic mock provider (`mode: mock`) that quotes passages with
-    citations. No language model or external service is used.
+    only approved lesson text and the extracted text of approved documents (every page, AP-TUTOR-02)
+    the caller may read in the course (PostgreSQL full-text search) and answers through a local,
+    deterministic mock provider (`mode: mock`) that quotes passages with citations; a document
+    passage is cited with its page, slide or paragraph (`location`). No language model or external
+    service is used.
 
     Documents: course staff who may edit content upload PDF, DOCX or PPTX files to a course section.
     The server verifies each file's signature and container structure (never trusting the extension
@@ -13740,23 +13742,42 @@ components:
         activityId:
           type: string
           format: uuid
-          description: The approved lesson the excerpt comes from.
+          description: The approved lesson or document the excerpt comes from.
         sectionId:
           type: string
           format: uuid
         title:
           type: string
-          description: Title of the approved lesson version.
+          description: Title of the approved lesson or document version.
         excerpt:
           type: string
           maxLength: 402
-          description: Verbatim text from the approved lesson, possibly shortened with "…"; never translated.
+          description: Verbatim text from the approved lesson or document page, possibly shortened with "…"; never translated.
         sourceLanguage:
           type: string
           description: Detected language of the source passage (simple word-list heuristic).
           enum: [en, es, unknown]
         matchesRequestedLanguage:
           type: boolean
+        location:
+          $ref: "#/components/schemas/TutorSourceLocation"
+    TutorSourceLocation:
+      type: object
+      description: |
+        AP-TUTOR-02. Where in an approved document a passage is: the extracted segment (a PDF page, a
+        PPTX slide or a DOCX paragraph) and the extraction's own label (`Page 150`). `segmentIndex` is
+        the document view's `#segment-N` anchor. Only present for documents; lessons have none.
+      required: [segmentIndex, kind, label]
+      additionalProperties: false
+      properties:
+        segmentIndex:
+          type: integer
+          minimum: 0
+        kind:
+          type: string
+          enum: [page, slide, paragraph]
+        label:
+          type: string
     TutorUsageSummary:
       type: object
       required: [limit, windowMinutes, usedInWindow]
@@ -13951,6 +13972,10 @@ components:
           enum: [en, es, unknown, null]
         matchesRequestedLanguage:
           type: boolean
+        location:
+          description: AP-TUTOR-02. The document page a quote comes from; each page of a document is its own reference.
+          allOf:
+            - $ref: "#/components/schemas/TutorSourceLocation"
     TutorFocus:
       type: ["object", "null"]
       additionalProperties: false

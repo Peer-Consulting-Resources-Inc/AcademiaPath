@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { contentAbilities } from '@/components/content/contentDisplay';
+import { segmentLabel } from '@/components/documents/documentDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useLocalizedState } from '@/components/i18n/useLocalizedState';
 import { RequireAuth } from '@/components/session/RequireAuth';
@@ -490,6 +491,7 @@ function Blocks({ blocks, anchor, t }: { blocks: TutorGuideBlock[]; anchor: stri
 }
 
 function References({ references, anchor, courseId, t }: { references: TutorGuideReference[]; anchor: string; courseId: string; t: Strings }) {
+  const { t: messages } = useLocale();
   if (!references.length) return null;
   return (
     <section aria-label={t.sources} className="space-y-1 border-t border-slate-100 pt-3">
@@ -498,8 +500,14 @@ function References({ references, anchor, courseId, t }: { references: TutorGuid
         {references.map((reference) => (
           <li key={`${reference.ref}-${reference.activityId}`} id={`${anchor}-ref-${reference.ref}`} className="break-words">
             <span className="text-slate-500">[{reference.ref}]</span>{' '}
-            <Link href={`/courses/${courseId}/activities/${reference.activityId}`} className="font-medium text-brand-700 hover:underline">
+            {/* AP-TUTOR-02: a document quote opens the document at its page (the document view's #segment-N anchor). */}
+            <Link
+              href={`/courses/${courseId}/activities/${reference.activityId}${reference.location ? `#segment-${reference.location.segmentIndex}` : ''}`}
+              className="font-medium text-brand-700 hover:underline"
+              data-tutor-reference={reference.location ? reference.location.segmentIndex : undefined}
+            >
               <span lang={sourceLang(reference.sourceLanguage)}>{reference.title}</span>
+              {reference.location ? <span> · {segmentLabel(messages, reference.location.kind, reference.location.label)}</span> : null}
             </Link>{' '}
             <span className="text-xs text-slate-500">
               · {t.refTypes[reference.type]} · <span lang={sourceLang(reference.sourceLanguage)}>{reference.sectionTitle}</span>

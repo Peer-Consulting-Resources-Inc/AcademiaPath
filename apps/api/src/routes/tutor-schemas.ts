@@ -30,6 +30,18 @@ const provider = {
   properties: { mode: { type: 'string', enum: ['mock'] }, label: { type: 'string' } },
 } as const;
 
+/** AP-TUTOR-02: the page (slide, paragraph) of an approved document a passage is on; only present for documents. */
+const location = {
+  type: 'object',
+  required: ['segmentIndex', 'kind', 'label'],
+  additionalProperties: false,
+  properties: {
+    segmentIndex: { type: 'integer', minimum: 0 },
+    kind: { type: 'string', enum: ['page', 'slide', 'paragraph'] },
+    label: { type: 'string' },
+  },
+} as const;
+
 const citation = {
   type: 'object',
   required: ['ref', 'activityId', 'sectionId', 'title', 'excerpt', 'sourceLanguage', 'matchesRequestedLanguage'],
@@ -42,6 +54,7 @@ const citation = {
     excerpt: { type: 'string' },
     sourceLanguage: { type: 'string', enum: ['en', 'es', 'unknown'] },
     matchesRequestedLanguage: { type: 'boolean' },
+    location,
   },
 } as const;
 
@@ -157,6 +170,7 @@ const reference = {
     type: { type: 'string', enum: ['page', 'file', 'link', 'quiz', 'assignment'] },
     sourceLanguage,
     matchesRequestedLanguage: { type: 'boolean' },
+    location,
   },
 } as const;
 
