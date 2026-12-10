@@ -68,7 +68,7 @@ describe('AP-AUDIT-01 upgrade from 0044 (PostgreSQL)', { skip: testServerUrl ? f
   it('running the migrations again, or the 0045 SQL itself again, changes nothing', async () => {
     const before = { indexes: await indexes(), rows: await rows() };
     await migrate(database.db, { migrationsFolder });
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 47);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 48);
     for (const statement of (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint')) await raw(statement);
     assert.deepEqual({ indexes: await indexes(), rows: await rows() }, before);
   });

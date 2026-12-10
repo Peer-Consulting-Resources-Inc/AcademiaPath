@@ -493,3 +493,4 @@ these are plain environment variables of the API service, readable by anyone who
 - [ ] AP-SEC-06: create the `API_PROXY_TOKEN` secret, redeploy and run the verification above
 - [ ] AP-SEC-06 follow-ups: optionally replace the `/api/*` rewrite and `src/proxy.ts` with a streaming route handler, so not even the bodies below 1 MB are held in memory before forwarding; restrict the API's ingress to the web service (networking and cost approval); add a per-email sign-in limit across all addresses
 - [ ] AP-OPS-04: apply the proposed uptime check, logs-based metrics and alert policies in [`monitoring/`](monitoring/README.md) (needs Sagar's and Claudio's approval: small monthly cost)
+- [ ] Cloud SQL backups with point-in-time recovery for `academiapath-db` before production (a production decision: Sagar Patel; it adds storage cost, so Claudio Obregón approves); carried over from the Nov 4 technical handoff (PR #9)

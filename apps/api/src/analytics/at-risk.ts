@@ -60,6 +60,26 @@ export type RiskSignal =
 const DAY_MS = 86_400_000;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/**
+ * AP-FIX-02: a signal's reason in the requester's interface language, for the CSV export (the page words its own).
+ * English is the signal's `reason`, unchanged; Spanish says the same with the same numbers.
+ */
+export function reasonIn(signal: RiskSignal, language: 'en' | 'es'): string {
+  if (language === 'en') return signal.reason;
+  switch (signal.type) {
+    case 'missing_work':
+      return `${plural(signal.missingCount, 'tarea vencida', 'tareas vencidas')} sin entrega`;
+    case 'low_performance':
+      return `Promedio de calificaciones publicadas ${signal.averagePercent} % por debajo de ${signal.thresholdPercent} % (${plural(signal.releasedGrades, 'calificación publicada', 'calificaciones publicadas')})`;
+    case 'inactivity':
+      return signal.lastActivityAt
+        ? `Sin actividad en el curso desde hace ${plural(signal.daysInactive, 'día', 'días')}`
+        : `Sin actividad registrada en el curso en ${plural(signal.daysInactive, 'día', 'días')}`;
+    case 'behind_schedule':
+      return `Completó ${signal.completionPercent} % del curso; se esperaba alrededor de ${signal.expectedPercent} % a la fecha (una brecha de ${signal.gapPoints} puntos; se permiten hasta ${signal.allowedGapPoints})`;
+  }
+}
+
 /** An exact fraction (0–1) as a percentage rounded DOWN to one decimal, so a flagged 59.99 % never reads as 60 %. */
 export function floorTenths(exact: ExactFraction): number {
   return Number((exact.numerator * 1000n) / exact.denominator) / 10;

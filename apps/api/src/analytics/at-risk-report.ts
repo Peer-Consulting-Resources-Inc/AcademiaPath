@@ -125,7 +125,8 @@ export async function buildAtRiskReport(executor: Reader, course: CourseRecord, 
       givenName: users.givenName,
       familyName: users.familyName,
       enrollmentId: enrollments.id,
-      enrolledAt: enrollments.createdAt,
+      // AP-FIX-02: the latest (re)activation, so a student who rejoins is measured from their return.
+      enrolledAt: enrollments.activatedAt,
       completedCount: sql<number>`(${completed})`.mapWith(Number),
     })
     .from(enrollments)

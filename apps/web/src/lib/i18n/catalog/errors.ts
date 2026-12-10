@@ -4,6 +4,8 @@
  */
 const en = {
   sessionEnded: 'Your session has ended. Sign in again.',
+  sessionChanged: 'Your session changed (for example, you signed in as another user in another tab). Reload the page and try again.',
+  reload: 'Reload',
   notAllowed: 'You are not allowed to perform this action.',
   network: 'The request failed. Check your connection and try again.',
   required: 'This field is required.',
@@ -25,7 +27,7 @@ const en = {
     INVALID_CURSOR: 'The list could not continue from this point. Reload the page.',
     INVALID_QUERY: 'The list could not be loaded with these options. Reload the page.',
     VALIDATION_ERROR: 'Some of the information is not valid. Check the form and try again.',
-    CSRF_TOKEN_INVALID: 'Your security token is no longer valid. Reload the page and try again.',
+    CSRF_TOKEN_INVALID: 'Your session changed (for example, you signed in as another user in another tab). Reload the page and try again.',
     ORIGIN_NOT_ALLOWED: 'This request was blocked because it did not come from the AcademiaPath website.',
     NOT_FOUND: 'This item does not exist or is not available to you.',
     RATE_LIMITED: 'Too many requests. Wait a moment and try again.',
@@ -200,6 +202,8 @@ export type ErrorMessages = typeof en;
 
 const es: ErrorMessages = {
   sessionEnded: 'Tu sesión terminó. Inicia sesión de nuevo.',
+  sessionChanged: 'Tu sesión cambió (por ejemplo, iniciaste sesión con otro usuario en otra pestaña). Recarga la página e inténtalo de nuevo.',
+  reload: 'Recargar',
   notAllowed: 'No tienes permiso para realizar esta acción.',
   network: 'La solicitud falló. Revisa tu conexión e inténtalo de nuevo.',
   required: 'Este campo es obligatorio.',
@@ -221,7 +225,7 @@ const es: ErrorMessages = {
     INVALID_CURSOR: 'La lista no pudo continuar desde este punto. Recarga la página.',
     INVALID_QUERY: 'La lista no se pudo cargar con estas opciones. Recarga la página.',
     VALIDATION_ERROR: 'Parte de la información no es válida. Revisa el formulario e inténtalo de nuevo.',
-    CSRF_TOKEN_INVALID: 'Tu token de seguridad ya no es válido. Recarga la página e inténtalo de nuevo.',
+    CSRF_TOKEN_INVALID: 'Tu sesión cambió (por ejemplo, iniciaste sesión con otro usuario en otra pestaña). Recarga la página e inténtalo de nuevo.',
     ORIGIN_NOT_ALLOWED: 'Se bloqueó la solicitud porque no provino del sitio de AcademiaPath.',
     NOT_FOUND: 'Este elemento no existe o no está disponible para ti.',
     RATE_LIMITED: 'Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.',

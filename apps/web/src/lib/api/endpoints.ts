@@ -702,11 +702,15 @@ export const api = {
   riskThresholds: (courseId: string) => apiRequest<RiskThresholds>('GET', `${course(courseId)}/at-risk/thresholds`),
   updateRiskThresholds: (courseId: string, body: RiskThresholdsInput, csrfToken: string) =>
     apiRequest<RiskThresholds>('PUT', `${course(courseId)}/at-risk/thresholds`, { body, csrfToken }),
-  /** The at-risk CSV as a Blob (same-origin, with the session cookie), for the current filter and sort. */
-  exportAtRiskCsv: async (courseId: string, listing: { level?: RiskLevel | ''; sort?: RiskSort }) => {
+  /**
+   * The at-risk CSV as a Blob (same-origin, with the session cookie), for the current filter and sort. AP-FIX-02: the
+   * reasons column is in the interface language (the column headers stay the same machine names).
+   */
+  exportAtRiskCsv: async (courseId: string, listing: { level?: RiskLevel | ''; sort?: RiskSort; language?: 'en' | 'es' }) => {
     const params = new URLSearchParams();
     if (listing.level) params.set('level', listing.level);
     if (listing.sort && listing.sort !== 'risk') params.set('sort', listing.sort);
+    if (listing.language) params.set('language', listing.language);
     const query = params.toString();
     const response = await fetch(`${API_BASE}${course(courseId)}/at-risk/export.csv${query ? `?${query}` : ''}`, { credentials: 'same-origin', headers: { accept: 'text/csv' } });
     if (!response.ok) {

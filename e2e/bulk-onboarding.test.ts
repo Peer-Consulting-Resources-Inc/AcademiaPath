@@ -11,6 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale } from './support.ts';
+import { decodeCsvBytes } from '../apps/web/src/lib/csv/decode.ts';
 
 const TAG = Date.now().toString(36).toLowerCase();
 // The accounts this file creates sort after the demo accounts (like the ZZ- course codes): the user list is ordered by
@@ -140,4 +141,44 @@ describe('bulk student onboarding (AP-ENROLL-02)', () => {
     assert.deepEqual(await leaks(page, 'es'), []);
     await page.context().close();
   });
+
+  // ---- AP-FIX-02: plain "CSV" from Spanish-locale Excel is Windows-1252, not UTF-8 ----
+
+  /** Windows-1252 bytes, as Excel writes them (é E9, ñ F1, Í CD, and ’ 92, which only Windows-1252 maps). */
+  const cp1252 = (text: string) => Buffer.from([...text].map((char) => (char === '\u2019' ? 0x92 : char.charCodeAt(0))));
+  const LATIN = `email;given_name;family_name\r\nzz.onb.jose.${TAG}@academiapath.example;José;Peña\r\nzz.onb.inigo.${TAG}@academiapath.example;Íñigo;D\u2019Arcy\r\n`;
+
+  it('reads Windows-1252 bytes as Windows-1252 and valid UTF-8 (with or without a BOM) exactly as before', () => {
+    const bytes = cp1252(LATIN);
+    assert.ok(bytes.includes(0xe9) && bytes.includes(0xf1) && bytes.includes(0xcd) && bytes.includes(0x92), 'real cp1252 bytes');
+    assert.deepEqual(decodeCsvBytes(bytes), { text: LATIN, encoding: 'windows-1252' });
+    assert.deepEqual(decodeCsvBytes(Buffer.from(LATIN, 'utf8')), { text: LATIN, encoding: 'utf-8' });
+    assert.deepEqual(decodeCsvBytes(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(LATIN, 'utf8')])), { text: LATIN, encoding: 'utf-8' });
+    assert.deepEqual(decodeCsvBytes(Buffer.from('email\nana@academiapath.example\n', 'utf8')), { text: 'email\nana@academiapath.example\n', encoding: 'utf-8' });
+  });
+
+  for (const locale of ['en', 'es'] as const) {
+    it(`${locale.toUpperCase()}: a Windows-1252 file keeps "José Peña" and "Íñigo", and the preview says how it was read`, async () => {
+      const u = MESSAGES[locale].users;
+      const page = await adminPage(locale);
+      await page.locator('#import-course').selectOption(course.courseId);
+      await page.setInputFiles('#import-file', { name: 'estudiantes.csv', mimeType: 'text/csv', buffer: cp1252(LATIN) });
+      await page.waitForFunction(() => (document.querySelector('#import-csv') as HTMLTextAreaElement | null)?.value.includes('Peña'));
+      await page.getByRole('button', { name: u.preview, exact: true }).click();
+      await page.getByRole('heading', { name: u.previewSummary(0, 2, 0, 0) }).waitFor();
+      const notice = page.locator('[data-encoding-notice]');
+      assert.equal((await notice.innerText()).trim(), u.readAsWindows1252);
+      assert.ok(await page.getByRole('cell', { name: 'José Peña' }).isVisible());
+      assert.ok(await page.getByRole('cell', { name: 'Íñigo D\u2019Arcy' }).isVisible());
+      assert.ok(!(await page.locator('[data-import-report]').innerText()).includes('\uFFFD'), 'nothing garbled');
+      assert.deepEqual(await leaks(page, locale), []);
+      // A UTF-8 file afterwards: no notice.
+      await page.setInputFiles('#import-file', { name: 'utf8.csv', mimeType: 'text/csv', buffer: Buffer.from(LATIN, 'utf8') });
+      await page.getByRole('button', { name: u.preview, exact: true }).click();
+      // The same rows, so the same heading: wait for the new preview to replace the notice.
+      await page.locator('[data-encoding-notice]').waitFor({ state: 'detached' });
+      await page.getByRole('heading', { name: u.previewSummary(0, 2, 0, 0) }).waitFor();
+      await page.context().close();
+    });
+  }
 });

@@ -45,7 +45,12 @@ export const atRiskQuerySchema = {
   properties: { ...paginationQuerySchema.properties, ...listing },
 } as const;
 
-export const atRiskExportQuerySchema = { type: 'object', additionalProperties: false, properties: listing } as const;
+/** AP-FIX-02: `language` words the reasons column (EN default); column headers, levels and signal types are codes. */
+export const atRiskExportQuerySchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { ...listing, language: { type: 'string', enum: ['en', 'es'], default: 'en' } },
+} as const;
 
 const signal = (type: string, properties: Record<string, object>) => ({
   type: 'object',

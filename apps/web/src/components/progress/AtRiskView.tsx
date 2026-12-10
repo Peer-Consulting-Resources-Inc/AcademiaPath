@@ -253,13 +253,13 @@ function AtRiskContent({ courseId, user }: { courseId: string; user: CurrentUser
 
 /** Downloads the server-built CSV for the current filter and sort (never built in the browser). */
 function ExportButton({ courseId, level, sort }: { courseId: string; level: RiskLevel | ''; sort: RiskSort }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const m = t.atRisk;
   const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
   const download = async () => {
     setState('busy');
     try {
-      const { blob, fileName } = await api.exportAtRiskCsv(courseId, { level, sort });
+      const { blob, fileName } = await api.exportAtRiskCsv(courseId, { level, sort, language: locale });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;

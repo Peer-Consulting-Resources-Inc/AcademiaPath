@@ -17,6 +17,8 @@ export function describeApiError(error: unknown, locale: Locale = 'en'): string 
   const t = MESSAGES[locale].errors;
   if (isApiError(error, 401)) return t.sessionEnded;
   if (isApiError(error, 403) && error.code === 'FORBIDDEN') return t.notAllowed;
+  // AP-FIX-02: never the API's "Missing or invalid CSRF token." — the usual cause is another sign-in in another tab.
+  if (isApiError(error, 403) && error.code === 'CSRF_TOKEN_INVALID') return t.sessionChanged;
   if (isApiError(error)) {
     if (locale === 'en') return error.message;
     // Never fall back to the English detail in Spanish: unknown codes get a generic localized message.

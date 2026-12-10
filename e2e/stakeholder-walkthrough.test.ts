@@ -129,6 +129,13 @@ describe('stakeholder walkthrough (AP-DEMO-01)', () => {
       await nav.getByRole('link', { name: label, exact: true }).click();
       await page.waitForURL(`**${target}`);
       await settle(page);
+      if (target === '/admin/users') {
+        // AP-FIX-02: search for the student instead of assuming the account is on the first page (the list is
+        // ordered by email, and other test files add accounts).
+        await page.locator('#user-search').fill(EMAIL.student);
+        await page.getByRole('search').getByRole('button', { name: EN.users.searchButton }).click();
+        await settle(page);
+      }
       await page.getByText(expected).first().waitFor();
       assert.equal(await page.locator('main [role="alert"]').count(), 0, `${target}: no error`);
     }
