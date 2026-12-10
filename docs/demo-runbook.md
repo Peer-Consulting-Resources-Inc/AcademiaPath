@@ -44,7 +44,7 @@ New student accounts created during the demo use made-up `@academiapath.example`
 - [ ] **A recording link ready** (any `https://` link to a video, for example a Google Drive file shared with the
       audience).
 - [ ] **Two small documents on the presenting laptop**: a PDF and a Word (.docx) file with selectable text (not scans),
-      under 10 MB.
+      under 20 MB.
 - [ ] **A shared rubric template with levels**, if you prefer not to create it live (step c1).
 - [ ] Decide which course shows the **at-risk report** (step g): a brand-new course has no history yet, so every student
       shows "No flags". A seeded course (for example `ITIL4-F-2026-2-A`) shows real flags: its assignment closed on
