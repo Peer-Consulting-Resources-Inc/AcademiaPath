@@ -201,11 +201,19 @@ export const enrollmentUpdateSchema = {
   properties: { role: courseRole, status: enrollmentStatus },
 } as const;
 
+/**
+ * AP-ENROLL-02: `identityConfirmed` is the administrator-handoff confirmation for the new accounts' links (required to
+ * create accounts when ACCOUNT_INVITATION_DELIVERY=administrator_handoff). 500 rows of 5 columns fit in 200,000 characters.
+ */
 export const enrollmentImportBodySchema = {
   type: 'object',
   required: ['csv'],
   additionalProperties: false,
-  properties: { csv: { type: 'string', minLength: 1, maxLength: 100_000 }, apply: { type: 'boolean', default: false } },
+  properties: {
+    csv: { type: 'string', minLength: 1, maxLength: 200_000 },
+    apply: { type: 'boolean', default: false },
+    identityConfirmed: { type: 'boolean', default: false },
+  },
 } as const;
 
 export const IMPORT_ERROR_CODES = [
@@ -218,35 +226,61 @@ export const IMPORT_ERROR_CODES = [
   'USER_INACTIVE',
   'ROLE_CONFLICT',
   'ENROLLMENT_INACTIVE',
+  // AP-ENROLL-02: creating accounts.
+  'NAME_REQUIRED',
+  'INVALID_NAME',
+  'INVALID_LANGUAGE',
+  'INVALID_INSTITUTIONAL_ID',
+  'INSTITUTIONAL_ID_TAKEN',
 ] as const;
 export type ImportErrorCode = (typeof IMPORT_ERROR_CODES)[number];
+const importField = { type: ['string', 'null'], enum: ['email', 'given_name', 'family_name', 'preferred_language', 'institutional_id', 'role', null] } as const;
 
 export const enrollmentImportResultSchema = {
   type: 'object',
-  required: ['applied', 'rows', 'summary'],
+  required: ['applied', 'delivery', 'rows', 'summary', 'invitations', 'activationLinks'],
   additionalProperties: false,
   properties: {
     applied: { type: 'boolean' },
+    /** ACCOUNT_INVITATION_DELIVERY: how new accounts get their activation links. */
+    delivery: { type: 'string', enum: ['local_link', 'administrator_handoff', 'disabled'] },
     rows: {
       type: 'array',
       items: {
         type: 'object',
-        required: ['line', 'email', 'role', 'outcome', 'errorCode'],
+        required: ['line', 'email', 'givenName', 'familyName', 'role', 'outcome', 'errorCode', 'errorField'],
         additionalProperties: false,
         properties: {
           line: { type: 'integer' },
           email: { type: 'string' },
+          givenName: { type: ['string', 'null'] },
+          familyName: { type: ['string', 'null'] },
           role: { type: ['string', 'null'] },
-          outcome: { type: 'string', enum: ['create', 'unchanged', 'error'] },
+          outcome: { type: 'string', enum: ['enroll', 'create_account', 'unchanged', 'error'] },
           errorCode: { type: ['string', 'null'], enum: [...IMPORT_ERROR_CODES, null] },
+          errorField: importField,
         },
       },
     },
     summary: {
       type: 'object',
-      required: ['total', 'create', 'unchanged', 'errors'],
+      required: ['total', 'enroll', 'createAccount', 'unchanged', 'errors'],
       additionalProperties: false,
-      properties: { total: { type: 'integer' }, create: { type: 'integer' }, unchanged: { type: 'integer' }, errors: { type: 'integer' } },
+      properties: { total: { type: 'integer' }, enroll: { type: 'integer' }, createAccount: { type: 'integer' }, unchanged: { type: 'integer' }, errors: { type: 'integer' } },
+    },
+    /** Applied with new accounts: how many links were issued (`notIssued`: disabled, or local links for real addresses). */
+    invitations: {
+      type: ['object', 'null'],
+      required: ['status', 'issued', 'notIssued'],
+      additionalProperties: false,
+      properties: { status: { type: 'string', enum: ['issued', 'disabled', 'synthetic_only'] }, issued: { type: 'integer' }, notIssued: { type: 'integer' } },
+    },
+    /** The issued links, once, as a CSV file for the administrator; never returned again. */
+    activationLinks: {
+      type: ['object', 'null'],
+      required: ['filename', 'count', 'expiresAt', 'csv'],
+      additionalProperties: false,
+      properties: { filename: { type: 'string' }, count: { type: 'integer' }, expiresAt: { type: 'string', format: 'date-time' }, csv: { type: 'string' } },
     },
   },
 } as const;

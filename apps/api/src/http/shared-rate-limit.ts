@@ -29,8 +29,12 @@ export type RateLimitStore = {
   child(params: StoreParams): RateLimitStore;
 };
 
-/** What the plugin passes to `new Store(...)` and `child(...)`: the merged rate-limit settings (and, per route, the route). */
-type StoreParams = { continueExceeding?: boolean; exponentialBackoff?: boolean; cache?: number; routeInfo?: { url?: string } };
+/**
+ * What the plugin passes to `new Store(...)` and `child(...)`: the merged rate-limit settings (and, per route, the
+ * route). AP-ENROLL-02: a second limit on a route, made with `fastify.rateLimit({...})` (the plugin gives it no route),
+ * names its route in `sharedRoute` to be counted in the database too.
+ */
+type StoreParams = { continueExceeding?: boolean; exponentialBackoff?: boolean; cache?: number; routeInfo?: { url?: string }; sharedRoute?: string };
 
 type LocalStoreCtor = new (continueExceeding?: boolean, exponentialBackoff?: boolean, cache?: number) => RateLimitStore;
 
@@ -116,7 +120,7 @@ export function sharedRateLimitStore(options: SharedRateLimitOptions): new (para
 
     child(params: StoreParams): RateLimitStore {
       const local = new LocalStore(params.continueExceeding, params.exponentialBackoff, params.cache);
-      const route = params.routeInfo?.url;
+      const route = params.routeInfo?.url || params.sharedRoute;
       return route && options.routes.has(route) ? new PostgresRateLimitStore(options, route, local) : local;
     }
   };

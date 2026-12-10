@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.46.0
+  version: 0.47.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -491,8 +491,9 @@ paths:
         Returns the name and email of the pending account an activation token belongs to, so the
         activation page can show whom it activates. The token is sent in the body, never in a URL,
         so it does not appear in server or proxy logs. Invalid, expired, used and revoked tokens all
-        receive the same `400 INVITATION_INVALID`. Rate limited per client IP address, counted across all API
-        instances.
+        receive the same `400 INVITATION_INVALID`. Rate limited (AP-ENROLL-02), counted across all API instances: 10
+        attempts per token and 200 per client address in 15 minutes, separately from `activateAccount`, so a whole
+        class can activate from one school network.
       tags:
         - Authentication
       security: []
@@ -527,9 +528,9 @@ paths:
         Argon2id). The token must be unused, unrevoked and unexpired, the account active and still
         without a password; the token is claimed atomically, so it can never be used twice. Other
         open activation links of the account are revoked. Does not sign in: the user then signs in
-        normally. Audited as `account.activated` (never with the token or password). Rate limited per
-        client IP address, counted across all API instances. Activation never resets the password of an activated
-        account.
+        normally. Audited as `account.activated` (never with the token or password). Rate limited (AP-ENROLL-02),
+        counted across all API instances: 10 attempts per token and 200 per client address in 15 minutes, separately
+        from the preview. Activation never resets the password of an activated account.
       tags:
         - Authentication
       security: []
@@ -1703,19 +1704,37 @@ paths:
   /api/v1/courses/{id}/enrollments/import:
     post:
       operationId: importCourseEnrollments
-      summary: Preview or apply a CSV of student enrollments
+      summary: Preview or apply a CSV of students (enroll existing accounts, create missing ones)
       description: |
-        Administrators only. `csv` holds one `email` per line, optionally followed by `,role`, with an
-        optional `email,role` header (at most 500 rows). Bulk import only enrolls existing, active
-        accounts as `student` (or confirms an existing active student enrollment); staff roles are
-        assigned individually. Every row is validated and reported: `INVALID_EMAIL`,
-        `INVALID_ROW`, `INVALID_ROLE`, `ROLE_NOT_ALLOWED`, `DUPLICATE_ROW`, `USER_NOT_FOUND`,
-        `USER_INACTIVE`, `ROLE_CONFLICT` (enrolled with another role) or `ENROLLMENT_INACTIVE`.
+        Administrators only (every other caller keeps `403`; anonymous `401`). AP-ENROLL-02 bulk student onboarding.
 
-        With `apply: false` (default) nothing changes. With `apply: true` the import is all or
-        nothing: if any row has an error, nothing is applied (`422 IMPORT_HAS_ERRORS`); a concurrent
-        change rolls the whole import back (`409 IMPORT_CONFLICT`). Audited as `enrollment.created`
-        per new enrollment and `enrollments.imported`.
+        **File.** At most 500 data rows; comma- or semicolon-separated (the first line with a delimiter decides), an
+        optional UTF-8 BOM, LF, CRLF or CR line endings, RFC 4180 quoted fields. With a header line starting with
+        `email`, columns are matched by name (any case; spaces or hyphens for underscores): `email` (required),
+        `given_name` and `family_name` (required for a new account), `preferred_language` (`es` or `en`; default `es`,
+        the institution's language), `institutional_id` (the university code, unique) and `role` (only `student`). An
+        unknown or repeated column refuses the file (`422 IMPORT_HEADER_INVALID`). Without a header each line is
+        `email[,role]` (the original format); such a file only enrolls existing accounts. Emails are compared
+        case-insensitively. Columns other than the email are ignored for existing accounts (an import never changes
+        an account).
+
+        **Rows.** Each row's `outcome`: `enroll` (existing account), `create_account` (new account, then enrolled),
+        `unchanged` (already an active student) or `error`, with `errorCode` and `errorField`: `INVALID_EMAIL`,
+        `INVALID_ROW`, `INVALID_ROLE`, `ROLE_NOT_ALLOWED`, `DUPLICATE_ROW`, `USER_NOT_FOUND` (no account, and the file
+        has no name columns), `USER_INACTIVE`, `ROLE_CONFLICT`, `ENROLLMENT_INACTIVE`, `NAME_REQUIRED`,
+        `INVALID_NAME`, `INVALID_LANGUAGE`, `INVALID_INSTITUTIONAL_ID` or `INSTITUTIONAL_ID_TAKEN`.
+
+        **Apply.** With `apply: false` (default) nothing changes. With `apply: true` everything happens in one
+        transaction or nothing does: any row error refuses it (`422 IMPORT_HAS_ERRORS`), a concurrent change rolls it
+        back (`409 IMPORT_CONFLICT`). New accounts get the `user` system role, a student enrollment and an activation
+        link through ACCOUNT_INVITATION_DELIVERY: `local_link` for synthetic addresses only; `administrator_handoff`
+        for every new account, which requires `identityConfirmed: true` (`422 INVITATION_CONFIRMATION_REQUIRED`
+        otherwise); none with `disabled`. No e-mail is sent in any mode. Issued links are returned **once**, in
+        `activationLinks` (a CSV file: email, names, absolute link on the caller's web origin, expiry; cells that a
+        spreadsheet would read as formulas are escaped); only their hashes are stored and no later response contains
+        them. Audited per account (`user.created`, source `csv_import`), enrollment (`enrollment.created`) and link
+        (`user.invitation_issued`, never the token), plus one `enrollments.imported` with counts and the file's
+        SHA-256 (no emails). Re-applying the same file changes nothing and records nothing.
       tags:
         - Courses
       security:
@@ -8136,7 +8155,7 @@ components:
         processing time or memory) or `MALWARE_DETECTED`; or an account or enrollment rule:
         `COURSE_NOT_FOUND`, `DUPLICATE_COURSE`, `INVITATION_SYNTHETIC_ONLY`, `INVITATION_CONFIRMATION_REQUIRED`,
         `PASSWORD_TOO_WEAK`,
-        `IMPORT_HAS_ERRORS`, `IMPORT_TOO_LARGE` or `INVALID_SECTION_ORDER`; or a progress rule:
+        `IMPORT_HAS_ERRORS`, `IMPORT_TOO_LARGE`, `IMPORT_HEADER_INVALID` or `INVALID_SECTION_ORDER`; or a progress rule:
         `COMPLETION_AUTOMATIC` (quizzes and assignments complete on submission), `PREREQUISITE_SELF`,
         `PREREQUISITE_SECTION_NOT_FOUND` or `PREREQUISITE_CYCLE`; or a learning-resource rule:
         `RESOURCE_FOLDER_NOT_FOUND` or `RESOURCE_NOT_ORGANIZABLE`; or an assessment rule:
@@ -8526,6 +8545,7 @@ components:
             - INVITATIONS_DISABLED
             - INVITATION_SYNTHETIC_ONLY
             - INVITATION_CONFIRMATION_REQUIRED
+            - IMPORT_HEADER_INVALID
             - ACCOUNT_ALREADY_ACTIVATED
             - INVITATION_INVALID
             - PASSWORD_TOO_WEAK
@@ -15204,26 +15224,40 @@ components:
         csv:
           type: string
           minLength: 1
-          maxLength: 100000
+          maxLength: 200000
         apply:
           type: boolean
           default: false
+        identityConfirmed:
+          type: boolean
+          default: false
+          description: |
+            AP-ENROLL-02, administrator handoff only: the administrator verified the new students' identities and will
+            give each of them their activation link privately. Required to create accounts in that mode.
     EnrollmentImportRow:
       type: object
-      required: [line, email, role, outcome, errorCode]
+      required: [line, email, givenName, familyName, role, outcome, errorCode, errorField]
       additionalProperties: false
       properties:
         line:
           type: integer
-          description: Line number in the CSV text (1-based).
+          description: Line number in the CSV text (1-based; the line where the record starts).
         email:
           type: string
+          description: Normalized (trimmed, lower case) when valid.
+        givenName:
+          type: [string, "null"]
+        familyName:
+          type: [string, "null"]
         role:
           type: [string, "null"]
+          description: "`student` for every row without an error."
         outcome:
           type: string
-          description: "`create`: will be (or was) enrolled. `unchanged`: already an active student. `error`: see `errorCode`."
-          enum: [create, unchanged, error]
+          description: |
+            `enroll`: an existing account will be (or was) enrolled. `create_account`: a new account will be (or was)
+            created and enrolled. `unchanged`: already an active student. `error`: see `errorCode` and `errorField`.
+          enum: [enroll, create_account, unchanged, error]
         errorCode:
           type: [string, "null"]
           enum:
@@ -15236,31 +15270,79 @@ components:
             - USER_INACTIVE
             - ROLE_CONFLICT
             - ENROLLMENT_INACTIVE
+            - NAME_REQUIRED
+            - INVALID_NAME
+            - INVALID_LANGUAGE
+            - INVALID_INSTITUTIONAL_ID
+            - INSTITUTIONAL_ID_TAKEN
             - null
+        errorField:
+          type: [string, "null"]
+          description: The column the error is about (null for a row with too many columns).
+          enum: [email, given_name, family_name, preferred_language, institutional_id, role, null]
     EnrollmentImportResult:
       type: object
-      required: [applied, rows, summary]
+      required: [applied, delivery, rows, summary, invitations, activationLinks]
       additionalProperties: false
       properties:
         applied:
           type: boolean
+        delivery:
+          type: string
+          description: ACCOUNT_INVITATION_DELIVERY, so the page can ask for the handoff confirmation.
+          enum: [local_link, administrator_handoff, disabled]
         rows:
           type: array
           items:
             $ref: "#/components/schemas/EnrollmentImportRow"
         summary:
           type: object
-          required: [total, create, unchanged, errors]
+          required: [total, enroll, createAccount, unchanged, errors]
           additionalProperties: false
           properties:
             total:
               type: integer
-            create:
+            enroll:
               type: integer
+              description: Existing accounts to enroll (or enrolled).
+            createAccount:
+              type: integer
+              description: New accounts to create and enroll (or created).
             unchanged:
               type: integer
             errors:
               type: integer
+        invitations:
+          type: [object, "null"]
+          description: Applied with new accounts only. `notIssued` counts accounts without a link (delivery disabled, or local links for real addresses).
+          required: [status, issued, notIssued]
+          additionalProperties: false
+          properties:
+            status:
+              type: string
+              enum: [issued, disabled, synthetic_only]
+            issued:
+              type: integer
+            notIssued:
+              type: integer
+        activationLinks:
+          type: [object, "null"]
+          description: |
+            The links issued by this apply, once: a CSV file (UTF-8 with BOM, the uploaded file's delimiter, CRLF;
+            columns email, given_name, family_name, activation_link, expires_at). The links work like passwords: hand
+            each one privately to its student. Never returned again.
+          required: [filename, count, expiresAt, csv]
+          additionalProperties: false
+          properties:
+            filename:
+              type: string
+            count:
+              type: integer
+            expiresAt:
+              type: string
+              format: date-time
+            csv:
+              type: string
     CourseUpdate:
       type: object
       required: [version]

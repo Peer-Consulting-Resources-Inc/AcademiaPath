@@ -216,6 +216,18 @@ resets, so the demo accounts are unaffected. Each link is audited (`user.invitat
 `identityConfirmed`); the token is never stored or logged. Only administrators can issue links. Do not issue links for
 the supporting learners `learner.a@` and `learner.b@`, which have no password by design.
 
+**Many students at once (AP-ENROLL-02).** Under **Administration → Users → Bulk enroll (CSV)**, an administrator can
+upload a CSV (`email;given_name;family_name;preferred_language;institutional_id`, comma or semicolon, at most 500
+rows) that creates the missing student accounts and enrolls everyone in one course, all or nothing. In
+`administrator_handoff` mode the administrator must tick the same identity confirmation; the new accounts' links are
+then offered **once**, as a CSV download, and are never shown or returned again. That file works like a set of
+passwords: hand each link over privately and delete the file. With `disabled`, accounts are created without links.
+
+**Activation limits.** Opening a link (`/auth/activation/preview`) and activating (`/auth/activate`) are each limited
+to **10 attempts per link** and **200 attempts per client address** in 15 minutes, counted in the shared PostgreSQL
+store across instances, so a whole classroom behind one NAT can activate together. Above either limit the API answers
+`429 RATE_LIMITED`. A wrong, used, expired or revoked link always gets the same answer.
+
 ### Accounts other than the demo data and the seed job
 
 The seed job (`academiapath-seed-demo`, workflow **Seed demo data (manual)**) never runs on its own: deployments
@@ -464,7 +476,7 @@ these are plain environment variables of the API service, readable by anyone who
 
 - **No demo users until the seed job runs.** The database is empty until someone runs `academiapath-seed-demo` (see "Demo users and courses" above). `db:seed:dev` and `db:seed:demo` refuse production, Cloud Run and Cloud SQL.
 - **Activation links need a person.** New accounts stay pending until an administrator hands over an activation link (see "Account activation links" above). There is no e-mail delivery, self-registration or password reset.
-- **Client IPs.** Without the `API_PROXY_TOKEN` secret, the API counts every proxied request under the web app's address. Activation limits are then shared by everyone, a sign-in lockout applies to every client using that email, and audit records hold no client address. With the secret, all of these are per client (see "Client addresses (AP-SEC-06)" above). Requests sent straight to the API's URL always share one address. A per-email limit across all addresses, against password guessing from many addresses, does not exist yet.
+- **Client IPs.** Without the `API_PROXY_TOKEN` secret, the API counts every proxied request under the web app's address. Activation limits per client address (200 in 15 minutes) are then shared by everyone, a sign-in lockout applies to every client using that email, and audit records hold no client address. With the secret, all of these are per client (see "Client addresses (AP-SEC-06)" above). Requests sent straight to the API's URL always share one address. A per-email limit across all addresses, against password guessing from many addresses, does not exist yet.
 - **Public services.** Both services allow unauthenticated access, which a public demo needs. The API still enforces its own Origin, CSRF and session checks.
 - **JSON key.** `GCP_SA_KEY` is a long-lived credential. Replace it with Workload Identity Federation when possible.
 

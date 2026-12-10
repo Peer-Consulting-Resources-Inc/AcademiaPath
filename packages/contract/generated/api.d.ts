@@ -159,8 +159,9 @@ export interface paths {
          * @description Returns the name and email of the pending account an activation token belongs to, so the
          *     activation page can show whom it activates. The token is sent in the body, never in a URL,
          *     so it does not appear in server or proxy logs. Invalid, expired, used and revoked tokens all
-         *     receive the same `400 INVITATION_INVALID`. Rate limited per client IP address, counted across all API
-         *     instances.
+         *     receive the same `400 INVITATION_INVALID`. Rate limited (AP-ENROLL-02), counted across all API instances: 10
+         *     attempts per token and 200 per client address in 15 minutes, separately from `activateAccount`, so a whole
+         *     class can activate from one school network.
          */
         post: operations["previewAccountActivation"];
         delete?: never;
@@ -184,9 +185,9 @@ export interface paths {
          *     Argon2id). The token must be unused, unrevoked and unexpired, the account active and still
          *     without a password; the token is claimed atomically, so it can never be used twice. Other
          *     open activation links of the account are revoked. Does not sign in: the user then signs in
-         *     normally. Audited as `account.activated` (never with the token or password). Rate limited per
-         *     client IP address, counted across all API instances. Activation never resets the password of an activated
-         *     account.
+         *     normally. Audited as `account.activated` (never with the token or password). Rate limited (AP-ENROLL-02),
+         *     counted across all API instances: 10 attempts per token and 200 per client address in 15 minutes, separately
+         *     from the preview. Activation never resets the password of an activated account.
          */
         post: operations["activateAccount"];
         delete?: never;
@@ -817,18 +818,36 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Preview or apply a CSV of student enrollments
-         * @description Administrators only. `csv` holds one `email` per line, optionally followed by `,role`, with an
-         *     optional `email,role` header (at most 500 rows). Bulk import only enrolls existing, active
-         *     accounts as `student` (or confirms an existing active student enrollment); staff roles are
-         *     assigned individually. Every row is validated and reported: `INVALID_EMAIL`,
-         *     `INVALID_ROW`, `INVALID_ROLE`, `ROLE_NOT_ALLOWED`, `DUPLICATE_ROW`, `USER_NOT_FOUND`,
-         *     `USER_INACTIVE`, `ROLE_CONFLICT` (enrolled with another role) or `ENROLLMENT_INACTIVE`.
+         * Preview or apply a CSV of students (enroll existing accounts, create missing ones)
+         * @description Administrators only (every other caller keeps `403`; anonymous `401`). AP-ENROLL-02 bulk student onboarding.
          *
-         *     With `apply: false` (default) nothing changes. With `apply: true` the import is all or
-         *     nothing: if any row has an error, nothing is applied (`422 IMPORT_HAS_ERRORS`); a concurrent
-         *     change rolls the whole import back (`409 IMPORT_CONFLICT`). Audited as `enrollment.created`
-         *     per new enrollment and `enrollments.imported`.
+         *     **File.** At most 500 data rows; comma- or semicolon-separated (the first line with a delimiter decides), an
+         *     optional UTF-8 BOM, LF, CRLF or CR line endings, RFC 4180 quoted fields. With a header line starting with
+         *     `email`, columns are matched by name (any case; spaces or hyphens for underscores): `email` (required),
+         *     `given_name` and `family_name` (required for a new account), `preferred_language` (`es` or `en`; default `es`,
+         *     the institution's language), `institutional_id` (the university code, unique) and `role` (only `student`). An
+         *     unknown or repeated column refuses the file (`422 IMPORT_HEADER_INVALID`). Without a header each line is
+         *     `email[,role]` (the original format); such a file only enrolls existing accounts. Emails are compared
+         *     case-insensitively. Columns other than the email are ignored for existing accounts (an import never changes
+         *     an account).
+         *
+         *     **Rows.** Each row's `outcome`: `enroll` (existing account), `create_account` (new account, then enrolled),
+         *     `unchanged` (already an active student) or `error`, with `errorCode` and `errorField`: `INVALID_EMAIL`,
+         *     `INVALID_ROW`, `INVALID_ROLE`, `ROLE_NOT_ALLOWED`, `DUPLICATE_ROW`, `USER_NOT_FOUND` (no account, and the file
+         *     has no name columns), `USER_INACTIVE`, `ROLE_CONFLICT`, `ENROLLMENT_INACTIVE`, `NAME_REQUIRED`,
+         *     `INVALID_NAME`, `INVALID_LANGUAGE`, `INVALID_INSTITUTIONAL_ID` or `INSTITUTIONAL_ID_TAKEN`.
+         *
+         *     **Apply.** With `apply: false` (default) nothing changes. With `apply: true` everything happens in one
+         *     transaction or nothing does: any row error refuses it (`422 IMPORT_HAS_ERRORS`), a concurrent change rolls it
+         *     back (`409 IMPORT_CONFLICT`). New accounts get the `user` system role, a student enrollment and an activation
+         *     link through ACCOUNT_INVITATION_DELIVERY: `local_link` for synthetic addresses only; `administrator_handoff`
+         *     for every new account, which requires `identityConfirmed: true` (`422 INVITATION_CONFIRMATION_REQUIRED`
+         *     otherwise); none with `disabled`. No e-mail is sent in any mode. Issued links are returned **once**, in
+         *     `activationLinks` (a CSV file: email, names, absolute link on the caller's web origin, expiry; cells that a
+         *     spreadsheet would read as formulas are escaped); only their hashes are stored and no later response contains
+         *     them. Audited per account (`user.created`, source `csv_import`), enrollment (`enrollment.created`) and link
+         *     (`user.invitation_issued`, never the token), plus one `enrollments.imported` with counts and the file's
+         *     SHA-256 (no emails). Re-applying the same file changes nothing and records nothing.
          */
         post: operations["importCourseEnrollments"];
         delete?: never;
@@ -4534,7 +4553,7 @@ export interface components {
              * @description Application-specific error code.
              * @enum {string}
              */
-            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "INVALID_RUBRIC_LEVELS" | "INVALID_LESSON_MARKDOWN" | "RUBRIC_TEMPLATE_NOT_APPLICABLE" | "RUBRIC_TEMPLATE_LIMIT" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
+            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "INVALID_RUBRIC_LEVELS" | "INVALID_LESSON_MARKDOWN" | "RUBRIC_TEMPLATE_NOT_APPLICABLE" | "RUBRIC_TEMPLATE_LIMIT" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "IMPORT_HEADER_INVALID" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
         };
         /**
          * @description What a link points to. Every kind is only a link opened in a new tab; nothing is embedded, fetched or executed.
@@ -7762,29 +7781,72 @@ export interface components {
             csv: string;
             /** @default false */
             apply: boolean;
+            /**
+             * @description AP-ENROLL-02, administrator handoff only: the administrator verified the new students' identities and will
+             *     give each of them their activation link privately. Required to create accounts in that mode.
+             * @default false
+             */
+            identityConfirmed: boolean;
         };
         EnrollmentImportRow: {
-            /** @description Line number in the CSV text (1-based). */
+            /** @description Line number in the CSV text (1-based; the line where the record starts). */
             line: number;
+            /** @description Normalized (trimmed, lower case) when valid. */
             email: string;
+            givenName: string | null;
+            familyName: string | null;
+            /** @description `student` for every row without an error. */
             role: string | null;
             /**
-             * @description `create`: will be (or was) enrolled. `unchanged`: already an active student. `error`: see `errorCode`.
+             * @description `enroll`: an existing account will be (or was) enrolled. `create_account`: a new account will be (or was)
+             *     created and enrolled. `unchanged`: already an active student. `error`: see `errorCode` and `errorField`.
              * @enum {string}
              */
-            outcome: "create" | "unchanged" | "error";
+            outcome: "enroll" | "create_account" | "unchanged" | "error";
             /** @enum {string|null} */
-            errorCode: "INVALID_ROW" | "INVALID_EMAIL" | "INVALID_ROLE" | "ROLE_NOT_ALLOWED" | "DUPLICATE_ROW" | "USER_NOT_FOUND" | "USER_INACTIVE" | "ROLE_CONFLICT" | "ENROLLMENT_INACTIVE" | null;
+            errorCode: "INVALID_ROW" | "INVALID_EMAIL" | "INVALID_ROLE" | "ROLE_NOT_ALLOWED" | "DUPLICATE_ROW" | "USER_NOT_FOUND" | "USER_INACTIVE" | "ROLE_CONFLICT" | "ENROLLMENT_INACTIVE" | "NAME_REQUIRED" | "INVALID_NAME" | "INVALID_LANGUAGE" | "INVALID_INSTITUTIONAL_ID" | "INSTITUTIONAL_ID_TAKEN" | null;
+            /**
+             * @description The column the error is about (null for a row with too many columns).
+             * @enum {string|null}
+             */
+            errorField: "email" | "given_name" | "family_name" | "preferred_language" | "institutional_id" | "role" | null;
         };
         EnrollmentImportResult: {
             applied: boolean;
+            /**
+             * @description ACCOUNT_INVITATION_DELIVERY, so the page can ask for the handoff confirmation.
+             * @enum {string}
+             */
+            delivery: "local_link" | "administrator_handoff" | "disabled";
             rows: components["schemas"]["EnrollmentImportRow"][];
             summary: {
                 total: number;
-                create: number;
+                /** @description Existing accounts to enroll (or enrolled). */
+                enroll: number;
+                /** @description New accounts to create and enroll (or created). */
+                createAccount: number;
                 unchanged: number;
                 errors: number;
             };
+            /** @description Applied with new accounts only. `notIssued` counts accounts without a link (delivery disabled, or local links for real addresses). */
+            invitations: {
+                /** @enum {string} */
+                status: "issued" | "disabled" | "synthetic_only";
+                issued: number;
+                notIssued: number;
+            } | null;
+            /**
+             * @description The links issued by this apply, once: a CSV file (UTF-8 with BOM, the uploaded file's delimiter, CRLF;
+             *     columns email, given_name, family_name, activation_link, expires_at). The links work like passwords: hand
+             *     each one privately to its student. Never returned again.
+             */
+            activationLinks: {
+                filename: string;
+                count: number;
+                /** Format: date-time */
+                expiresAt: string;
+                csv: string;
+            } | null;
         };
         CourseUpdate: {
             /** @description The course `version` the change is based on. */
@@ -8618,7 +8680,7 @@ export interface components {
          *     processing time or memory) or `MALWARE_DETECTED`; or an account or enrollment rule:
          *     `COURSE_NOT_FOUND`, `DUPLICATE_COURSE`, `INVITATION_SYNTHETIC_ONLY`, `INVITATION_CONFIRMATION_REQUIRED`,
          *     `PASSWORD_TOO_WEAK`,
-         *     `IMPORT_HAS_ERRORS`, `IMPORT_TOO_LARGE` or `INVALID_SECTION_ORDER`; or a progress rule:
+         *     `IMPORT_HAS_ERRORS`, `IMPORT_TOO_LARGE`, `IMPORT_HEADER_INVALID` or `INVALID_SECTION_ORDER`; or a progress rule:
          *     `COMPLETION_AUTOMATIC` (quizzes and assignments complete on submission), `PREREQUISITE_SELF`,
          *     `PREREQUISITE_SECTION_NOT_FOUND` or `PREREQUISITE_CYCLE`; or a learning-resource rule:
          *     `RESOURCE_FOLDER_NOT_FOUND` or `RESOURCE_NOT_ORGANIZABLE`; or an assessment rule:

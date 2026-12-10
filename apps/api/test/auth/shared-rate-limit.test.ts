@@ -2,7 +2,8 @@
  * AP-P1-CLOSE: sign-in and account-activation attempts are counted in PostgreSQL, so every API instance enforces the
  * same limits (before, each instance counted in its own memory and N instances allowed N times the attempts). Limits,
  * keys and responses are unchanged: LOGIN_RATE_LIMIT_MAX attempts per client address and email in fixed windows of
- * LOGIN_RATE_LIMIT_WINDOW_MINUTES, twice that per client address for activation, then 429 RATE_LIMITED. Counters store
+ * LOGIN_RATE_LIMIT_WINDOW_MINUTES, then 429 RATE_LIMITED. Activation (AP-ENROLL-02): 10 attempts per invitation token
+ * and 200 per client address in 15 minutes, each counter shared by the instances too. Counters store
  * only SHA-256 digests, expired ones are pruned inline, and when the database cannot be reached each instance counts
  * in memory exactly as before. Other rate-limited routes keep counting per instance.
  * Skipped unless TEST_DATABASE_URL is set; synthetic accounts only.
@@ -13,6 +14,7 @@ import { STATUS_CODES } from 'node:http';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import type { LightMyRequestResponse } from 'fastify';
 import { buildApp, type BuildAppOptions } from '../../src/app.js';
+import { ACTIVATION_LIMITS } from '../../src/routes/auth.js';
 import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
 import { createDatabase } from '../../src/db/client.js';
@@ -162,16 +164,17 @@ describe('shared sign-in and activation rate limits (PostgreSQL)', { skip: testS
     assert.deepEqual(counts.sort((x, y) => x - y), Array.from({ length: 40 }, (_, n) => n + 1));
   });
 
-  it('shares the activation limits too (per client address, twice the sign-in limit, one counter per route)', async () => {
+  it('shares the activation limits too (AP-ENROLL-02: per token and per client address, one pair of counters per route)', async () => {
     const [a, b] = [makeApp(), makeApp()];
     const preview = (app: App) =>
       app.inject({ method: 'POST', url: '/api/v1/auth/activation/preview', headers: { origin: ORIGIN }, payload: { token: 'y'.repeat(43) }, remoteAddress: '203.0.113.50' });
-    for (let attempt = 0; attempt < MAX * 2; attempt += 1) expectError(await preview(attempt % 2 ? a : b), 400, 'INVITATION_INVALID');
+    for (let attempt = 0; attempt < ACTIVATION_LIMITS.perToken; attempt += 1) expectError(await preview(attempt % 2 ? a : b), 400, 'INVITATION_INVALID');
     expectError(await preview(a), 429, 'RATE_LIMITED');
     expectError(await preview(b), 429, 'RATE_LIMITED');
     const activate = await a.inject({ method: 'POST', url: '/api/v1/auth/activate', headers: { origin: ORIGIN }, payload: { token: 'y'.repeat(43), password: 'a-long-enough-new-password' }, remoteAddress: '203.0.113.50' });
     expectError(activate, 400, 'INVITATION_INVALID');
-    assert.deepEqual((await counters()).map((r) => r.hits), [MAX * 2 + 2, 1]);
+    // Preview: the address and the token counters both saw 12 attempts; activation: 1 each.
+    assert.deepEqual((await counters()).map((r) => r.hits), [ACTIVATION_LIMITS.perToken + 2, ACTIVATION_LIMITS.perToken + 2, 1, 1]);
   });
 
   it('leaves the other rate-limited routes counting on each instance, as before', async () => {

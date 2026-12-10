@@ -233,11 +233,14 @@ describe('client address for rate limits and audit records (AP-SEC-06, PostgreSQ
     assert.deepEqual(await statuses(['192.0.2.1', '192.0.2.2, 203.0.113.51', '203.0.113.52', '192.0.2.3'].map((forwarded) => () => via(forwarded))), [401, 401, 401, 429]);
   });
 
-  it('activation limits are per client address too', async () => {
-    const app = makeApp({ API_PROXY_TOKEN: TOKEN, LOGIN_RATE_LIMIT_MAX: '1' });
-    const attempt = (address: string) => app.inject({ method: 'POST', url: '/api/v1/auth/activation/preview', headers: { origin: ORIGIN, ...proxied(address) }, payload: { token: 'y'.repeat(43) } });
-    assert.deepEqual(await statuses([1, 2, 3].map(() => () => attempt('203.0.113.61'))), [400, 400, 429]);
-    assert.equal((await attempt('203.0.113.62')).statusCode, 400, 'another client is not refused');
+  it('activation limits are per client address too (AP-ENROLL-02: 200 per 15 minutes, whatever the token)', async () => {
+    const app = makeApp({ API_PROXY_TOKEN: TOKEN });
+    const attempt = (address: string, n: number) =>
+      app.inject({ method: 'POST', url: '/api/v1/auth/activation/preview', headers: { origin: ORIGIN, ...proxied(address) }, payload: { token: `${String(n).padStart(3, '0')}${'y'.repeat(40)}` } });
+    const first = await statuses(Array.from({ length: 200 }, (_, n) => () => attempt('203.0.113.61', n)));
+    assert.ok(first.every((status) => status === 400), 'the first 200 are answered');
+    assert.equal((await attempt('203.0.113.61', 999)).statusCode, 429);
+    assert.equal((await attempt('203.0.113.62', 999)).statusCode, 400, 'another client is not refused');
   });
 
   it('audit records carry the client address (sign-in, sign-out and audited changes); the peer without a valid token', async () => {

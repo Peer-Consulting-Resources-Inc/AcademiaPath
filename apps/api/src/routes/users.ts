@@ -337,7 +337,7 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
  * Audits an issued link by id, expiry and delivery only: never the token or its hash. A handed-over link also
  * records that the issuing administrator confirmed the person's identity.
  */
-async function auditInvitation(
+export async function auditInvitation(
   tx: Parameters<typeof recordAudit>[0],
   request: FastifyRequest,
   userId: string,
