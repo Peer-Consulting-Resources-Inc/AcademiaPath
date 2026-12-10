@@ -26,7 +26,8 @@ describe('AP-ANALYTICS-01 upgrade from 0042 (PostgreSQL)', { skip: testServerUrl
   const raw = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await database.pool.query(sql, params)).rows as T[];
   const snapshot = async () => ({
     courses: await raw('SELECT * FROM courses ORDER BY id'),
-    enrollments: await raw('SELECT * FROM enrollments ORDER BY id'),
+    // The columns of 0043's time (AP-FIX-02 later adds activated_at, backfilled from created_at).
+    enrollments: await raw('SELECT id, course_id, user_id, role, status, created_at, updated_at FROM enrollments ORDER BY id'),
     activities: await raw('SELECT * FROM activities ORDER BY id'),
     submissions: await raw('SELECT * FROM assignment_submissions ORDER BY id'),
     grades: await raw('SELECT * FROM grades ORDER BY id'),
@@ -79,7 +80,7 @@ describe('AP-ANALYTICS-01 upgrade from 0042 (PostgreSQL)', { skip: testServerUrl
   });
 
   it('applies 0043 on top of existing data, which stays unchanged; no course has a row (defaults apply)', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 47, 'migrations 0000–0046');
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 48, 'migrations 0000–0047');
     assert.deepEqual(await snapshot(), before0043);
     assert.deepEqual(await raw('SELECT count(*)::int AS n FROM course_risk_thresholds'), [{ n: 0 }]);
   });
@@ -117,7 +118,7 @@ describe('AP-ANALYTICS-01 upgrade from 0042 (PostgreSQL)', { skip: testServerUrl
     assert.equal(shape.constraints.length, 8, 'primary key, 2 foreign keys and 5 range checks');
     const rows = await raw('SELECT * FROM course_risk_thresholds ORDER BY course_id');
     await migrate(database.db, { migrationsFolder });
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 47);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 48);
     for (const statement of (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint')) await raw(statement);
     assert.deepEqual({ columns: await columns(), constraints: await constraints() }, shape);
     assert.deepEqual(await raw('SELECT * FROM course_risk_thresholds ORDER BY course_id'), rows);

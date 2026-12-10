@@ -473,6 +473,7 @@ const en = {
       'Enroll students in one course from a CSV file. Accounts that do not exist yet are created and get an activation link. Staff roles are assigned one person at a time from the user page.',
     csvFile: 'CSV file',
     csvFileHint: 'A .csv file saved from a spreadsheet (comma or semicolon separated). Its rows appear below, where you can still correct them.',
+    readAsWindows1252: 'The file was read as Windows-1252; check the names.',
     csvLabel: 'CSV rows',
     csvHint:
       'Header: email (required), given_name and family_name (required for new accounts), preferred_language (es or en), institutional_id. Comma or semicolon separated. Without a header, one email per line enrolls existing accounts only. At most 500 rows.',
@@ -1011,6 +1012,7 @@ const es: Messages = {
       'Matricula estudiantes en un curso desde un archivo CSV. Las cuentas que aún no existen se crean y reciben un enlace de activación. Los roles de personal se asignan de a una persona desde la página del usuario.',
     csvFile: 'Archivo CSV',
     csvFileHint: 'Un archivo .csv guardado desde una hoja de cálculo (separado por comas o por punto y coma). Sus filas aparecen abajo, donde aún puedes corregirlas.',
+    readAsWindows1252: 'El archivo se leyó como Windows-1252; revisa los nombres.',
     csvLabel: 'Filas CSV',
     csvHint:
       'Encabezado: email (obligatorio), given_name y family_name (obligatorios para cuentas nuevas), preferred_language (es o en), institutional_id. Separado por comas o por punto y coma. Sin encabezado, un correo por línea solo matricula cuentas existentes. Máximo 500 filas.',

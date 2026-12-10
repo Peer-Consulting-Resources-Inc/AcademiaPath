@@ -13,6 +13,7 @@ import { SelectField } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { tableClasses } from '@/components/ui/table';
 import { api } from '@/lib/api/endpoints';
+import { decodeCsvBytes, type CsvEncoding } from '@/lib/csv/decode';
 import type { EnrollmentImportResult, EnrollmentImportRow } from '@/lib/api/types';
 import { courseLabel, useAllCourses, useUserAction } from './userShared';
 
@@ -38,13 +39,17 @@ function ImportContent() {
   const [csv, setCsv] = useState('');
   const [fileName, setFileName] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [report, setReport] = useState<{ courseId: string; csv: string; result: EnrollmentImportResult } | null>(null);
+  const [report, setReport] = useState<{ courseId: string; csv: string; result: EnrollmentImportResult; encoding: CsvEncoding } | null>(null);
+  /** AP-FIX-02: how the chosen file was read (plain "CSV" from Spanish-locale Excel is Windows-1252). */
+  const [encoding, setEncoding] = useState<CsvEncoding>('utf-8');
 
   const chooseFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
     setFileName(file.name);
-    setCsv((await file.text()).slice(0, MAX_CSV_CHARACTERS));
+    const decoded = decodeCsvBytes(await file.arrayBuffer());
+    setEncoding(decoded.encoding);
+    setCsv(decoded.text.slice(0, MAX_CSV_CHARACTERS));
   };
 
   const preview = async (event: FormEvent<HTMLFormElement>) => {
@@ -52,7 +57,7 @@ function ImportContent() {
     if (!courseId || !csv.trim()) return;
     applyAction.clear();
     const result = await previewAction.run((csrf) => api.importEnrollments(courseId, csv, { apply: false }, csrf));
-    setReport(result ? { courseId, csv, result } : null);
+    setReport(result ? { courseId, csv, result, encoding } : null);
   };
 
   const apply = async () => {
@@ -162,6 +167,11 @@ function ImportContent() {
           <h2 id="import-report-heading" className="text-lg font-semibold text-brand-600" aria-live="polite">
             {u.previewSummary(summary.enroll, summary.createAccount, summary.unchanged, summary.errors)}
           </h2>
+          {report.encoding === 'windows-1252' ? (
+            <div data-encoding-notice>
+              <Alert tone="info">{u.readAsWindows1252}</Alert>
+            </div>
+          ) : null}
           {stale ? <Alert tone="info">{u.previewStale}</Alert> : null}
           {!result.applied && summary.errors > 0 ? <Alert tone="error">{u.fixErrors}</Alert> : null}
           {!result.applied && summary.errors === 0 && summary.enroll + summary.createAccount === 0 ? <Alert tone="info">{u.nothingToApply}</Alert> : null}

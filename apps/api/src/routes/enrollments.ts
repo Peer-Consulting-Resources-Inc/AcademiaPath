@@ -148,7 +148,13 @@ export const enrollmentRoutes: FastifyPluginAsync = async (app) => {
           throw new ApiProblem(422, 'USER_INACTIVE', 'The user account is not active.');
         }
 
-        const [updated] = await tx.update(enrollments).set({ role, status }).where(eq(enrollments.id, enrollment.id)).returning();
+        // AP-FIX-02: a reactivation restarts the enrollment's active period (the at-risk report measures from it).
+        const reactivated = status === 'active' && enrollment.status !== 'active';
+        const [updated] = await tx
+          .update(enrollments)
+          .set({ role, status, ...(reactivated ? { activatedAt: app.now() } : {}) })
+          .where(eq(enrollments.id, enrollment.id))
+          .returning();
         if (!updated) throw enrollmentNotFound();
         await recordAudit(tx, request, {
           action: 'enrollment.updated',

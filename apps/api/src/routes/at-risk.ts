@@ -12,7 +12,7 @@
  * administrators (`risk.configure`). Without access to the course: 404; the design team and students: 403.
  */
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
-import type { RiskLevel, RiskSignal, RiskThresholds } from '../analytics/at-risk.js';
+import { reasonIn, type RiskLevel, type RiskSignal, type RiskThresholds } from '../analytics/at-risk.js';
 import { buildAtRiskReport, loadRiskThresholds, thresholdValues, type AtRiskStudent, type StoredThresholds } from '../analytics/at-risk-report.js';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
@@ -27,6 +27,7 @@ import { courseIdParamsSchema } from './course-schemas.js';
 
 type CourseParams = { id: string };
 type Listing = { level?: RiskLevel; sort: RiskSort; order?: 'asc' | 'desc' };
+type ExportListing = Listing & { language: 'en' | 'es' };
 
 /** One consistent snapshot for every figure in a response, even while other requests write. */
 const SNAPSHOT = { isolationLevel: 'repeatable read', accessMode: 'read only' } as const;
@@ -131,7 +132,7 @@ export const atRiskRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.get<{ Params: CourseParams; Querystring: Listing }>(
+  app.get<{ Params: CourseParams; Querystring: ExportListing }>(
     '/courses/:id/at-risk/export.csv',
     { ...authenticated, schema: { params: courseIdParamsSchema, querystring: atRiskExportQuerySchema } },
     async (request, reply) => {
@@ -147,7 +148,8 @@ export const atRiskRoutes: FastifyPluginAsync = async (app) => {
           `${row.student.givenName} ${row.student.familyName}`,
           row.level,
           row.signals.map((s) => s.type).join('; '),
-          row.signals.map((s) => s.reason).join('; '),
+          // AP-FIX-02: in the requester's interface language (the headers stay the same machine names).
+          row.signals.map((s) => reasonIn(s, request.query.language)).join('; '),
           row.missingCount,
           row.missingAssignments.map((m) => m.title).join('; '),
           row.releasedAverage,

@@ -78,7 +78,7 @@ describe('AP-MEET-02 upgrade from 0043 (PostgreSQL)', { skip: testServerUrl ? fa
   });
 
   it('applies 0044 on top of existing data, which stays unchanged; existing recordings have no Google source', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 47, 'migrations 0000–0046');
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 48, 'migrations 0000–0047');
     assert.deepEqual(await snapshot(), before0044);
     assert.deepEqual(await raw('SELECT source_name FROM session_recordings'), [{ source_name: null }]);
     for (const table of ['google_meet_connection', 'google_oauth_states', 'calendar_event_meet_spaces']) {
@@ -148,7 +148,7 @@ describe('AP-MEET-02 upgrade from 0043 (PostgreSQL)', { skip: testServerUrl ? fa
     });
     const before = { shape: await shape(), rows: await rows() };
     await migrate(database.db, { migrationsFolder });
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 47);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 48);
     for (const statement of (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint')) await raw(statement);
     assert.deepEqual({ shape: await shape(), rows: await rows() }, before);
   });

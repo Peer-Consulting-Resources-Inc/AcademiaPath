@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, foreignKey, index, integer, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { programs, terms } from './academic.js';
 import { primaryId, timestamps } from './columns.js';
 import { courseRoleEnum, courseStatusEnum, enrollmentStatusEnum } from './enums.js';
@@ -123,6 +123,12 @@ export const enrollments = pgTable(
       .references(() => users.id, { onDelete: 'restrict' }),
     role: courseRoleEnum('role').notNull(),
     status: enrollmentStatusEnum('status').notNull().default('active'),
+    /**
+     * AP-FIX-02 (migration 0047): when the enrollment last became active: on creation, and again when an inactive
+     * enrollment is reactivated (the enrollment update route). Existing enrollments were backfilled from created_at.
+     * The at-risk report measures a student from here, so a student who rejoins is not judged on the time away.
+     */
+    activatedAt: timestamp('activated_at', { withTimezone: true }).notNull().defaultNow(),
     ...timestamps(),
   },
   (t) => [

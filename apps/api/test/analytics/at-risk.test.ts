@@ -118,7 +118,7 @@ describe('at-risk students report (AP-ANALYTICS-01, PostgreSQL)', { skip: testSe
     const [row] = await sql<{ id: string }>('INSERT INTO users (email, given_name, family_name) VALUES ($1, $2, $3) RETURNING id', [email, givenName, familyName]);
     users[key] = row!.id;
     ids[`enrollment:${key}`] = (await w.ok('admin', 'POST', `${A()}/enrollments`, 201, { payload: { email, role: 'student' } })).id;
-    await sql('UPDATE enrollments SET created_at = $1 WHERE id = $2', [ago(60), ids[`enrollment:${key}`]]);
+    await sql('UPDATE enrollments SET created_at = $1, activated_at = $1 WHERE id = $2', [ago(60), ids[`enrollment:${key}`]]);
   };
   const assignment = async (title: string, dueAt: Date, lateUntil: Date | null = null) => {
     const { id } = await w.createActivity('A', { type: 'assignment', title, instructions: `${title}: escribe.`, dueAt: dueAt.toISOString(), ...(lateUntil ? { lateUntil: lateUntil.toISOString() } : {}), rubric: [{ title: 'Contenido', maxPoints: 10 }] });
@@ -142,7 +142,7 @@ describe('at-risk students report (AP-ANALYTICS-01, PostgreSQL)', { skip: testSe
     ids.quiz = (await w.quiz('A', 'Cuestionario', { approved: true })).id;
     await sql('UPDATE activities SET is_visible = false WHERE id = $1', [ids.quiz]);
     // Everyone enrolled long ago (the inactivity baseline is the later of the course start and the enrollment).
-    await sql('UPDATE enrollments SET created_at = $1 WHERE course_id = $2', [ago(60), w.courses.A.id]);
+    await sql('UPDATE enrollments SET created_at = $1, activated_at = $1 WHERE course_id = $2', [ago(60), w.courses.A.id]);
 
     const s2 = await submit(ids.e2!, users.student!, ago(12));
     const s3 = await submit(ids.e3!, users.student!, ago(11));
@@ -448,6 +448,41 @@ describe('at-risk students report (AP-ANALYTICS-01, PostgreSQL)', { skip: testSe
     assert.deepEqual(audit[0]!.metadata.after, { students: 7, high: all.summary.high, medium: all.summary.medium });
   });
 
+  it('AP-FIX-02: the CSV gives the reasons in the requester\u2019s language (EN default, ES); headers, levels and signal types stay the same', async () => {
+    const csv = async (query: string) => parseCsv((await w.call('instructor', 'GET', `${A()}/at-risk/export.csv${query}`)).body);
+    const en = await csv('');
+    assert.deepEqual(await csv('?language=en'), en, 'English is the default and is unchanged');
+    const es = await csv('?language=es');
+    assert.deepEqual(es[0], en[0], 'stable column headers (machine names) in both languages');
+    const all = await report('instructor', '?limit=100');
+    const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+    const spanish = (s: Signal) => {
+      switch (s.type) {
+        case 'missing_work':
+          return `${plural(s.missingCount as number, 'tarea vencida', 'tareas vencidas')} sin entrega`;
+        case 'low_performance':
+          return `Promedio de calificaciones publicadas ${s.averagePercent} % por debajo de ${s.thresholdPercent} % (${plural(s.releasedGrades as number, 'calificación publicada', 'calificaciones publicadas')})`;
+        case 'inactivity':
+          return s.lastActivityAt
+            ? `Sin actividad en el curso desde hace ${plural(s.daysInactive as number, 'día', 'días')}`
+            : `Sin actividad registrada en el curso en ${plural(s.daysInactive as number, 'día', 'días')}`;
+        default:
+          return `Completó ${s.completionPercent} % del curso; se esperaba alrededor de ${s.expectedPercent} % a la fecha (una brecha de ${s.gapPoints} puntos; se permiten hasta ${s.allowedGapPoints})`;
+      }
+    };
+    let flagged = 0;
+    for (const api of all.items) {
+      const english = en.find((row) => row[0] === api.student.id)!;
+      const row = es.find((row) => row[0] === api.student.id)!;
+      // Only the reasons column differs; levels and signal types are codes.
+      assert.deepEqual(row.filter((_, i) => i !== 5), english.filter((_, i) => i !== 5));
+      assert.equal(row[5], api.signals.map(spanish).join('; '), api.student.email);
+      if (api.signals.length) flagged += 1;
+    }
+    assert.ok(flagged >= 2, 'several flagged students are checked');
+    expectProblem(await w.call('instructor', 'GET', `${A()}/at-risk/export.csv?language=fr`), 400, 'VALIDATION_ERROR');
+  });
+
   it('sorts, filters by level and paginates like the progress list', async () => {
     const all = await report('instructor', '?limit=100');
     assert.deepEqual(all.items.map((i) => i.level), [...all.items.map((i) => i.level)].sort((a, b) => ['high', 'medium', 'none'].indexOf(a) - ['high', 'medium', 'none'].indexOf(b)), 'riskiest first');
@@ -484,7 +519,7 @@ describe('at-risk students report (AP-ANALYTICS-01, PostgreSQL)', { skip: testSe
 
   it('a student who enrolled after an assignment closed is not flagged for it, but is for one that closed later', async () => {
     await newStudent('newcomer', 'Nora', 'Ccori');
-    const enrolledAt = (at: Date) => sql('UPDATE enrollments SET created_at = $1 WHERE id = $2', [at, ids['enrollment:newcomer']]);
+    const enrolledAt = (at: Date) => sql('UPDATE enrollments SET created_at = $1, activated_at = $1 WHERE id = $2', [at, ids['enrollment:newcomer']]);
     const missing = async () => (await item(users.newcomer!))!.missingAssignments.map((m) => m.title);
     // "Ensayo 4" closed 5 days ago, "Ensayo 1" 3 days ago. Enrolled one minute after "Ensayo 4" closed:
     await enrolledAt(new Date(ago(5).getTime() + 60_000));
@@ -500,7 +535,7 @@ describe('at-risk students report (AP-ANALYTICS-01, PostgreSQL)', { skip: testSe
   it('the pace of a late enrollee is measured from their enrollment, not from the term start', async () => {
     // Enrolled 4 days ago (11 October in Lima): 4 of the 62 days to the term end have passed, so about 6 % is
     // expected (the course as a whole: 50 %). Nothing done yet: 6 points behind.
-    await sql('UPDATE enrollments SET created_at = $1 WHERE id = $2', [ago(4), ids['enrollment:newcomer']]);
+    await sql('UPDATE enrollments SET created_at = $1, activated_at = $1 WHERE id = $2', [ago(4), ids['enrollment:newcomer']]);
     try {
       await setThresholds({ paceGapPoints: 6 });
       const atBoundary = await report();
@@ -524,5 +559,40 @@ describe('at-risk students report (AP-ANALYTICS-01, PostgreSQL)', { skip: testSe
     } finally {
       await setThresholds({});
     }
+  });
+
+  // ---- AP-FIX-02: a student whose enrollment was reactivated is measured from the latest (re)activation ----
+
+  it('a reactivated student is measured from the reactivation (enrollments.activated_at), not from the first enrollment', async () => {
+    await newStudent('rejoin', 'Rita', 'Mamani');
+    const enrollment = ids['enrollment:rejoin']!;
+    const url = `${A()}/enrollments/${enrollment}`;
+    const dates = async () => {
+      const [row] = await sql<{ created_at: string; activated_at: string }>('SELECT created_at, activated_at FROM enrollments WHERE id = $1', [enrollment]);
+      return [new Date(row!.created_at).toISOString(), new Date(row!.activated_at).toISOString()];
+    };
+    try {
+      // Enrolled 60 days ago, set inactive 40 days ago, reactivated 2 days ago (the API clock); nothing done since.
+      current = ago(40);
+      await w.ok('admin', 'PUT', url, 200, { payload: { status: 'inactive' } });
+      assert.deepEqual(await dates(), [ago(60).toISOString(), ago(60).toISOString()], 'deactivating does not move it');
+      current = ago(2);
+      await w.ok('admin', 'PUT', url, 200, { payload: { status: 'active' } });
+      assert.deepEqual(await dates(), [ago(60).toISOString(), ago(2).toISOString()]);
+      current = ago(1);
+      await w.ok('admin', 'PUT', url, 200, { payload: { status: 'active' } }); // already active: unchanged
+      assert.deepEqual(await dates(), [ago(60).toISOString(), ago(2).toISOString()]);
+    } finally {
+      current = NOW;
+    }
+    const rejoin = (await item(users.rejoin!))!;
+    assert.equal(rejoin.daysInactive, 2, 'inactivity counts from the reactivation');
+    assert.ok(!types(rejoin).includes('inactivity'), 'two days is within the 7-day threshold');
+    // "Ensayo 4" (5 days ago) and "Ensayo 1" (3 days ago) closed before the reactivation: not missing work.
+    assert.deepEqual(rejoin.missingAssignments.map((m) => m.title), []);
+    assert.deepEqual(types(rejoin), []);
+    // A student who never left keeps the first enrollment as the start (the classmate's row is unchanged).
+    const [classmate] = await sql<{ created_at: string; activated_at: string }>('SELECT created_at, activated_at FROM enrollments WHERE course_id = $1 AND user_id = $2', [w.courses.A.id, users.classmate]);
+    assert.equal(new Date(classmate!.activated_at).toISOString(), new Date(classmate!.created_at).toISOString());
   });
 });

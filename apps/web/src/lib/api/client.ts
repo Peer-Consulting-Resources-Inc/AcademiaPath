@@ -3,6 +3,13 @@ import type { ProblemDetails } from './types';
 /** Same-origin path; Next.js proxies it to the API (see next.config.ts). */
 export const API_BASE = '/api/v1';
 
+/**
+ * AP-FIX-02: dispatched on `window` when a write is refused because the page's CSRF token no longer matches the session
+ * cookie, which happens when this browser signed in as someone else (or signed out and in) in another tab. The session
+ * provider then offers to reload; the API's check itself is unchanged.
+ */
+export const SESSION_CHANGED_EVENT = 'academiapath:session-changed';
+
 /** A non-2xx API response, with the RFC 9457 problem details when the API sent them. */
 export class ApiError extends Error {
   readonly status: number;
@@ -13,6 +20,7 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
     this.code = problem?.code;
+    if (status === 403 && this.code === 'CSRF_TOKEN_INVALID' && typeof window !== 'undefined') window.dispatchEvent(new Event(SESSION_CHANGED_EVENT));
   }
 }
 

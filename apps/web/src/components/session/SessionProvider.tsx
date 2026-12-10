@@ -1,7 +1,9 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { isApiError } from '@/lib/api/client';
+import { useLocale } from '@/components/i18n/LocaleProvider';
+import { Button } from '@/components/ui/Button';
+import { isApiError, SESSION_CHANGED_EVENT } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { CurrentUser, LoginRequest } from '@/lib/api/types';
 
@@ -31,6 +33,19 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionState>({ status: 'loading' });
   const csrfToken = useRef<string | null>(null);
+  /** AP-FIX-02: a write was refused because the session cookie changed in another tab (see SESSION_CHANGED_EVENT). */
+  const [sessionChanged, setSessionChanged] = useState(false);
+  const { t } = useLocale();
+
+  useEffect(() => {
+    const changed = () => {
+      // The token in memory belongs to the previous session; nothing is retried, the person reloads.
+      csrfToken.current = null;
+      setSessionChanged(true);
+    };
+    window.addEventListener(SESSION_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(SESSION_CHANGED_EVENT, changed);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -82,7 +97,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => ({ session, signIn, signOut, getCsrfToken, handleUnauthorized }),
     [session, signIn, signOut, getCsrfToken, handleUnauthorized],
   );
-  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+  return (
+    <SessionContext.Provider value={value}>
+      {sessionChanged ? (
+        <div
+          role="alert"
+          data-session-changed
+          className="fixed inset-x-0 top-0 z-50 flex flex-wrap items-center justify-center gap-3 border-b border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow"
+        >
+          <span>{t.errors.sessionChanged}</span>
+          <Button size="sm" variant="secondary" onClick={() => window.location.reload()}>
+            {t.errors.reload}
+          </Button>
+        </div>
+      ) : null}
+      {children}
+    </SessionContext.Provider>
+  );
 }
 
 export function useSession(): SessionContextValue {

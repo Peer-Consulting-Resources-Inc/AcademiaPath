@@ -40,7 +40,7 @@ describe('at-risk report with 500 students (AP-ANALYTICS-01, PostgreSQL)', { ski
       `WITH people AS (
          INSERT INTO users (email, given_name, family_name)
          SELECT 'perf' || g || '@academiapath.example', 'Estudiante', 'Número ' || lpad(g::text, 3, '0') FROM generate_series($1::int, $2::int) g RETURNING id)
-       INSERT INTO enrollments (course_id, user_id, role, created_at) SELECT $3, id, 'student', $4 FROM people`,
+       INSERT INTO enrollments (course_id, user_id, role, created_at, activated_at) SELECT $3, id, 'student', $4, $4 FROM people`,
       [from, from + count - 1, course, new Date(NOW.getTime() - 60 * DAY)],
     );
     const fresh = `e.course_id = $1 AND e.role = 'student' AND u.email LIKE 'perf%' AND substring(u.email from 5 for position('@' in u.email) - 5)::int BETWEEN $2 AND $3`;

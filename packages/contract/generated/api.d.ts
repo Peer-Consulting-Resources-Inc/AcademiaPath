@@ -3524,7 +3524,9 @@ export interface paths {
          *     `last_activity_at`, `days_inactive`. Empty fields mean "none". UTF-8 with a byte order mark, every field
          *     quoted, CRLF line ends; text that a spreadsheet could run as a formula (starting with `=`, `+`, `-`, `@`, tab
          *     or carriage return) is prefixed with an apostrophe, as in the gradebook export. Audited as
-         *     `course_risk.exported` (counts only).
+         *     `course_risk.exported` (counts only). AP-FIX-02: `reasons` are in `language` (the interface language;
+         *     English by default); the column headers, `risk_level` values and `signals` types are machine names and stay
+         *     the same in every language.
          */
         get: operations["exportAtRiskReport"];
         put?: never;
@@ -13875,6 +13877,8 @@ export interface operations {
                 level?: "high" | "medium" | "none";
                 sort?: "risk" | "name" | "lastActivity" | "completion" | "average" | "missing";
                 order?: "asc" | "desc";
+                /** @description Language of the `reasons` column (AP-FIX-02). */
+                language?: "en" | "es";
             };
             header?: never;
             path: {

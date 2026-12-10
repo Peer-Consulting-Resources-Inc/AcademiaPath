@@ -330,6 +330,13 @@
       "when": 1796919140090,
       "tag": "0046_tutor_02_document_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796924235100,
+      "tag": "0047_fix_02_enrollment_activated_at",
+      "breakpoints": true
     }
   ]
 }

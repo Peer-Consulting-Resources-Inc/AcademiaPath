@@ -8,6 +8,7 @@
  * without the form; the student is refused, in English and in Spanish. Synthetic content only.
  */
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { apiWrite, BASE, context, EMAIL, isolatedCourse, launch, leaks, MESSAGES, sessionCookies, settle, API, type Locale, type Role } from './support.ts';
@@ -57,7 +58,7 @@ before(async () => {
   await apiWrite('instructor', 'POST', `/courses/${course.courseId}/activities/${id}/submit`, {});
   await apiWrite('reviewer', 'POST', `/courses/${course.courseId}/activities/${id}/review`, { decision: 'approve' });
   // The enrollments started before the assignment closed (a deadline that passed before a student enrolled never counts).
-  await sql("UPDATE enrollments SET created_at = now() - interval '10 days' WHERE course_id = $1", [course.courseId]);
+  await sql("UPDATE enrollments SET created_at = now() - interval '10 days', activated_at = now() - interval '10 days' WHERE course_id = $1", [course.courseId]);
   await apiWrite('instructor', 'PUT', `/courses/${course.courseId}/at-risk/thresholds`, THRESHOLDS);
 });
 after(async () => {
@@ -122,6 +123,12 @@ describe('at-risk students report (AP-ANALYTICS-01)', () => {
     assert.ok((await row.innerText()).includes(m.levels.high));
     assert.ok(await page.getByText(m.notice).isVisible());
     assert.deepEqual(await leaks(page, 'es'), []);
+    // AP-FIX-02: the CSV gives the reasons in Spanish too; the column headers stay the same machine names.
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: m.exportCsv }).click()]);
+    const csv = await readFile((await download.path())!, 'utf8');
+    assert.ok(csv.includes('"reasons"') && csv.includes('"student_email"'), 'stable headers');
+    assert.ok(csv.includes('1 tarea vencida sin entrega'), 'the reason in Spanish');
+    assert.ok(!csv.includes('overdue assignment'), 'not in English');
     await page.context().close();
 
     const ta = await open('ta', 'es');

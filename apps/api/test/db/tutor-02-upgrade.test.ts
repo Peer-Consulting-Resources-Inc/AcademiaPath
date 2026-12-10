@@ -95,7 +95,7 @@ describe('AP-TUTOR-02 upgrade from 0045 (PostgreSQL)', { skip: testServerUrl ? f
     });
     const before = { shape: await shape(), pages: await pages() };
     await migrate(database.db, { migrationsFolder });
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 47);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 48);
     for (const statement of (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint')) await raw(statement);
     assert.deepEqual({ shape: await shape(), pages: await pages() }, before);
   });
