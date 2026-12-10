@@ -97,7 +97,7 @@ jobs:
             --service-account="$RUNTIME_SA" \
             --set-cloudsql-instances="$SQL_INSTANCE" \
             --set-secrets="DATABASE_URL=academiapath-db-url:latest,DEMO_ACCOUNT_CREDENTIALS=${CREDENTIALS_SECRET}:latest" \
-            --set-env-vars="NODE_ENV=production,LOG_LEVEL=warn,APP_ORIGINS=${WEB_URL},DOCUMENT_STORAGE_DIR=/mnt/documents,DOCUMENT_MAX_UPLOAD_MB=10,DEMO_SEED_TARGET=cloud-demo,DEMO_SEED_MODE=check" \
+            --set-env-vars="NODE_ENV=production,LOG_LEVEL=warn,APP_ORIGINS=${WEB_URL},DOCUMENT_STORAGE_DIR=/mnt/documents,DOCUMENT_MAX_UPLOAD_MB=20,DEMO_SEED_TARGET=cloud-demo,DEMO_SEED_MODE=check" \
             --command=pnpm \
             --args=run,db:seed:cloud-demo \
             --execution-environment=gen2 \

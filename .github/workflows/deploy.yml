@@ -175,7 +175,7 @@ jobs:
             --execution-environment=gen2 \
             --add-cloudsql-instances="$SQL_INSTANCE" \
             --set-secrets=DATABASE_URL=academiapath-db-url:latest \
-            --set-env-vars="^@^NODE_ENV=production@API_HOST=0.0.0.0@LOG_LEVEL=info@APP_ORIGINS=${APP_ORIGINS}@SESSION_TTL_HOURS=8@DOCUMENT_STORAGE_DIR=/mnt/documents@DOCUMENT_MAX_UPLOAD_MB=10@ACCOUNT_INVITATION_DELIVERY=administrator_handoff@GOOGLE_CLOUD_PROJECT=${PROJECT_ID}${PROXY_TOKEN_VAR}${MEET_VARS}" \
+            --set-env-vars="^@^NODE_ENV=production@API_HOST=0.0.0.0@LOG_LEVEL=info@APP_ORIGINS=${APP_ORIGINS}@SESSION_TTL_HOURS=8@DOCUMENT_STORAGE_DIR=/mnt/documents@DOCUMENT_MAX_UPLOAD_MB=20@ACCOUNT_INVITATION_DELIVERY=administrator_handoff@GOOGLE_CLOUD_PROJECT=${PROJECT_ID}${PROXY_TOKEN_VAR}${MEET_VARS}" \
             --clear-volume-mounts --clear-volumes \
             --add-volume=name=documents,type=cloud-storage,bucket="$DOCUMENTS_BUCKET" \
             --add-volume-mount=volume=documents,mount-path=/mnt/documents \
@@ -197,7 +197,7 @@ jobs:
             --region="$REGION" \
             --service-account="$RUNTIME_SA" \
             --port=3000 \
-            --set-env-vars="NODE_ENV=production,API_ORIGIN=${API_URL},DOCUMENT_MAX_UPLOAD_MB=10,CLIENT_IP_PROXY_HOPS=1${PROXY_TOKEN_VAR}" \
+            --set-env-vars="NODE_ENV=production,API_ORIGIN=${API_URL},DOCUMENT_MAX_UPLOAD_MB=20,CLIENT_IP_PROXY_HOPS=1${PROXY_TOKEN_VAR}" \
             --min-instances=0 --max-instances=3 \
             --memory=1Gi \
             --labels=app=academiapath \
