@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { GUIDE_TEXT, type GuideText } from './guide-text.js';
-import type { Material, QuizInfo } from './materials.js';
+import type { DocumentHit, Material, QuizInfo } from './materials.js';
 import type { TutorLanguage } from './provider.js';
-import { minimumMatches } from './retrieval.js';
-import { fold, keyTerms, matchedTerms, searchTerms, splitPassages, type SourceLanguage } from './text.js';
+import { minimumMatches, type SegmentLocation } from './retrieval.js';
+import { fold, keyTerms, matchedTerms, passageLanguage, searchTerms, splitPassages, spreadIndexes, spreadOrder, type SourceLanguage } from './text.js';
 
 /*
  * AP-030D guided demo tutor: deterministic, explainable learning actions over the approved course material the
@@ -28,6 +28,8 @@ export type Reference = {
   type: ReferenceType;
   sourceLanguage: SourceLanguage | null;
   matchesRequestedLanguage: boolean;
+  /** AP-TUTOR-02: the page (slide, paragraph) of a document a quote comes from; absent for lessons and whole documents. */
+  location?: SegmentLocation;
 };
 export type PracticeQuestion = { questionId: string; kind: 'term' | 'source'; prompt: string; statement: string; options: Array<{ id: string; text: string }>; ref: number };
 export type Grounding = 'grounded' | 'guidance' | 'insufficient_material';
@@ -61,6 +63,8 @@ export type GuideInput = {
   quizzes?: QuizInfo[];
   next?: NextStep;
   isStudent: boolean;
+  /** AP-TUTOR-02: topic matches anywhere in the approved documents (indexed search of every page). */
+  documentHits?: DocumentHit[];
 };
 
 const LIMITS = { summary: 6, detail: 6, review: 6, courseItems: 8, examples: 2, related: 5, options: 4 } as const;
@@ -130,24 +134,47 @@ export function enumeration(sentence: string): string[] | null {
   return parts.length >= 3 && parts.every((part) => part.length <= 80) ? parts : null;
 }
 
-const passagesOf = (material: Material) => splitPassages(material.text);
+/** A lesson's passages; for a document (AP-TUTOR-02) the passages chosen across the whole document. */
+const passagesOf = (material: Material) => material.passages?.map((passage) => passage.text) ?? splitPassages(material.text);
 const firstSentence = (passage: string) => sentences(passage)[0] ?? passage;
+const isDocument = (material: Material) => material.passages !== undefined;
+/** The page a quoted passage (or a sentence of it) of a document is on. */
+const locate = (material: Material, text: string) => material.passages?.find((passage) => passage.text.includes(text))?.location;
+/** A document's passages are picked across all of it; a lesson's from its beginning, as before. */
+const pick = <T>(material: Material, items: T[], count: number) => (isDocument(material) ? spreadIndexes(items.length, count).map((index) => items[index]!) : items.slice(0, count));
+/** Variant `n` of a material's passages: for a document, successive variants spread over the whole document. */
+const nth = (material: Material, passages: string[], variant: number) =>
+  passages[isDocument(material) ? spreadOrder(passages.length)[variant % passages.length]! : variant % passages.length]!;
 
-type Hit = { material: Material; passage: string; score: number };
+type Hit = { material: Material; passage: string; score: number; location?: SegmentLocation };
 
-/** Passages matching search terms (same rule as the existing tutor: enough distinct terms in one passage). */
-export function searchMaterials(materials: Material[], terms: string[]): Hit[] {
+/**
+ * Passages matching search terms (same rule as the existing tutor: enough distinct terms in one passage). AP-TUTOR-02:
+ * plus the matches the indexed search found anywhere in the approved documents (with their pages).
+ */
+export function searchMaterials(materials: Material[], terms: string[], documentHits: DocumentHit[] = []): Hit[] {
   if (!terms.length) return [];
   const needed = minimumMatches(terms);
   const hits: Array<Hit & { order: number; index: number }> = [];
+  const seen = new Set<string>();
+  const titleBonus = (material: Material) => (matchedTerms(material.title, terms) > 0 ? 0.5 : 0);
   for (const material of materials) {
-    const titleBonus = matchedTerms(material.title, terms) > 0 ? 0.5 : 0;
     passagesOf(material).forEach((passage, index) => {
       const score = matchedTerms(passage, terms);
-      if (score >= needed) hits.push({ material, passage, score: score + titleBonus, order: material.order, index });
+      if (score < needed) return;
+      seen.add(`${material.activityId}\u0000${passage}`);
+      hits.push({ material, passage, score: score + titleBonus(material), order: material.order, index, location: material.passages?.[index]?.location });
     });
   }
-  return hits.sort((a, b) => b.score - a.score || a.order - b.order || a.index - b.index);
+  const byId = new Map(materials.map((material) => [material.activityId, material]));
+  for (const hit of documentHits) {
+    const material = byId.get(hit.activityId);
+    if (!material || hit.score < needed || seen.has(`${material.activityId}\u0000${hit.passage}`)) continue;
+    seen.add(`${material.activityId}\u0000${hit.passage}`);
+    // After the material's own passages in document order (the page number orders matches within a document).
+    hits.push({ material, passage: hit.passage, score: hit.score + titleBonus(material), order: material.order, index: 1_000 + hit.location.segmentIndex, location: hit.location });
+  }
+  return hits.sort((a, b) => b.score - a.score || a.order - b.order || (a.location?.segmentIndex ?? -1) - (b.location?.segmentIndex ?? -1) || a.index - b.index);
 }
 
 // ------------------------------------------------------------------------------------------- free text
@@ -287,11 +314,20 @@ class Response {
   grounded = false;
   constructor(readonly language: TutorLanguage) {}
 
-  cite(material: Material): number {
-    return this.reference({ activityId: material.activityId, sectionId: material.sectionId, sectionTitle: material.sectionTitle, title: material.title, type: material.type, sourceLanguage: material.language });
+  /** A material, or (AP-TUTOR-02) one page of a document: each page of a document is its own reference. */
+  cite(material: Material, location?: SegmentLocation, sourceLanguage: SourceLanguage = material.language): number {
+    return this.reference({
+      activityId: material.activityId,
+      sectionId: material.sectionId,
+      sectionTitle: material.sectionTitle,
+      title: material.title,
+      type: material.type,
+      sourceLanguage,
+      ...(location ? { location } : {}),
+    });
   }
   reference(item: Omit<Reference, 'ref' | 'matchesRequestedLanguage'>): number {
-    const existing = this.references.find((reference) => reference.activityId === item.activityId);
+    const existing = this.references.find((reference) => reference.activityId === item.activityId && reference.location?.segmentIndex === item.location?.segmentIndex);
     if (existing) return existing.ref;
     const ref = this.references.length + 1;
     this.references.push({ ...item, ref, matchesRequestedLanguage: item.sourceLanguage === null || item.sourceLanguage === 'unknown' || item.sourceLanguage === this.language });
@@ -303,9 +339,11 @@ class Response {
   tip(text: string) {
     this.blocks.push({ kind: 'tip', text, items: [], ref: null, sourceLanguage: null });
   }
-  quote(text: string, material: Material) {
+  /** A verbatim quote; AP-TUTOR-02: cited at its document page, labelled with the passage's own language. */
+  quote(text: string, material: Material, location: SegmentLocation | undefined = locate(material, text)) {
     this.grounded = true;
-    this.blocks.push({ kind: 'quote', text, items: [], ref: this.cite(material), sourceLanguage: material.language });
+    const language = passageLanguage(text, material.language);
+    this.blocks.push({ kind: 'quote', text, items: [], ref: this.cite(material, location, location ? language : material.language), sourceLanguage: language });
   }
   /** A list of verbatim fragments of one material (ref) or of several (ref null, each cited separately). */
   list(items: string[], material: Material | null, sourceLanguage: SourceLanguage | null = material?.language ?? null) {
@@ -351,7 +389,7 @@ export function guide(input: GuideInput): GuideResult {
   let followUps: SuggestedAction[] = input.action === 'start' ? [] : FOLLOW_UPS[input.action];
 
   // Focus: a topic match wins, then the lesson being studied; course-level otherwise.
-  const hits = searchMaterials(materials, input.topicTerms);
+  const hits = searchMaterials(materials, input.topicTerms, input.documentHits);
   const focus = input.topicTerms.length ? (hits[0]?.material ?? null) : input.lesson;
   if (input.topicTerms.length && !hits.length) return unsupported(input, t, response, t.notFoundTopic);
 
@@ -374,20 +412,19 @@ export function guide(input: GuideInput): GuideResult {
     case 'again': {
       if (input.topicTerms.length && hits.length && input.action === 'explain') {
         response.text(t.explainTopic);
-        for (const hit of distinctMaterials(hits).slice(0, 2)) response.quote(hit.passage, hit.material);
+        for (const hit of distinctMaterials(hits).slice(0, 2)) response.quote(hit.passage, hit.material, hit.location);
         break;
       }
       const material = focus ?? materials[0]!;
       const passages = passagesOf(material);
-      const index = variant % passages.length;
       response.text(input.action === 'again' ? t.explainAgain(material.title) : t.explain(material.title));
-      response.quote(passages[index]!, material);
+      response.quote(nth(material, passages, variant), material);
       break;
     }
     case 'summarize': {
       if (focus) {
         response.text(t.summarize(focus.title));
-        response.list(passagesOf(focus).map(firstSentence).slice(0, LIMITS.summary), focus);
+        response.list(pick(focus, passagesOf(focus), LIMITS.summary).map(firstSentence), focus);
       } else {
         response.text(t.summarizeCourse(input.courseTitle));
         courseLines(response, materials, (m) => firstSentence(passagesOf(m)[0] ?? ''));
@@ -397,10 +434,11 @@ export function guide(input: GuideInput): GuideResult {
     case 'simpler': {
       const material = focus ?? materials[0]!;
       const passages = passagesOf(material);
-      const passage = (input.topicTerms.length ? hits[0]?.passage : undefined) ?? passages[variant % passages.length]!;
+      const topical = input.topicTerms.length ? hits[0] : undefined;
+      const passage = topical?.passage ?? nth(material, passages, variant);
       const central = sentences(passage).find((sentence) => definitionOf(sentence)) ?? firstSentence(passage);
       response.text(t.simpler);
-      response.quote(central, material);
+      response.quote(central, material, topical?.location ?? locate(material, central));
       const parts = enumeration(central);
       if (parts) {
         response.text(t.simplerList(parts.length));
@@ -442,18 +480,18 @@ export function guide(input: GuideInput): GuideResult {
     case 'detail': {
       const material = focus ?? materials[0]!;
       response.text(t.detail(material.title));
-      for (const passage of passagesOf(material).slice(0, LIMITS.detail)) response.quote(passage, material);
+      for (const passage of pick(material, passagesOf(material), LIMITS.detail)) response.quote(passage, material);
       break;
     }
     case 'review': {
       if (focus) {
-        const definitions = passagesOf(focus).flatMap(sentences).filter((sentence) => definitionOf(sentence)).slice(0, LIMITS.review);
+        const definitions = pick(focus, passagesOf(focus).flatMap(sentences).filter((sentence) => definitionOf(sentence)), LIMITS.review);
         if (definitions.length) {
           response.text(t.review(focus.title));
           response.list(definitions, focus);
         } else {
           response.text(t.reviewNone);
-          response.list(passagesOf(focus).map(firstSentence).slice(0, LIMITS.review), focus);
+          response.list(pick(focus, passagesOf(focus), LIMITS.review).map(firstSentence), focus);
         }
         const terms = keyTerms(focus.text);
         if (terms.length) {
@@ -598,7 +636,7 @@ export function answerQuestion(question: string, input: Omit<GuideInput, 'action
   const { intent, topicTerms } = resolveQuestion(question);
   const t = GUIDE_TEXT[input.language];
   if (intent) return { ...guide({ ...input, action: intent, topicTerms: TOPICLESS.has(intent) ? [] : topicTerms }), intent };
-  if (topicTerms.length && searchMaterials(input.materials, topicTerms).length) return { ...guide({ ...input, action: 'explain', topicTerms }), intent: null };
+  if (topicTerms.length && searchMaterials(input.materials, topicTerms, input.documentHits).length) return { ...guide({ ...input, action: 'explain', topicTerms }), intent: null };
   return { ...unsupported({ ...input, action: 'explain', topicTerms }, t, new Response(input.language), t.unsupported), intent: null };
 }
 

@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { activities, sections } from '../db/schema/index.js';
-import { detectLanguage, excerpt, keyTerms, matchedTerms, splitPassages, TUTOR_LIMITS, type SourceLanguage } from './text.js';
+import { activities, documentSearchPages, SEARCH_ACCENTED, SEARCH_UNACCENTED, sections } from '../db/schema/index.js';
+import { detectLanguage, excerpt, keyTerms, matchedTerms, passageLanguage, splitPassages, TUTOR_LIMITS, type SourceLanguage } from './text.js';
 
 type Executor = Pick<Database, 'select'>;
 
@@ -11,6 +11,9 @@ type Executor = Pick<Database, 'select'>;
  */
 export type TutorScope = { courseId: string; includeHidden: boolean; excludedSectionIds: string[] };
 
+/** AP-TUTOR-02: where in a document a passage is: the extraction's segment (page, slide or paragraph) and its label. */
+export type SegmentLocation = { segmentIndex: number; kind: 'page' | 'slide' | 'paragraph'; label: string };
+
 export type TutorSource = {
   activityId: string;
   sectionId: string;
@@ -18,13 +21,19 @@ export type TutorSource = {
   excerpt: string;
   sourceLanguage: SourceLanguage;
   keyTerms: string[];
+  /** Only for a passage of an approved document (AP-TUTOR-02). */
+  location?: SegmentLocation;
 };
 
-type LessonRow = { activityId: string; sectionId: string; title: string | null; body: string };
+/** An approved lesson, or one page (slide, paragraph) of an approved document with its location. */
+type LessonRow = { activityId: string; sectionId: string; title: string | null; body: string; location?: SegmentLocation };
+
+/** AP-TUTOR-02: bounds of a search over approved documents: the best-ranked pages, before passages are chosen. */
+export const DOCUMENT_LIMITS = { candidatePages: 30 } as const;
 
 // Accent folding in SQL (both cases, because lower() may not fold non-ASCII under the C collation).
-const SQL_ACCENTED = 'áàäâéèëêíìïîóòöôúùüûñçÁÀÄÂÉÈËÊÍÌÏÎÓÒÖÔÚÙÜÛÑÇ';
-const SQL_UNACCENTED = 'aaaaeeeeiiiioooouuuuncaaaaeeeeiiiioooouuuunc';
+const SQL_ACCENTED = SEARCH_ACCENTED;
+const SQL_UNACCENTED = SEARCH_UNACCENTED;
 
 /**
  * Only the approved copy of a lesson is ever read: working copies and other activity types are not. AP-CONTENT-01: a
@@ -69,6 +78,42 @@ export async function searchApprovedLessons(db: Executor, scope: TutorScope, ter
     .limit(TUTOR_LIMITS.candidateLessons);
 }
 
+/**
+ * AP-TUTOR-02: the best-ranked pages (slides, paragraphs) of the approved documents in scope, across WHOLE documents.
+ * Only the document each activity's approved version points at is read (the search table holds nothing else, and the
+ * join checks it again); the same visibility rules as lessons (approvedLessons). Indexed full-text search
+ * (document_search_pages.search, GIN), accent-folded prefix terms like the lesson search.
+ */
+export async function searchApprovedDocumentPages(db: Executor, scope: TutorScope, terms: string[]): Promise<LessonRow[]> {
+  if (!terms.length) return [];
+  const query = terms.map((term) => `${term}:*`).join(' | ');
+  const tsQuery = sql`to_tsquery('simple', ${query})`;
+  const rank = sql<number>`ts_rank(${documentSearchPages.search}, ${tsQuery})`;
+  const rows = await db
+    .select({
+      activityId: activities.id,
+      sectionId: activities.sectionId,
+      title: activities.approvedTitle,
+      body: documentSearchPages.text,
+      segmentIndex: documentSearchPages.segmentIndex,
+      kind: documentSearchPages.kind,
+      label: documentSearchPages.label,
+    })
+    .from(documentSearchPages)
+    .innerJoin(activities, eq(activities.id, documentSearchPages.activityId))
+    .innerJoin(sections, eq(sections.id, activities.sectionId))
+    .where(
+      and(
+        approvedLessons(scope, ['file']),
+        sql`${documentSearchPages.documentId}::text = ${activities.approvedConfig} ->> 'documentId'`,
+        sql`${documentSearchPages.search} @@ ${tsQuery}`,
+      ),
+    )
+    .orderBy(desc(rank), asc(sections.position), asc(activities.position), asc(activities.id), asc(documentSearchPages.segmentIndex))
+    .limit(DOCUMENT_LIMITS.candidatePages);
+  return rows.map(({ segmentIndex, kind, label, ...row }) => ({ ...row, location: { segmentIndex, kind: kind as SegmentLocation['kind'], label } }));
+}
+
 /** The first approved lessons in course order (practice prompts without a topic). */
 export async function firstApprovedLessons(db: Executor, scope: TutorScope): Promise<LessonRow[]> {
   return db
@@ -89,13 +134,15 @@ function toSource(lesson: LessonRow, passage: string, terms: string[]): TutorSou
     sectionId: lesson.sectionId,
     title: lesson.title ?? '',
     excerpt: excerpt(passage, terms),
-    sourceLanguage: detectLanguage(lesson.body.slice(0, 4000)),
+    // AP-TUTOR-02: the passage's own language; a passage too short to tell takes its lesson's or page's language.
+    sourceLanguage: passageLanguage(passage, detectLanguage(lesson.body)),
     keyTerms: keyTerms(passage),
+    ...(lesson.location ? { location: lesson.location } : {}),
   };
 }
 
 /**
- * The best passage of each lesson; a lesson qualifies only when that passage itself contains enough
+ * The best passage of each lesson (or document page); a lesson qualifies only when that passage itself contains enough
  * of the search terms (title-only matches do not). At most three sources, best first.
  */
 export function selectSources(lessons: LessonRow[], terms: string[]): TutorSource[] {

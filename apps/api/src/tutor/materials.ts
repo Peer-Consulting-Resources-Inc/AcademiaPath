@@ -1,15 +1,22 @@
-import { and, asc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, notInArray, sql } from 'drizzle-orm';
 import { lessonText } from '../content/lesson.js';
 import type { Database } from '../db/client.js';
-import { activities, courseDocuments, sections } from '../db/schema/index.js';
-import { readDocumentConfig } from '../documents/model.js';
-import { approvedLessons, type TutorScope } from './retrieval.js';
-import { detectLanguage, type SourceLanguage } from './text.js';
+import { activities, sections } from '../db/schema/index.js';
+import { approvedLessons, minimumMatches, searchApprovedDocumentPages, type SegmentLocation, type TutorScope } from './retrieval.js';
+import { detectLanguage, matchedTerms, splitPassages, TUTOR_LIMITS, type SourceLanguage } from './text.js';
 
-type Executor = Pick<Database, 'select'>;
+type Executor = Pick<Database, 'select' | 'execute'>;
 
-/** Bounds of what one guided-tutor request reads (far above the demo courses; documented limitation). */
-export const MATERIAL_LIMITS = { materials: 100, documentChars: 20_000, quizzes: 20 } as const;
+/**
+ * Bounds of what one guided-tutor request reads (far above the demo courses; documented limitation). AP-TUTOR-02: a
+ * document contributes at most `documentChars` characters (and TUTOR_LIMITS.passagesPerLesson passages), drawn from up
+ * to `documentParts` evenly spaced pages of the WHOLE document, never only its beginning; topic questions search every
+ * page (searchApprovedDocumentPages).
+ */
+export const MATERIAL_LIMITS = { materials: 100, documentChars: 20_000, documentParts: 40, quizzes: 20 } as const;
+
+/** A passage of an approved document and the page (slide, paragraph) it is on. */
+export type DocumentPassage = { text: string; location: SegmentLocation };
 
 /**
  * One approved learning material the caller may read: a lesson (`page`, its approved text) or a document
@@ -25,6 +32,8 @@ export type Material = {
   language: SourceLanguage;
   /** Position in course order (sections, then activities). */
   order: number;
+  /** AP-TUTOR-02, documents only: the passages chosen across the whole document, in document order, with their pages. */
+  passages?: DocumentPassage[];
 };
 
 /** Facts about an approved quiz that a student may already see before attempting it — never its questions. */
@@ -60,34 +69,22 @@ export async function loadMaterials(executor: Executor, scope: TutorScope): Prom
     .orderBy(asc(sections.position), asc(sections.id), asc(activities.position), asc(activities.id))
     .limit(MATERIAL_LIMITS.materials);
 
-  const documentIds = rows.flatMap((row) => {
-    const reference = row.type === 'file' ? readDocumentConfig(row.config) : null;
-    return reference ? [reference.documentId] : [];
-  });
-  const documents = documentIds.length
-    ? await executor
-        .select({ id: courseDocuments.id, activityId: courseDocuments.activityId, segments: courseDocuments.segments })
-        .from(courseDocuments)
-        .where(inArray(courseDocuments.id, documentIds))
-    : [];
-  const documentText = new Map(
-    documents.map((document) => [
-      document.id,
-      { activityId: document.activityId, text: (document.segments ?? []).map((segment) => segment.text.trim()).filter(Boolean).join('\n\n').slice(0, MATERIAL_LIMITS.documentChars) },
-    ]),
+  const documents = await documentPassages(
+    executor,
+    rows.filter((row) => row.type === 'file').map((row) => row.activityId),
   );
 
   const materials: Material[] = [];
   rows.forEach((row, order) => {
     let text = '';
+    let passages: DocumentPassage[] | undefined;
     if (row.type === 'page') {
       // AP-CONTENT-01: the plain text of a Markdown lesson (never its Markdown syntax); plain lessons as written.
       text = lessonText(row.config).plainText;
     } else {
-      const reference = readDocumentConfig(row.config);
-      const document = reference ? documentText.get(reference.documentId) : undefined;
-      // Only the document this activity's approved version points at, and only if it belongs to the activity.
-      text = document && document.activityId === row.activityId ? document.text : '';
+      // Only the pages of the document this activity's approved version points at (documentPassages checks it).
+      passages = documents.get(row.activityId) ?? [];
+      text = passages.map((passage) => passage.text).join('\n\n');
     }
     if (!text.trim() || !row.title) return; // missing or empty material is skipped, never invented
     materials.push({
@@ -97,11 +94,94 @@ export async function loadMaterials(executor: Executor, scope: TutorScope): Prom
       type: row.type as Material['type'],
       title: row.title,
       text,
-      language: detectLanguage(text.slice(0, 4000)),
+      // AP-TUTOR-02: from the material's own text (for a document, passages from all of it), not its first characters.
+      language: row.type === 'page' ? detectLanguage(text.slice(0, 4000)) : detectLanguage(text),
       order,
+      ...(passages ? { passages } : {}),
     });
   });
   return materials;
+}
+
+/**
+ * AP-TUTOR-02: passages of each approved document, spread over the whole document. Up to `documentParts` pages are
+ * read, evenly spaced (the first page of each part); their passages are then taken in turns (the first passage of every
+ * page, then the second, …, longer passages first within a page) until the character or passage budget is reached, and
+ * returned in document order. A short document is read whole. Deterministic, so the practice questions built from it can
+ * be rebuilt when they are checked.
+ */
+async function documentPassages(executor: Executor, activityIds: string[]): Promise<Map<string, DocumentPassage[]>> {
+  const out = new Map<string, DocumentPassage[]>();
+  if (!activityIds.length) return out;
+  const parts = MATERIAL_LIMITS.documentParts;
+  const result = await executor.execute(sql`
+    SELECT activity_id, segment_index, kind, label, text FROM (
+      SELECT p.activity_id, p.segment_index, p.kind, p.label, p.text,
+        row_number() OVER (PARTITION BY p.activity_id ORDER BY p.segment_index) - 1 AS position,
+        count(*) OVER (PARTITION BY p.activity_id) AS total
+      FROM document_search_pages p
+      JOIN activities a ON a.id = p.activity_id
+      WHERE p.activity_id IN (${sql.join(activityIds.map((id) => sql`${id}`), sql`, `)})
+        AND p.document_id::text = a.approved_config ->> 'documentId'
+    ) pages
+    WHERE position = 0 OR (position * ${parts}) / total <> ((position - 1) * ${parts}) / total
+    ORDER BY activity_id, segment_index`);
+  type Page = { location: SegmentLocation; passages: Array<{ text: string; index: number }> };
+  const byActivity = new Map<string, Page[]>();
+  const wordCount = (text: string) => text.split(/\s+/).length;
+  for (const row of result.rows as Array<{ activity_id: string; segment_index: number; kind: string; label: string; text: string }>) {
+    const pages = byActivity.get(row.activity_id) ?? [];
+    // Within a page, substantive passages are taken first (a running header is rarely the passage to quote).
+    const passages = splitPassages(row.text).map((text, index) => ({ text, index }));
+    passages.sort((a, b) => Number(wordCount(b.text) >= 8) - Number(wordCount(a.text) >= 8) || a.index - b.index);
+    pages.push({ location: { segmentIndex: row.segment_index, kind: row.kind as SegmentLocation['kind'], label: row.label }, passages });
+    byActivity.set(row.activity_id, pages);
+  }
+  for (const [activityId, pages] of byActivity) {
+    const chosen: Array<DocumentPassage & { page: number; index: number }> = [];
+    let characters = 0;
+    let full = false;
+    for (let turn = 0; !full; turn += 1) {
+      let added = false;
+      for (const [page, entry] of pages.entries()) {
+        const passage = entry.passages[turn];
+        if (!passage) continue;
+        if (chosen.length >= TUTOR_LIMITS.passagesPerLesson || characters + passage.text.length > MATERIAL_LIMITS.documentChars) {
+          full = true;
+          break;
+        }
+        chosen.push({ text: passage.text, location: entry.location, page, index: passage.index });
+        characters += passage.text.length;
+        added = true;
+      }
+      if (!added) break;
+    }
+    // Document order (page, then position within the page) for the passages actually used.
+    chosen.sort((a, b) => a.page - b.page || a.index - b.index);
+    out.set(activityId, chosen.map(({ text, location }) => ({ text, location })));
+  }
+  return out;
+}
+
+/** AP-TUTOR-02: a topic match in an approved document, anywhere in it (the guided tutor's typed questions). */
+export type DocumentHit = { activityId: string; passage: string; score: number; location: SegmentLocation };
+
+/**
+ * AP-TUTOR-02: the best passage of each best-ranked page of the approved documents in scope (whole documents, indexed
+ * search). A page qualifies when one passage holds enough of the terms (the same rule as lessons).
+ */
+export async function searchDocumentHits(executor: Executor, scope: TutorScope, terms: string[]): Promise<DocumentHit[]> {
+  const needed = minimumMatches(terms);
+  const hits: DocumentHit[] = [];
+  for (const page of await searchApprovedDocumentPages(executor, scope, terms)) {
+    let best: { passage: string; score: number } | null = null;
+    for (const passage of splitPassages(page.body)) {
+      const score = matchedTerms(passage, terms);
+      if (score > (best?.score ?? 0)) best = { passage, score };
+    }
+    if (best && best.score >= needed && page.location) hits.push({ activityId: page.activityId, ...best, location: page.location });
+  }
+  return hits;
 }
 
 /**

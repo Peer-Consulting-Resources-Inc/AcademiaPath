@@ -79,6 +79,43 @@ export function detectLanguage(text: string): SourceLanguage {
   return en > es ? 'en' : 'es';
 }
 
+/**
+ * AP-TUTOR-02: the language of one passage (EN/ES function words in that passage), so a bilingual document is labelled
+ * where each passage is; a passage too short to tell takes its material's language.
+ */
+export function passageLanguage(passage: string, fallback: SourceLanguage): SourceLanguage {
+  const own = detectLanguage(passage);
+  return own === 'unknown' ? fallback : own;
+}
+
+/** AP-TUTOR-02: `count` indexes spread evenly over `length` items, from the first to the last, in order. */
+export function spreadIndexes(length: number, count: number): number[] {
+  if (length <= count) return Array.from({ length }, (_, index) => index);
+  if (count <= 1) return count === 1 ? [0] : [];
+  return [...new Set(Array.from({ length: count }, (_, k) => Math.round((k * (length - 1)) / (count - 1))))];
+}
+
+/**
+ * AP-TUTOR-02: an order that visits every item while spreading successive picks over the whole list (0, 1/2, 1/4, 3/4,
+ * 1/8, …), so "explain again" on a long document moves through all of it instead of its first pages. Deterministic.
+ */
+export function spreadOrder(length: number): number[] {
+  const order: number[] = [];
+  const seen = new Set<number>();
+  for (let denominator = 1; order.length < length && denominator <= 2 * length; denominator *= 2) {
+    for (let numerator = 0; numerator < denominator; numerator += 1) {
+      if (numerator % 2 === 0 && denominator > 1) continue;
+      const index = Math.floor((numerator / denominator) * length);
+      if (!seen.has(index)) {
+        seen.add(index);
+        order.push(index);
+      }
+    }
+  }
+  for (let index = 0; index < length; index += 1) if (!seen.has(index)) order.push(index);
+  return order;
+}
+
 /** Splits lesson text into bounded passages (paragraphs, then sentence groups). Text is never rewritten. */
 export function splitPassages(body: string): string[] {
   const passages: string[] = [];
