@@ -508,9 +508,10 @@ export const activityRoutes: FastifyPluginAsync = async (app) => {
             reviewStatus: current.reviewStatus,
             liveVersion: auditLiveVersion(current.type, current.approvedTitle, current.approvedConfig),
           },
+          // AP-AUDIT-01: the review comment's length, never its text (it stays on the activity for its staff).
           after: {
             reviewStatus: row.reviewStatus,
-            comment,
+            commentLength: comment?.length ?? 0,
             liveVersion: auditLiveVersion(row.type, row.approvedTitle, row.approvedConfig),
           },
         });

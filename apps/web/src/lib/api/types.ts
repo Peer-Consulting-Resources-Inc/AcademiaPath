@@ -155,6 +155,12 @@ export type EnrollmentPage = Schemas['EnrollmentPage'];
 export type SystemRole = Schemas['SystemRole'];
 export type UserSummary = Schemas['UserSummary'];
 export type UserPage = Schemas['UserPage'];
+// AP-AUDIT-01: the audit log (administrators).
+export type AuditAction = Schemas['AuditAction'];
+export type AuditLogEntry = Schemas['AuditLogEntry'];
+export type AuditLogEntryDetail = Schemas['AuditLogEntryDetail'];
+export type AuditLogPage = Schemas['AuditLogPage'];
+export type AuditLogFilters = { from: string; to: string; actorId?: string; actions?: AuditAction[]; courseId?: string; entityType?: string; entityId?: string };
 export type UserDetail = Schemas['UserDetail'];
 export type UserEnrollment = Schemas['UserEnrollment'];
 export type UserCreate = Schemas['UserCreate'];

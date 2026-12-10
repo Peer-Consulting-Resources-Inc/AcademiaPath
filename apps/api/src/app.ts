@@ -40,6 +40,7 @@ import { calendarRoutes } from './routes/calendar.js';
 import { recordingRoutes } from './routes/recordings.js';
 import { rubricTemplateRoutes } from './routes/rubric-templates.js';
 import { atRiskRoutes } from './routes/at-risk.js';
+import { auditLogRoutes } from './routes/audit-log.js';
 import { googleMeetRoutes } from './routes/google-meet.js';
 import { messagingRoutes } from './routes/messaging.js';
 import { courseEmailRoutes } from './routes/course-email.js';
@@ -256,6 +257,7 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   app.register(healthRoutes, { prefix: API_PREFIX, databaseReady, buildSha: config.observability.buildSha });
   app.register(authRoutes, { prefix: API_PREFIX });
   app.register(meRoutes, { prefix: API_PREFIX });
+  app.register(auditLogRoutes, { prefix: API_PREFIX });
   app.register(academicRoutes, { prefix: API_PREFIX });
   app.register(courseRoutes, { prefix: API_PREFIX });
   app.register(enrollmentRoutes, { prefix: API_PREFIX });

@@ -139,10 +139,12 @@ export const certificateRoutes: FastifyPluginAsync = async (app) => {
         actorId: auditLog.actorUserId,
         givenName: users.givenName,
         familyName: users.familyName,
-        reason: sql<string | null>`${auditLog.metadata} -> 'after' ->> 'reason'`,
+        // AP-AUDIT-01: revocations keep their reason on the certificate, not in the audit row.
+        reason: sql<string | null>`CASE WHEN ${auditLog.action} = 'certificate.revoked' THEN ${courseCertificates.revocationReason} END`,
       })
       .from(auditLog)
       .leftJoin(users, eq(users.id, auditLog.actorUserId))
+      .leftJoin(courseCertificates, eq(courseCertificates.id, auditLog.entityId))
       .where(and(eq(auditLog.entityType, 'certificate'), eq(auditLog.entityId, certificateId), inArray(auditLog.action, ['certificate.issued', 'certificate.revoked'])))
       .orderBy(asc(auditLog.createdAt), asc(auditLog.id));
     return rows.map((row) => ({
@@ -460,7 +462,8 @@ export const certificateRoutes: FastifyPluginAsync = async (app) => {
           entityType: 'certificate',
           entityId: row.id,
           before: { status: 'issued' },
-          after: { status: 'revoked', reason, courseId: row.courseId, userId: row.userId, certificateNumber: row.certificateNumber },
+          // AP-AUDIT-01: the reason's length, never its text (the certificate keeps the reason; history reads it there).
+          after: { status: 'revoked', reasonLength: reason.length, courseId: row.courseId, userId: row.userId, certificateNumber: row.certificateNumber },
         });
         return row;
       });

@@ -10,7 +10,8 @@ export const auditIp = (ip: string) => (isIP(ip) ? ip : null);
 export type AuditChange = {
   action: string;
   entityType: string;
-  entityId: string;
+  /** Null when the action concerns no single row (AP-AUDIT-01: an audit log export). */
+  entityId: string | null;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
 };

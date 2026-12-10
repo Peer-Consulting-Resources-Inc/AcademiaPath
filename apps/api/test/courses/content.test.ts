@@ -412,7 +412,9 @@ describe('course content review and publication (PostgreSQL)', { skip: testServe
       .select()
       .from(auditLog)
       .where(and(eq(auditLog.action, 'activity.returned'), eq(auditLog.entityId, ids.link!)));
-    assert.equal((returned?.metadata.after as { comment: string }).comment, 'Please link the Spanish version.');
+    // AP-AUDIT-01: the review comment's length, never its text (the activity keeps the comment for its staff).
+    assert.equal((returned?.metadata.after as { commentLength: number }).commentLength, 'Please link the Spanish version.'.length);
+    assert.ok(!JSON.stringify(returned?.metadata).includes('Please link the Spanish version.'));
     assert.equal(returned?.actorUserId, reviewerId);
 
     const all = await database.db.select().from(auditLog).where(eq(auditLog.entityType, 'activity'));

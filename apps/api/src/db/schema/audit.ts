@@ -29,5 +29,11 @@ export const auditLog = pgTable(
     index('audit_log_entity_idx').on(t.entityType, t.entityId),
     index('audit_log_actor_user_id_idx').on(t.actorUserId),
     index('audit_log_created_at_idx').on(t.createdAt),
+    // AP-AUDIT-01 (migration 0045): the viewer's action filter, newest first, and its course filter on the course id a
+    // row recorded (after, else before). The expression must stay identical to recordedCourse() in audit-log/query.ts.
+    index('audit_log_action_created_at_idx').on(t.action, t.createdAt, t.id),
+    index('audit_log_course_idx')
+      .on(sql`COALESCE((${t.metadata} -> 'after' ->> 'courseId'), (${t.metadata} -> 'before' ->> 'courseId'))`)
+      .where(sql`COALESCE((${t.metadata} -> 'after' ->> 'courseId'), (${t.metadata} -> 'before' ->> 'courseId')) IS NOT NULL`),
   ],
 );

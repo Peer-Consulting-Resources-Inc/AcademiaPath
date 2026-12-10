@@ -70,6 +70,7 @@ export function buildNavigation(
         { href: '/admin/groups', label: t.nav.studentGroups },
         { href: '/admin/rubrics', label: t.nav.sharedRubrics },
         { href: '/admin/integrations', label: t.nav.integrations },
+        { href: '/admin/audit-log', label: t.nav.auditLog },
       ],
     });
   }
