@@ -83,29 +83,26 @@ export function LoginForm() {
   };
 
   return (
-    <div className="mx-auto grid w-full max-w-4xl overflow-hidden rounded-lg border border-slate-200 bg-white shadow-raised md:grid-cols-2">
-      <section aria-label={t.login.tagline} className="relative isolate hidden flex-col justify-between overflow-hidden bg-brand-800 p-8 text-ivory md:flex">
-        {/* eslint-disable-next-line @next/next/no-img-element -- static decorative SVG */}
-        <img src="/heritage/campus-panorama.svg" alt="" aria-hidden="true" className="absolute inset-0 -z-10 h-full w-full object-cover object-[62%_center]" />
-        <div aria-hidden="true" className="absolute inset-0 -z-10 bg-linear-to-b from-brand-900/90 via-brand-900/75 to-brand-900/85" />
+    <div className="mx-auto grid w-full max-w-4xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-raised md:grid-cols-2">
+      <section aria-label={t.login.tagline} className="relative isolate hidden flex-col justify-between overflow-hidden bg-linear-to-br from-brand-600 to-forest-900 p-8 text-white md:flex">
         <div className="flex items-center gap-3">
           <BrandMark className="h-11 w-11" />
-          <span className="font-serif text-2xl font-semibold tracking-wide">AcademiaPath</span>
+          <span className="text-2xl font-bold tracking-tight">AcademiaPath</span>
         </div>
         <div>
           <p className="text-sm font-semibold tracking-[0.14em] text-gold-200 uppercase">{t.login.tagline}</p>
-          <div aria-hidden="true" className="heritage-rule mt-3 w-28" />
-          <p className="mt-4 font-serif text-xl leading-relaxed text-ivory">{t.login.pitch}</p>
+          <div aria-hidden="true" className="accent-rule mt-3 w-28" />
+          <p className="mt-4 text-xl leading-relaxed font-semibold text-white">{t.login.pitch}</p>
         </div>
         <div aria-hidden="true" />
       </section>
       <div className="p-6 sm:p-10">
         <div className="flex items-center gap-2 md:hidden">
           <BrandMark />
-          <span className="font-serif text-lg font-semibold text-brand-600">AcademiaPath</span>
+          <span className="text-lg font-bold tracking-tight text-brand-600">AcademiaPath</span>
         </div>
         <h1 className="mt-6 text-[1.75rem] font-semibold text-brand-600 md:mt-0">{t.login.title}</h1>
-        <div aria-hidden="true" className="heritage-rule mt-2 w-20" />
+        <div aria-hidden="true" className="accent-rule mt-2 w-20" />
         <p className="mt-3 text-sm text-slate-600">{t.login.subtitle}</p>
         {notice.expired ? (
           <Alert tone="info" className="mt-4">

@@ -5,13 +5,15 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'inverse' | 'lig
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const variantClasses: Record<ButtonVariant, string> = {
+  /** Solid navy. */
   primary: 'border border-brand-600 bg-brand-600 text-white shadow-panel hover:border-brand-700 hover:bg-brand-700',
-  secondary: 'border border-brand-600/35 bg-white text-brand-700 shadow-panel hover:border-brand-600/60 hover:bg-brand-50',
+  /** Outlined. */
+  secondary: 'border border-slate-300 bg-white text-brand-600 hover:border-brand-700 hover:bg-brand-50 hover:text-brand-700',
   ghost: 'text-slate-700 hover:bg-slate-100 hover:text-slate-900',
-  /** On burgundy or forest surfaces. */
-  inverse: 'border border-ivory/45 text-ivory hover:border-ivory/80 hover:bg-white/10',
-  /** The filled call to action on burgundy or forest surfaces. */
-  light: 'border border-gold-300 bg-ivory text-brand-600 shadow-panel hover:border-gold-200 hover:bg-white',
+  /** Outlined, on navy surfaces. */
+  inverse: 'border border-white/50 text-white hover:border-white hover:bg-white/10',
+  /** The filled call to action on navy surfaces. */
+  light: 'border border-white bg-white text-brand-600 shadow-panel hover:border-brand-50 hover:bg-brand-50',
 };
 
 // Minimum (not fixed) heights so long labels, e.g. in Spanish, wrap inside the button instead of overflowing it.
@@ -31,7 +33,7 @@ export function buttonClasses({
   className,
 }: { variant?: ButtonVariant; size?: ButtonSize; className?: string } = {}): string {
   return cn(
-    'inline-flex items-center justify-center gap-2 rounded-md text-center font-medium transition-colors',
+    'inline-flex items-center justify-center gap-2 rounded-lg text-center font-semibold transition-colors',
     'disabled:pointer-events-none disabled:opacity-50',
     variantClasses[variant],
     sizeClasses[size],

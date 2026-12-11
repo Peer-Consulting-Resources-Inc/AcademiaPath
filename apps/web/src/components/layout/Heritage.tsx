@@ -1,22 +1,19 @@
 /**
- * AcademiaPath heritage visual elements: the institutional emblem, the navigation icon set, decorative course
- * emblems and the collegiate banner. All artwork is original (no third-party imagery, logos or seals) and
- * decorative: hidden from assistive technology.
+ * AcademiaPath visual elements: the brand mark, the navigation icon set, decorative course emblems and the dashboard
+ * banner. Colours come from the theme tokens (AP-UI-01 navy theme). All artwork is original (no third-party imagery,
+ * logos or seals) and decorative: hidden from assistive technology.
  */
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
-/** The AcademiaPath emblem: an open book beneath a gothic arch, inside an antique-gold ring. */
+/** The AcademiaPath mark: an open book and a rising path, white on an accent-blue rounded square. */
 export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
   return (
     <svg viewBox="0 0 40 40" className={className} aria-hidden="true" focusable="false">
-      <circle cx="20" cy="20" r="19" className="fill-brand-800 stroke-gold-400" strokeWidth="1.5" />
-      <circle cx="20" cy="20" r="15.6" fill="none" className="stroke-gold-400" strokeWidth=".6" opacity=".7" />
-      <path d="M15.6 21V15.4Q15.6 11.6 20 9.6Q24.4 11.6 24.4 15.4V21" fill="none" className="stroke-gold-300" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M20 9.6V21" className="stroke-gold-300" strokeWidth=".8" />
-      <path d="M20 29.2C17.1 27.6 13.6 27.3 10.4 28V21.4C13.6 20.6 17.1 21 20 22.6Z" className="fill-ivory" />
-      <path d="M20 29.2C22.9 27.6 26.4 27.3 29.6 28V21.4C26.4 20.6 22.9 21 20 22.6Z" className="fill-parchment" />
-      <path d="M20 22.6V29.2" className="stroke-gold-400" strokeWidth=".7" />
+      <rect x="1" y="1" width="38" height="38" rx="10" className="fill-gold-400" />
+      <path d="M20 29.5C17 27.8 13.4 27.4 10 28.2V15.6C13.4 14.8 17 15.2 20 16.9Z" className="fill-white" />
+      <path d="M20 29.5C23 27.8 26.6 27.4 30 28.2V15.6C26.6 14.8 23 15.2 20 16.9Z" className="fill-white" opacity=".82" />
+      <path d="M14 12.5 20 8.5l6 4" fill="none" className="stroke-white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -106,13 +103,13 @@ export function navIconFor(href: string): IconName {
 const EMBLEM_TONES = [
   'bg-brand-600 text-gold-200',
   'bg-forest-900 text-gold-200',
-  'bg-slate-800 text-gold-300',
-  'bg-brand-700 text-gold-100',
+  'bg-slate-800 text-gold-200',
+  'bg-brand-700 text-white',
 ] as const;
 
 /**
- * Decorative course emblem (courses have no images): a gothic-window motif and the course code's initials in a
- * tone chosen deterministically from the code, so each course keeps the same emblem.
+ * Decorative course emblem (courses have no images): quiet diagonal lines and the course code's initials in a tone
+ * chosen deterministically from the code, so each course keeps the same emblem.
  */
 export function CourseEmblem({ code, className }: { code: string; className?: string }) {
   let hash = 0;
@@ -121,14 +118,13 @@ export function CourseEmblem({ code, className }: { code: string; className?: st
   // The code's first segment (e.g. "ITIL" from "ITIL4-F-2026-2-A"), letters only, at most four.
   const initials = (code.split(/[-_\s.]/)[0] ?? code).replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || code.slice(0, 3).toUpperCase();
   return (
-    <div aria-hidden="true" className={cn('relative shrink-0 overflow-hidden rounded-md ring-1 ring-black/5', tone, className)}>
+    <div aria-hidden="true" className={cn('relative shrink-0 overflow-hidden rounded-lg ring-1 ring-black/5', tone, className)}>
       <svg viewBox="0 0 80 64" className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid slice">
-        <g fill="none" stroke="currentColor" strokeWidth="1" opacity=".35">
-          <path d="M8 64V30Q8 14 22 8Q36 14 36 30V64M22 8V64M44 64V30Q44 14 58 8Q72 14 72 30V64M58 8V64" />
-          <path d="M8 40H36M44 40H72" />
+        <g fill="none" stroke="currentColor" strokeWidth="1" opacity=".18">
+          <path d="M-8 40 40 -8M8 56 64 0M24 72 88 8M40 80 96 24" />
         </g>
       </svg>
-      <span className="absolute inset-x-0 bottom-1.5 text-center font-serif text-[0.7rem] font-semibold tracking-[0.12em]">
+      <span className="absolute inset-x-0 bottom-1.5 text-center font-mono text-[0.7rem] font-semibold tracking-[0.12em]">
         {initials}
       </span>
     </div>
@@ -136,20 +132,12 @@ export function CourseEmblem({ code, className }: { code: string; className?: st
 }
 
 /**
- * The collegiate banner used on dashboards and the landing page: the original campus illustration under a
- * burgundy wash that keeps the text readable. Content is placed on top.
+ * The navy banner used on dashboards, course pages and the landing page (the same box as before; AP-UI-01 replaced
+ * the warm campus illustration with a quiet navy gradient). Content is placed on top in white.
  */
 export function HeritageBanner({ children, className, compact = false }: { children: ReactNode; className?: string; compact?: boolean }) {
   return (
-    <div className={cn('on-dark relative isolate overflow-hidden rounded-lg border border-gold-400/40 bg-brand-800 shadow-raised', className)} data-heritage-banner>
-      {/* eslint-disable-next-line @next/next/no-img-element -- static decorative SVG */}
-      <img src="/heritage/campus-panorama.svg" alt="" aria-hidden="true" className="absolute inset-0 -z-10 h-full w-full object-cover object-[70%_center]" />
-      {/* A uniform wash on narrow screens (text spans the full width); a left-to-right fade on wide screens where the
-          text sits on the left and the illustration shows on the right. Keeps ivory text above AA contrast. */}
-      <div
-        className="absolute inset-0 -z-10 bg-brand-900/75 xl:bg-transparent xl:bg-linear-to-r xl:from-brand-900/95 xl:via-brand-900/85 xl:via-55% xl:to-brand-800/15"
-        aria-hidden="true"
-      />
+    <div className={cn('on-dark relative isolate overflow-hidden rounded-xl bg-linear-to-br from-brand-600 to-forest-900 shadow-raised', className)} data-heritage-banner>
       <div className={cn('relative px-6 text-ivory sm:px-8', compact ? 'py-6 sm:py-7' : 'py-8 sm:py-10')}>{children}</div>
     </div>
   );

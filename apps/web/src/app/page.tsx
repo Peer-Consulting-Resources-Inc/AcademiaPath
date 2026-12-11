@@ -37,7 +37,7 @@ export default function HomePage() {
             <p className="text-sm font-semibold tracking-[0.14em] text-gold-200 uppercase">{t.login.tagline}</p>
           </div>
           <h1 className="mt-6 text-[2.1rem] leading-tight font-semibold text-ivory sm:text-5xl">{t.home.title}</h1>
-          <div aria-hidden="true" className="heritage-rule mt-5 w-36" />
+          <div aria-hidden="true" className="accent-rule mt-5 w-36" />
           <p className="mt-5 text-base text-ivory/90 sm:text-lg">{t.home.description}</p>
           <div className="mt-8">
             <Link href="/login" className={buttonClasses({ variant: 'light', size: 'lg' })}>

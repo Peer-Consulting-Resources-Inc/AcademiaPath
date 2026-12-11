@@ -54,7 +54,7 @@ export function SessionControls() {
   return (
     <div className="flex items-center gap-3">
       <div className="hidden items-center gap-2.5 md:flex">
-        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ivory font-serif text-sm font-semibold text-brand-600 ring-1 ring-gold-400">
+        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-sm font-bold text-brand-600 ring-1 ring-gold-300">
           {`${user.givenName.charAt(0)}${user.familyName.charAt(0)}`.toUpperCase()}
         </span>
         <div className="text-right text-sm leading-tight">

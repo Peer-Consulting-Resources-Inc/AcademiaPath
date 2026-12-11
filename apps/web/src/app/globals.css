@@ -1,92 +1,105 @@
 @import "tailwindcss";
 
 /*
- * AcademiaPath "University Heritage" design system.
+ * AcademiaPath design system (AP-UI-01): a quiet, phone-first navy theme — a navy header, white cards on a light
+ * grey page, blue accents, bold sans-serif headings and small monospace labels.
  *
- * Every page is built from Tailwind utilities, so the identity lives in these theme tokens: `brand` is the
- * institutional burgundy, `slate` the warm charcoal/parchment neutrals, `white` the warm reading surface,
- * and the status colours are tuned to the palette. Components never use raw hex values.
+ * Every page is built from Tailwind utilities, so the look lives in these theme tokens. The token NAMES are kept from
+ * the earlier theme so components need no colour changes; their meaning is now:
+ *   brand      navy: 600 is the primary colour (header, primary buttons, headings); 700 is the interactive blue for
+ *              links and hover states, so links stay distinguishable from body text.
+ *   slate      cool neutrals: page and panel tints, borders, muted text and body text.
+ *   white      the card surface.
+ *   forest     deep navy for the sidebar and the mobile menu.
+ *   gold       the accent blue/cyan: rules, badges, icons, and focus outlines on dark surfaces (light steps on navy,
+ *              600 for text on white).
+ *   ivory, parchment, olive   light cool greys (the page, table heads and tracks) and a muted grey for text.
+ *   emerald, amber, red       success, warning and error, retuned to the cool palette.
+ * Components never use raw hex values. e2e/theme-contrast.test.ts checks the key text/background pairs against WCAG AA.
  */
 @theme {
-  /* Institutional burgundy. 600 is the primary colour (#4B1420); 700 is the slightly brighter interactive
-     burgundy used for links and hover states, so links stay distinguishable from body text. */
-  --color-brand-50: #f8eeee;
-  --color-brand-100: #efdadc;
-  --color-brand-200: #ddb4b9;
-  --color-brand-300: #c2848d;
-  --color-brand-400: #9e5562;
-  --color-brand-500: #7b2f3d;
-  --color-brand-600: #4b1420;
-  --color-brand-700: #6a1e2c;
-  --color-brand-800: #3b0f19;
-  --color-brand-900: #2c0b12;
-  --color-brand-950: #1f070c;
+  /* Navy. 600 (#0B2F5B) is the primary colour; 700 (#1D5FA8) is the interactive blue for links and hover. */
+  --color-brand-50: #eef4fb;
+  --color-brand-100: #dce7f5;
+  --color-brand-200: #b9cfea;
+  --color-brand-300: #8db0da;
+  --color-brand-400: #5b88c2;
+  --color-brand-500: #2d5f99;
+  --color-brand-600: #0b2f5b;
+  --color-brand-700: #1d5fa8;
+  --color-brand-800: #0a2649;
+  --color-brand-900: #081d38;
+  --color-brand-950: #05142a;
 
-  /* Warm neutrals replacing the default cool greys: ivory and parchment surfaces, warm borders, muted
-     text (#625F58) and charcoal (#252922). */
-  --color-slate-50: #faf6ee;
-  --color-slate-100: #f1ebdf;
-  --color-slate-200: #ded3c2;
-  --color-slate-300: #cbbfa9;
-  --color-slate-400: #a39a88;
-  --color-slate-500: #6b675e;
-  --color-slate-600: #625f58;
-  --color-slate-700: #4a4740;
-  --color-slate-800: #36382f;
-  --color-slate-900: #252922;
-  --color-slate-950: #1a1d17;
+  /* Cool neutrals: page and panel tints, borders (#DDE3EA), muted text (#5B6675) and body text (#1E2733). */
+  --color-slate-50: #f7f9fb;
+  --color-slate-100: #eef1f5;
+  --color-slate-200: #dde3ea;
+  --color-slate-300: #c5cdd7;
+  --color-slate-400: #98a3b1;
+  --color-slate-500: #5f6b7a;
+  --color-slate-600: #5b6675;
+  --color-slate-700: #3f4a58;
+  --color-slate-800: #2c3644;
+  --color-slate-900: #1e2733;
+  --color-slate-950: #121a24;
 
-  /* Warm white for panels on the ivory page. */
-  --color-white: #fffcf7;
+  /* Cards. */
+  --color-white: #ffffff;
 
-  /* Success: forest greens. */
-  --color-emerald-50: #eef3ec;
-  --color-emerald-100: #dce7d8;
-  --color-emerald-200: #c3d4bf;
-  --color-emerald-500: #3f7a4c;
-  --color-emerald-600: #2f5f3a;
-  --color-emerald-700: #264d2f;
-  --color-emerald-800: #1c3a24;
+  /* Success: cool greens. */
+  --color-emerald-50: #ecf7f2;
+  --color-emerald-100: #d3eee2;
+  --color-emerald-200: #b2e0cb;
+  --color-emerald-500: #2b8a62;
+  --color-emerald-600: #1d7150;
+  --color-emerald-700: #155c41;
+  --color-emerald-800: #0f4632;
 
-  /* Warning: antique gold tints with brown text. */
-  --color-amber-50: #fbf4e3;
-  --color-amber-100: #f4e6c4;
-  --color-amber-200: #e7d2a3;
-  --color-amber-300: #d8bc82;
-  --color-amber-600: #8a6a2a;
-  --color-amber-700: #735620;
-  --color-amber-800: #5c4418;
-  --color-amber-900: #463312;
+  /* Warning: amber tints with dark brown text. */
+  --color-amber-50: #fff7e6;
+  --color-amber-100: #fdebc4;
+  --color-amber-200: #f8d98e;
+  --color-amber-300: #f0c35a;
+  --color-amber-600: #9a6408;
+  --color-amber-700: #7d5106;
+  --color-amber-800: #623f05;
+  --color-amber-900: #4a3004;
 
-  /* Error: a warm red, distinct from the burgundy brand (errors also carry text and role="alert"). */
-  --color-red-50: #fbedeb;
-  --color-red-200: #efc3bd;
-  --color-red-500: #b8382c;
-  --color-red-700: #962a20;
-  --color-red-800: #7a221a;
+  /* Error: a clear red, distinct from the navy brand (errors also carry text and role="alert"). */
+  --color-red-50: #fdf0f0;
+  --color-red-200: #f4c4c4;
+  --color-red-500: #c93a3a;
+  --color-red-700: #a12a2a;
+  --color-red-800: #822222;
 
-  /* Heritage accents. */
-  --color-forest-50: #edf1ec;
-  --color-forest-100: #d6e0d4;
-  --color-forest-700: #2a4430;
-  --color-forest-800: #233a29;
-  --color-forest-900: #1c3021;
-  --color-forest-950: #142318;
-  --color-gold-100: #f1e6cf;
-  --color-gold-200: #e3d0a6;
-  --color-gold-300: #d2b886;
-  --color-gold-400: #b99a61;
-  --color-gold-600: #8c6f38;
-  --color-ivory: #f7f2e8;
-  --color-parchment: #eee7da;
-  --color-olive: #697358;
+  /* Deep navy (sidebar, mobile menu). */
+  --color-forest-50: #edf2f8;
+  --color-forest-100: #d5dfeb;
+  --color-forest-700: #173a63;
+  --color-forest-800: #112d4f;
+  --color-forest-900: #0a2342;
+  --color-forest-950: #061830;
 
-  /* Typography: an academic serif for headings, a clean sans-serif for everything else. System fonts only. */
-  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", P052, Charter, "Bitstream Charter", Cambria, Georgia, "DejaVu Serif", serif;
+  /* Accent blue/cyan: light steps read on navy (text, icons, focus); 600 reads on white. */
+  --color-gold-100: #e1f1fb;
+  --color-gold-200: #a9d7f3;
+  --color-gold-300: #6cbceb;
+  --color-gold-400: #2f95d3;
+  --color-gold-600: #0b6496;
+
+  /* Light cool greys (the page, table heads, tracks) and a muted grey for text on white. */
+  --color-ivory: #f3f5f8;
+  --color-parchment: #e8ecf1;
+  --color-olive: #556170;
+
+  /* Typography: system sans-serif for everything, system monospace for small labels. No font downloads. */
   --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
-  --shadow-panel: 0 1px 2px rgb(37 41 34 / 0.05), 0 1px 3px rgb(37 41 34 / 0.04);
-  --shadow-raised: 0 4px 14px rgb(37 41 34 / 0.08);
+  /* Softer, cooler depth for white cards on the grey page. */
+  --shadow-panel: 0 1px 2px rgb(16 32 56 / 0.04), 0 1px 3px rgb(16 32 56 / 0.04);
+  --shadow-raised: 0 6px 20px rgb(16 32 56 / 0.08);
 }
 
 @layer base {
@@ -101,26 +114,31 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Headings are set in the academic serif; utilities still choose size, weight and colour. */
+  /* Headings use the sans-serif, heavier and slightly tighter; utilities still choose size, weight and colour. */
   h1,
   h2,
   h3 {
-    font-family: var(--font-serif);
-    letter-spacing: -0.005em;
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2 {
+    font-weight: 700;
+    letter-spacing: -0.015em;
   }
 
   ::selection {
-    background-color: var(--color-gold-200);
+    background-color: var(--color-brand-100);
     color: var(--color-slate-900);
   }
 
   /* Visible, consistent keyboard focus for every interactive element. */
   :focus-visible {
-    outline: 2px solid var(--color-brand-600);
+    outline: 2px solid var(--color-brand-700);
     outline-offset: 2px;
   }
 
-  /* On the burgundy header and forest sidebar, focus is drawn in antique gold. */
+  /* On the navy header, sidebar and banners, focus is drawn in the light accent. */
   .on-dark :focus-visible {
     outline-color: var(--color-gold-300);
   }
@@ -133,11 +151,22 @@
 }
 
 @layer components {
-  /* A thin antique-gold rule used under page titles and in the header. */
-  .heritage-rule {
-    height: 1px;
-    background: linear-gradient(90deg, var(--color-gold-400), rgb(185 154 97 / 0));
+  /* A thin accent rule under page titles. */
+  .accent-rule {
+    height: 2px;
+    border-radius: 9999px;
+    background: var(--color-gold-400);
   }
+}
+
+/* Small uppercase eyebrow label in the monospace stack (for section kickers; used from AP-UI-02). */
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
 @media (prefers-reduced-motion: reduce) {

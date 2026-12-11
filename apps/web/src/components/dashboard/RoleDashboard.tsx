@@ -51,7 +51,7 @@ function DashboardBanner({ user, primary, multipleRoles }: { user: CurrentUser; 
           <span className="block font-sans text-xs font-semibold tracking-[0.16em] text-gold-200 uppercase">{d.title}</span>
           <span className="mt-1.5 block text-[2rem] leading-tight font-semibold break-words text-ivory sm:text-[2.6rem]">{d.greeting(partOfDay(now.getHours()), user.givenName)}</span>
         </h1>
-        <div aria-hidden="true" className="heritage-rule mt-4 w-32" />
+        <div aria-hidden="true" className="accent-rule mt-4 w-32" />
         <p className="mt-4 text-ivory/90">{primary ? d.subtitle[primary] : d.welcome(user.givenName)}</p>
         {multipleRoles || !primary ? <p className="mt-1 text-sm text-ivory/80">{d.rolesIntro}</p> : null}
       </div>
@@ -147,7 +147,7 @@ function RoleSection({ role, courses }: { role: CourseRole; courses: Course[] })
           <p className="mt-1 text-sm text-slate-600">{text.intro}</p>
         </div>
       </div>
-      <div aria-hidden="true" className="heritage-rule w-24" />
+      <div aria-hidden="true" className="accent-rule w-24" />
       {courses.length > DETAIL_LIMIT ? <p className="text-xs text-slate-500">{t.dashboard.partial(DETAIL_LIMIT, courses.length)}</p> : null}
       <ul className="grid gap-5 lg:grid-cols-2">
         {detailed.map((course) => (
@@ -303,7 +303,7 @@ function Figures({ items }: { items: Array<{ label: string; value: number; tone?
       {items.map((item) => (
         <div key={item.label} className={`rounded-md border px-2 py-1.5 sm:px-3 sm:py-2 ${item.tone === 'warn' && item.value > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-200/70 bg-slate-50'}`}>
           <dt className="text-xs leading-snug break-words text-slate-600">{item.label}</dt>
-          <dd className="font-serif text-lg font-semibold text-brand-600 sm:text-xl">{item.value}</dd>
+          <dd className="text-lg font-bold tracking-tight text-brand-600 sm:text-xl">{item.value}</dd>
         </div>
       ))}
     </dl>

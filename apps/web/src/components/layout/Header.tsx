@@ -21,7 +21,7 @@ function NotificationBell() {
   return (
     <Link
       href="/notifications"
-      className="relative inline-flex h-10 w-10 items-center justify-center rounded-md text-ivory/90 hover:bg-white/10 hover:text-ivory"
+      className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-white/90 hover:bg-white/10 hover:text-white"
       data-header-notifications={unread}
     >
       <Icon name="bell" className="h-5 w-5" />
@@ -43,12 +43,12 @@ export function Header() {
   const { session } = useSession();
   const home = session.status === 'authenticated' ? landingPathFor(session.user) : '/';
   return (
-    <header className="on-dark sticky top-0 z-40 bg-brand-600 text-ivory shadow-[0_1px_0_0_rgb(185_154_97/0.55)]">
+    <header className="on-dark sticky top-0 z-40 border-b border-white/10 bg-brand-600 text-white">
       <div className="relative flex h-16 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6 lg:px-8">
         <Link href={home} className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label={`${t.common.appName} — ${t.nav.home}`}>
           <BrandMark className="h-9 w-9 shrink-0" />
           {/* Wordmark hidden on very narrow screens so the language toggle, sign-out and menu fit. */}
-          <span className="hidden font-serif text-xl font-semibold tracking-wide text-ivory min-[440px]:inline">AcademiaPath</span>
+          <span className="hidden text-lg font-bold tracking-tight text-white min-[440px]:inline">AcademiaPath</span>
         </Link>
         <div className="flex items-center gap-1.5 sm:gap-3">
           <LanguageSwitcher />
