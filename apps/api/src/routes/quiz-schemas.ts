@@ -1,5 +1,6 @@
 import { quizAttemptStatusEnum, quizQuestionTypeEnum } from '../db/schema/index.js';
 import { QUIZ_LIMITS } from '../quizzes/model.js';
+import { FILE_ERROR_CODES, QUESTION_ERROR_CODES } from '../quizzes/question-import.js';
 
 // JSON schemas mirroring the quiz endpoints in packages/contract/openapi.yaml. Student-facing
 // schemas have no answer-key, correctness or score fields at all, so serialization can never
@@ -311,4 +312,68 @@ export const questionImportSchema = {
   required: ['sourceActivityId'],
   additionalProperties: false,
   properties: { sourceActivityId: uuid },
+} as const;
+
+/** AP-QUIZ-02: questions from Aiken text or CSV. The text's size (1 MB of UTF-8) is checked by the route. */
+export const questionTextImportSchema = {
+  type: 'object',
+  required: ['mode', 'format', 'text'],
+  additionalProperties: false,
+  properties: {
+    mode: { type: 'string', enum: ['preview', 'apply'] },
+    format: { type: 'string', enum: ['aiken', 'csv'] },
+    text: { type: 'string', minLength: 1 },
+  },
+} as const;
+
+const importError = (codes: readonly string[]) =>
+  ({
+    type: 'object',
+    required: ['line', 'code'],
+    additionalProperties: false,
+    properties: { line: { type: 'integer', minimum: 1 }, code: { type: 'string', enum: codes }, field: { type: 'string' } },
+  }) as const;
+
+export const questionTextImportResultSchema = {
+  type: 'object',
+  required: ['mode', 'format', 'questions', 'fileErrors', 'summary', 'existingQuestions', 'questionLimit', 'applied'],
+  additionalProperties: false,
+  properties: {
+    mode: { type: 'string', enum: ['preview', 'apply'] },
+    format: { type: 'string', enum: ['aiken', 'csv'] },
+    questions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['line', 'type', 'prompt', 'points', 'options', 'errors'],
+        additionalProperties: false,
+        properties: {
+          line: { type: 'integer', minimum: 1 },
+          type: { type: ['string', 'null'], enum: [...quizQuestionTypeEnum.enumValues, null] },
+          prompt: { type: 'string' },
+          points: { type: 'integer' },
+          options: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['letter', 'text', 'isCorrect'],
+              additionalProperties: false,
+              properties: { letter: { type: 'string' }, text: { type: 'string' }, isCorrect: { type: 'boolean' } },
+            },
+          },
+          errors: { type: 'array', items: importError(QUESTION_ERROR_CODES) },
+        },
+      },
+    },
+    fileErrors: { type: 'array', items: importError(FILE_ERROR_CODES) },
+    summary: {
+      type: 'object',
+      required: ['total', 'valid', 'withErrors'],
+      additionalProperties: false,
+      properties: { total: { type: 'integer' }, valid: { type: 'integer' }, withErrors: { type: 'integer' } },
+    },
+    existingQuestions: { type: 'integer' },
+    questionLimit: { type: 'integer' },
+    applied: { type: 'boolean' },
+  },
 } as const;
