@@ -36,3 +36,5 @@ Thumbs.db
 
 # Browser regression suite: pinned Playwright installed on demand by e2e/run.sh
 e2e/.tools/
+# Screenshots captured for design review (never committed)
+e2e/screenshots/

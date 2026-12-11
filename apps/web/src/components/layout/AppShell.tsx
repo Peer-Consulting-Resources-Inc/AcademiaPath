@@ -22,7 +22,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
             <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">{children}</div>
           </main>
-          <footer className="border-t border-slate-200 bg-parchment">
+          <footer className="border-t border-slate-200 bg-white">
             <div className="mx-auto flex w-full max-w-6xl items-center gap-3 px-4 py-6 text-sm text-slate-600 sm:px-6 lg:px-8">
               <span aria-hidden="true" className="h-px w-8 bg-gold-400" />
               {t.common.footer}

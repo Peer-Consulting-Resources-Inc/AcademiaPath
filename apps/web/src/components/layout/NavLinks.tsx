@@ -51,8 +51,8 @@ export function NavLinks({ idPrefix, onNavigate }: { idPrefix: string; onNavigat
                       className={cn(
                         'block rounded-md border-l-2 px-3 py-2 text-sm font-medium transition-colors',
                         active
-                          ? 'border-gold-400 bg-brand-600 text-ivory shadow-sm'
-                          : 'border-transparent text-ivory/85 hover:bg-white/8 hover:text-ivory',
+                          ? 'border-gold-300 bg-white/10 text-white'
+                          : 'border-transparent text-ivory/85 hover:bg-white/8 hover:text-white',
                       )}
                     >
                       <span className="flex items-center justify-between gap-2">

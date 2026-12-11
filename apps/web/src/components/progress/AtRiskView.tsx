@@ -32,7 +32,8 @@ const RANGES: Record<Threshold, { min: number; max: number; byDefault: number }>
   paceGapPoints: { min: 1, max: 100, byDefault: 25 },
   missingWorkHigh: { min: 1, max: 50, byDefault: 2 },
 };
-const LEVEL_TONE: Record<RiskLevel, BadgeTone> = { high: 'warning', medium: 'gold', none: 'neutral' };
+// AP-UI-01: high in red, medium in amber (the level's name is always shown too, so colour is never the only cue).
+const LEVEL_TONE: Record<RiskLevel, BadgeTone> = { high: 'danger', medium: 'warning', none: 'neutral' };
 const SORTS: RiskSort[] = ['risk', 'name', 'lastActivity', 'completion', 'average', 'missing'];
 const PAGE = 50;
 

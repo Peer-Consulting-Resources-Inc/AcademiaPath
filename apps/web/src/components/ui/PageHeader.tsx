@@ -11,7 +11,7 @@ export function Breadcrumbs({ items, label = 'Breadcrumb' }: { items: Crumb[]; l
         {items.map((crumb, index) => (
           <li key={`${crumb.label}-${index}`} className="flex min-w-0 items-center gap-1.5">
             {index > 0 ? (
-              <span aria-hidden="true" className="text-gold-600">
+              <span aria-hidden="true" className="text-slate-400">
                 ›
               </span>
             ) : null}
@@ -53,8 +53,8 @@ export function PageHeader({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           {kicker ? <p className="text-xs font-semibold tracking-[0.12em] text-brand-700 uppercase">{kicker}</p> : null}
-          <h1 className="text-[1.75rem] leading-tight font-semibold break-words text-brand-600 sm:text-[2.1rem]">{title}</h1>
-          <div aria-hidden="true" className="heritage-rule mt-3 w-24" />
+          <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight break-words text-brand-600 sm:text-[2.1rem]">{title}</h1>
+          <div aria-hidden="true" className="accent-rule mt-3 w-24" />
           {description ? <div className="mt-3 max-w-3xl text-slate-600">{description}</div> : null}
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}

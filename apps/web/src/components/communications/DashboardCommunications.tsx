@@ -68,7 +68,7 @@ export function DashboardCommunications({ user }: { user: CurrentUser }) {
           </Link>
         ) : null}
       </div>
-      <div aria-hidden="true" className="heritage-rule w-24" />
+      <div aria-hidden="true" className="accent-rule w-24" />
       <div className="grid gap-4 md:grid-cols-2">
         <Card as="section" aria-labelledby="recent-announcements" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

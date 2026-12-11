@@ -14,9 +14,8 @@ export function Card({ as: Element = 'div', padding = 'md', className, ...props 
   return (
     <Element
       className={cn(
-        // Academic panel: warm surface, thin warm border, subtle depth. Section headings inside cards are set in the
-        // serif in institutional burgundy.
-        'rounded-lg border border-slate-200 bg-white shadow-panel [&_h2]:text-brand-600',
+        // A white card on the grey page: 1 px light border, 12 px radius, soft shadow. Section headings in navy.
+        'rounded-xl border border-slate-200 bg-white shadow-panel [&_h2]:text-brand-600',
         paddingClasses[padding],
         className,
       )}

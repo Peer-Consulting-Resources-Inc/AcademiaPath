@@ -59,7 +59,7 @@ function OverviewContent() {
       <div className="max-w-xl">
         <p className="text-xs font-semibold tracking-[0.14em] text-gold-200 uppercase">{t.roles.administrator}</p>
         <h1 className="mt-2 text-[1.9rem] leading-tight font-semibold text-ivory sm:text-[2.4rem]">{t.admin.title}</h1>
-        <div aria-hidden="true" className="heritage-rule mt-3 w-28" />
+        <div aria-hidden="true" className="accent-rule mt-3 w-28" />
         <p className="mt-3 text-ivory/90">{t.admin.intro}</p>
       </div>
     </HeritageBanner>
