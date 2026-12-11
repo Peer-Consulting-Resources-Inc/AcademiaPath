@@ -1645,6 +1645,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}/activities/{activityId}/questions/import-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import quiz questions from Aiken text or CSV (preview or apply)
+         * @description AP-QUIZ-02. Requires `content.edit` (instructor, design team) or the administrator role, like adding a
+         *     question; other roles get 403, callers without access to the course 404. Alongside the question-pool reuse
+         *     import (`importQuizQuestions`), not instead of it. The browser sends the file's text (read as UTF-8, or as
+         *     Windows-1252 when it is not valid UTF-8): at most 1 MB of UTF-8 (larger: `413 PAYLOAD_TOO_LARGE`) and 200
+         *     questions (more: `422 QUESTION_IMPORT_TOO_MANY`). See docs/question-import.md for both formats.
+         *
+         *     - **Aiken** (`format: aiken`): the question text (one or more lines), options `A.` or `A)` in order (2–10),
+         *       then `ANSWER: B` or `RESPUESTA: B` (any case); questions separated by blank lines. Two options that are
+         *       exactly True/False or Verdadero/Falso make a true/false question; otherwise a single-answer question.
+         *       Points: 1.
+         *     - **CSV** (`format: csv`, comma or semicolon, quoted fields): header `type, question, option_a … option_f,
+         *       correct` and, optionally, `points` (1–100, default 1). `type`: `single_choice`, `multiple_choice` or
+         *       `true_false`; `correct`: a letter (several separated by commas for `multiple_choice`) or
+         *       true/false/verdadero/falso. Questions have no feedback field: any other column is the file error
+         *       `UNKNOWN_COLUMN`.
+         *
+         *     `preview` returns every question with its correct answer and every error with its line, and changes nothing
+         *     (allowed while the quiz is in review). `apply` is all-or-nothing: a file with any error is refused with
+         *     `422 QUESTION_IMPORT_HAS_ERRORS` and nothing is stored; otherwise every question is added, in order, to the
+         *     quiz's working copy in one transaction. Like any question change it is blocked while the quiz is in review
+         *     (`409 ACTIVITY_UNDER_REVIEW`), refused past 100 questions per quiz (`409 QUIZ_QUESTION_LIMIT`), and turns an
+         *     approved quiz into a draft revision: students keep the approved questions, never with answer keys, until
+         *     the quiz is approved again. Audited as `quiz.questions_imported` with counts only (no text, no answers).
+         */
+        post: operations["importQuizQuestionsFromText"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/activities/{activityId}/questions/{questionId}": {
         parameters: {
             query?: never;
@@ -4630,7 +4672,7 @@ export interface components {
              * @description Application-specific error code.
              * @enum {string}
              */
-            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "INVALID_RUBRIC_LEVELS" | "INVALID_LESSON_MARKDOWN" | "RUBRIC_TEMPLATE_NOT_APPLICABLE" | "RUBRIC_TEMPLATE_LIMIT" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "IMPORT_HEADER_INVALID" | "EXPORT_TOO_LARGE" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
+            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "INVALID_RUBRIC_LEVELS" | "INVALID_LESSON_MARKDOWN" | "RUBRIC_TEMPLATE_NOT_APPLICABLE" | "RUBRIC_TEMPLATE_LIMIT" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "IMPORT_HEADER_INVALID" | "EXPORT_TOO_LARGE" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "QUESTION_IMPORT_HAS_ERRORS" | "QUESTION_IMPORT_TOO_MANY" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
         };
         /**
          * @description What a link points to. Every kind is only a link opened in a new tab; nothing is embedded, fetched or executed.
@@ -6130,6 +6172,65 @@ export interface components {
              * @description An approved quiz of the same course whose approved questions are copied.
              */
             sourceActivityId: string;
+        };
+        QuestionTextImport: {
+            /** @enum {string} */
+            mode: "preview" | "apply";
+            /** @enum {string} */
+            format: "aiken" | "csv";
+            /** @description The file's text; at most 1 MB of UTF-8 (`413 PAYLOAD_TOO_LARGE`). */
+            text: string;
+        };
+        QuestionImportError: {
+            /** @description The line of the file the error is on. */
+            line: number;
+            /** @enum {string} */
+            code: "MISSING_ANSWER" | "INVALID_ANSWER" | "ANSWER_NOT_AN_OPTION" | "TOO_FEW_OPTIONS" | "TOO_MANY_OPTIONS" | "OPTION_ORDER" | "UNEXPECTED_LINE" | "PROMPT_MISSING" | "PROMPT_TOO_LONG" | "OPTION_TOO_LONG" | "INVALID_TYPE" | "INVALID_CORRECT" | "INVALID_POINTS";
+            /** @description The CSV column (CSV only). */
+            field?: string;
+        };
+        QuestionImportFileError: {
+            line: number;
+            /** @enum {string} */
+            code: "NO_QUESTIONS" | "HEADER_INVALID" | "UNKNOWN_COLUMN";
+            /** @description The CSV column that is missing, repeated or unknown. */
+            field?: string;
+        };
+        ImportedQuestionPreview: {
+            /** @description The first line of the question (Aiken) or its CSV row. */
+            line: number;
+            /**
+             * @description Null when the CSV type is not valid.
+             * @enum {string|null}
+             */
+            type: "single_choice" | "multiple_choice" | "true_false" | null;
+            prompt: string;
+            points: number;
+            /** @description Lettered options with the correct answer marked (true/false questions show A True and B False). */
+            options: {
+                letter: string;
+                text: string;
+                isCorrect: boolean;
+            }[];
+            errors: components["schemas"]["QuestionImportError"][];
+        };
+        QuestionTextImportResult: {
+            /** @enum {string} */
+            mode: "preview" | "apply";
+            /** @enum {string} */
+            format: "aiken" | "csv";
+            questions: components["schemas"]["ImportedQuestionPreview"][];
+            fileErrors: components["schemas"]["QuestionImportFileError"][];
+            summary: {
+                total: number;
+                valid: number;
+                withErrors: number;
+            };
+            /** @description Questions in the quiz's working copy before this import. */
+            existingQuestions: number;
+            /** @description Questions a quiz can have (100). */
+            questionLimit: number;
+            applied: boolean;
         };
         QuizResultStudent: {
             /** Format: uuid */
@@ -8821,7 +8922,9 @@ export interface components {
          *     `COMPLETION_AUTOMATIC` (quizzes and assignments complete on submission), `PREREQUISITE_SELF`,
          *     `PREREQUISITE_SECTION_NOT_FOUND` or `PREREQUISITE_CYCLE`; or a learning-resource rule:
          *     `RESOURCE_FOLDER_NOT_FOUND` or `RESOURCE_NOT_ORGANIZABLE`; or an assessment rule:
-         *     `QUIZ_POOL_TOO_SMALL`, `QUIZ_POOL_POINTS_MIXED` or `QUIZ_SOURCE_INVALID`; or a gradebook rule:
+         *     `QUIZ_POOL_TOO_SMALL`, `QUIZ_POOL_POINTS_MIXED` or `QUIZ_SOURCE_INVALID`; or a question import from text:
+         *     `QUESTION_IMPORT_HAS_ERRORS` (apply refused because the file has errors) or `QUESTION_IMPORT_TOO_MANY`
+         *     (more than 200 questions in one file); or a gradebook rule:
          *     `GRADE_CATEGORY_DUPLICATE`, `GRADE_CATEGORY_ACTIVITY_DUPLICATE`, `GRADE_CATEGORY_ACTIVITY_INVALID`,
          *     `GRADE_WEIGHTS_INVALID` or `GRADE_RELEASE_DUPLICATE`; or a certificate rule:
          *     `CERTIFICATE_POLICY_INVALID` or `CERTIFICATE_NOT_ELIGIBLE`; or an announcement or calendar rule:
@@ -11412,6 +11515,40 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    importQuizQuestionsFromText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionTextImport"];
+            };
+        };
+        responses: {
+            /** @description The parsed questions and errors; `applied` is true when they were added to the working copy. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionTextImportResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["UnprocessableContent"];
         };
     };

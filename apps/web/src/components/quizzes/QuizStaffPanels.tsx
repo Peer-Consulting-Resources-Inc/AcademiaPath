@@ -15,6 +15,7 @@ import { api, loadAll } from '@/lib/api/endpoints';
 import type { QuizAttemptResult, QuizQuestion, QuizQuestionInput, QuizQuestionType, QuizResult } from '@/lib/api/types';
 import { formatDateTimeOrDash, type Messages } from '@/lib/i18n/messages';
 import { optionLabel } from './quizDisplay';
+import { QuestionTextImport } from './QuestionTextImport';
 
 type Load<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: T };
 
@@ -131,6 +132,16 @@ export function QuizQuestionsPanel({
       {canEdit ? <QuestionForm pending={pending} onSubmit={add} /> : null}
       {canEdit ? (
         <ImportQuestions
+          courseId={courseId}
+          quizId={quizId}
+          onImported={async () => {
+            await load();
+            onChanged();
+          }}
+        />
+      ) : null}
+      {canEdit ? (
+        <QuestionTextImport
           courseId={courseId}
           quizId={quizId}
           onImported={async () => {

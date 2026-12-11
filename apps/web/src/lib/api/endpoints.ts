@@ -62,6 +62,8 @@ import type {
   QuizQuestionInput,
   QuizFeedback,
   QuizQuestionList,
+  QuestionTextImport,
+  QuestionTextImportResult,
   QuizResultPage,
   ResourceFolder,
   ResourceFolderList,
@@ -732,6 +734,9 @@ export const api = {
   quizFeedback: (courseId: string, attemptId: string) => apiRequest<QuizFeedback>('GET', `${attempt(courseId, attemptId)}/feedback`),
   importQuizQuestions: (courseId: string, quizId: string, sourceActivityId: string, csrfToken: string) =>
     apiRequest<QuizQuestionList>('POST', `${activity(courseId, quizId)}/questions/import`, { body: { sourceActivityId }, csrfToken }),
+  // AP-QUIZ-02: questions from Aiken text or CSV (preview changes nothing; apply adds to the quiz's working copy).
+  importQuizQuestionsFromText: (courseId: string, quizId: string, body: QuestionTextImport, csrfToken: string) =>
+    apiRequest<QuestionTextImportResult>('POST', `${activity(courseId, quizId)}/questions/import-text`, { body, csrfToken }),
 
   // Learning resources: folders, ordering and visibility (the API enforces every rule).
   listResourceFolders: (courseId: string, sectionId: string) =>

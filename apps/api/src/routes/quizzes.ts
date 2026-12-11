@@ -13,6 +13,7 @@ import { closeExpiredAttempts, finalizeAttempt, isPastDeadline, notInProgress } 
 import { assertSectionOpen } from '../progress/model.js';
 import { normalizeResponse } from '../quizzes/grading.js';
 import { buildQuestion, passed, QUIZ_LIMITS, readSettings, readSnapshotQuestions, selectQuestions, shuffle, type QuestionInput } from '../quizzes/model.js';
+import { IMPORT_LIMITS, parseAiken, parseQuestionCsv } from '../quizzes/question-import.js';
 import {
   answersSaveSchema,
   attemptParamsSchema,
@@ -22,6 +23,8 @@ import {
   quizAttemptResultSchema,
   quizFeedbackSchema,
   questionImportSchema,
+  questionTextImportResultSchema,
+  questionTextImportSchema,
   quizParamsSchema,
   quizQuestionListSchema,
   quizQuestionSchema,
@@ -291,6 +294,76 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
         return tx.select().from(quizQuestions).where(eq(quizQuestions.activityId, quiz.id)).orderBy(asc(quizQuestions.position), asc(quizQuestions.id));
       });
       return { items: items.map(toStaffQuestion) };
+    },
+  );
+
+  /**
+   * AP-QUIZ-02: questions from Aiken text or CSV (see quizzes/question-import.ts), alongside the reuse import above.
+   * `preview` parses and reports every question (with its correct answer, for the course editor) and every error with
+   * its line, and changes nothing. `apply` is all-or-nothing: any error refuses the whole file; otherwise every question
+   * is added, in order, to the quiz's working copy in one transaction (an approved quiz becomes a draft revision, so
+   * students keep the approved questions until it is approved again). Audited with counts only (no text, no answers).
+   */
+  app.post<{ Params: QuizParams; Body: { mode: 'preview' | 'apply'; format: 'aiken' | 'csv'; text: string } }>(
+    '/courses/:id/activities/:activityId/questions/import-text',
+    {
+      ...authenticatedWrite,
+      // 1 MB of text, which JSON escaping (quotes, line breaks) can make up to twice as long.
+      bodyLimit: 3 * IMPORT_LIMITS.bytes,
+      schema: { params: quizParamsSchema, body: questionTextImportSchema, response: { 200: questionTextImportResultSchema } },
+    },
+    async (request) => {
+      const access = await courseAccess(request, request.params.id);
+      requirePermission(access, 'content.edit');
+      const { mode, format, text } = request.body;
+      const target = await loadQuiz(db, access, request.params.activityId);
+      if (Buffer.byteLength(text, 'utf8') > IMPORT_LIMITS.bytes) {
+        throw new ApiProblem(413, 'PAYLOAD_TOO_LARGE', `The file exceeds the ${IMPORT_LIMITS.bytes / (1024 * 1024)} MB import limit.`);
+      }
+      const parsed = format === 'aiken' ? parseAiken(text) : parseQuestionCsv(text);
+      if (parsed.questions.length > IMPORT_LIMITS.questions) {
+        throw new ApiProblem(422, 'QUESTION_IMPORT_TOO_MANY', `A file can have at most ${IMPORT_LIMITS.questions} questions.`);
+      }
+      const valid = parsed.questions.filter((question) => question.input !== null);
+      const result = (existingQuestions: number, applied: boolean) => ({
+        mode,
+        format,
+        questions: parsed.questions.map(({ line, type, prompt, points, options, errors }) => ({ line, type, prompt, points, options, errors })),
+        fileErrors: parsed.fileErrors,
+        summary: { total: parsed.questions.length, valid: valid.length, withErrors: parsed.questions.length - valid.length },
+        existingQuestions,
+        questionLimit: QUIZ_LIMITS.questions,
+        applied,
+      });
+      if (mode === 'preview') {
+        const [{ total } = { total: 0 }] = await db.select({ total: count() }).from(quizQuestions).where(eq(quizQuestions.activityId, target.id));
+        return result(total, false);
+      }
+      if (parsed.fileErrors.length || valid.length !== parsed.questions.length) {
+        throw new ApiProblem(422, 'QUESTION_IMPORT_HAS_ERRORS', 'The file has errors; nothing was imported. Fix every error shown in the preview and try again.');
+      }
+      const questions = valid.map((question) => buildQuestion(question.input!));
+      const existing = await db.transaction(async (tx) => {
+        const quiz = await beginQuestionChange(tx, access, target.id);
+        const [{ total, last } = { total: 0, last: null }] = await tx
+          .select({ total: count(), last: max(quizQuestions.position) })
+          .from(quizQuestions)
+          .where(eq(quizQuestions.activityId, quiz.id));
+        if (total + questions.length > QUIZ_LIMITS.questions) {
+          throw new ApiProblem(409, 'QUIZ_QUESTION_LIMIT', `A quiz can have at most ${QUIZ_LIMITS.questions} questions.`);
+        }
+        await tx.insert(quizQuestions).values(questions.map((question, index) => ({ activityId: quiz.id, position: (last ?? -1) + 1 + index, ...question })));
+        const ofType = (type: string) => questions.filter((question) => question.type === type).length;
+        await recordAudit(tx, request, {
+          action: 'quiz.questions_imported',
+          entityType: 'activity',
+          entityId: quiz.id,
+          before: null,
+          after: { source: format, questions: questions.length, singleChoice: ofType('single_choice'), multipleChoice: ofType('multiple_choice'), trueFalse: ofType('true_false') },
+        });
+        return total;
+      });
+      return result(existing, true);
     },
   );
 

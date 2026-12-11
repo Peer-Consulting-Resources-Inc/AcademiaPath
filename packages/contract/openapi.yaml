@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.50.0
+  version: 0.51.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -3361,6 +3361,68 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/activities/{activityId}/questions/import-text:
+    post:
+      operationId: importQuizQuestionsFromText
+      summary: Import quiz questions from Aiken text or CSV (preview or apply)
+      description: |
+        AP-QUIZ-02. Requires `content.edit` (instructor, design team) or the administrator role, like adding a
+        question; other roles get 403, callers without access to the course 404. Alongside the question-pool reuse
+        import (`importQuizQuestions`), not instead of it. The browser sends the file's text (read as UTF-8, or as
+        Windows-1252 when it is not valid UTF-8): at most 1 MB of UTF-8 (larger: `413 PAYLOAD_TOO_LARGE`) and 200
+        questions (more: `422 QUESTION_IMPORT_TOO_MANY`). See docs/question-import.md for both formats.
+
+        - **Aiken** (`format: aiken`): the question text (one or more lines), options `A.` or `A)` in order (2–10),
+          then `ANSWER: B` or `RESPUESTA: B` (any case); questions separated by blank lines. Two options that are
+          exactly True/False or Verdadero/Falso make a true/false question; otherwise a single-answer question.
+          Points: 1.
+        - **CSV** (`format: csv`, comma or semicolon, quoted fields): header `type, question, option_a … option_f,
+          correct` and, optionally, `points` (1–100, default 1). `type`: `single_choice`, `multiple_choice` or
+          `true_false`; `correct`: a letter (several separated by commas for `multiple_choice`) or
+          true/false/verdadero/falso. Questions have no feedback field: any other column is the file error
+          `UNKNOWN_COLUMN`.
+
+        `preview` returns every question with its correct answer and every error with its line, and changes nothing
+        (allowed while the quiz is in review). `apply` is all-or-nothing: a file with any error is refused with
+        `422 QUESTION_IMPORT_HAS_ERRORS` and nothing is stored; otherwise every question is added, in order, to the
+        quiz's working copy in one transaction. Like any question change it is blocked while the quiz is in review
+        (`409 ACTIVITY_UNDER_REVIEW`), refused past 100 questions per quiz (`409 QUIZ_QUESTION_LIMIT`), and turns an
+        approved quiz into a draft revision: students keep the approved questions, never with answer keys, until
+        the quiz is approved again. Audited as `quiz.questions_imported` with counts only (no text, no answers).
+      tags: [Quizzes]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuestionTextImport"
+      responses:
+        "200":
+          description: The parsed questions and errors; `applied` is true when they were added to the working copy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuestionTextImportResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
   /api/v1/courses/{id}/activities/{activityId}/questions/{questionId}:
@@ -8377,7 +8439,9 @@ components:
         `COMPLETION_AUTOMATIC` (quizzes and assignments complete on submission), `PREREQUISITE_SELF`,
         `PREREQUISITE_SECTION_NOT_FOUND` or `PREREQUISITE_CYCLE`; or a learning-resource rule:
         `RESOURCE_FOLDER_NOT_FOUND` or `RESOURCE_NOT_ORGANIZABLE`; or an assessment rule:
-        `QUIZ_POOL_TOO_SMALL`, `QUIZ_POOL_POINTS_MIXED` or `QUIZ_SOURCE_INVALID`; or a gradebook rule:
+        `QUIZ_POOL_TOO_SMALL`, `QUIZ_POOL_POINTS_MIXED` or `QUIZ_SOURCE_INVALID`; or a question import from text:
+        `QUESTION_IMPORT_HAS_ERRORS` (apply refused because the file has errors) or `QUESTION_IMPORT_TOO_MANY`
+        (more than 200 questions in one file); or a gradebook rule:
         `GRADE_CATEGORY_DUPLICATE`, `GRADE_CATEGORY_ACTIVITY_DUPLICATE`, `GRADE_CATEGORY_ACTIVITY_INVALID`,
         `GRADE_WEIGHTS_INVALID` or `GRADE_RELEASE_DUPLICATE`; or a certificate rule:
         `CERTIFICATE_POLICY_INVALID` or `CERTIFICATE_NOT_ELIGIBLE`; or an announcement or calendar rule:
@@ -8795,6 +8859,8 @@ components:
             - QUIZ_POOL_TOO_SMALL
             - QUIZ_POOL_POINTS_MIXED
             - QUIZ_SOURCE_INVALID
+            - QUESTION_IMPORT_HAS_ERRORS
+            - QUESTION_IMPORT_TOO_MANY
             - FEEDBACK_NOT_AVAILABLE
             - GRADE_CATEGORY_DUPLICATE
             - GRADE_CATEGORY_ACTIVITY_DUPLICATE
@@ -11977,6 +12043,136 @@ components:
           type: string
           format: uuid
           description: An approved quiz of the same course whose approved questions are copied.
+    QuestionTextImport:
+      type: object
+      required: [mode, format, text]
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [preview, apply]
+        format:
+          type: string
+          enum: [aiken, csv]
+        text:
+          type: string
+          minLength: 1
+          description: The file's text; at most 1 MB of UTF-8 (`413 PAYLOAD_TOO_LARGE`).
+    QuestionImportError:
+      type: object
+      required: [line, code]
+      additionalProperties: false
+      properties:
+        line:
+          type: integer
+          minimum: 1
+          description: The line of the file the error is on.
+        code:
+          type: string
+          enum:
+            - MISSING_ANSWER
+            - INVALID_ANSWER
+            - ANSWER_NOT_AN_OPTION
+            - TOO_FEW_OPTIONS
+            - TOO_MANY_OPTIONS
+            - OPTION_ORDER
+            - UNEXPECTED_LINE
+            - PROMPT_MISSING
+            - PROMPT_TOO_LONG
+            - OPTION_TOO_LONG
+            - INVALID_TYPE
+            - INVALID_CORRECT
+            - INVALID_POINTS
+        field:
+          type: string
+          description: The CSV column (CSV only).
+    QuestionImportFileError:
+      type: object
+      required: [line, code]
+      additionalProperties: false
+      properties:
+        line:
+          type: integer
+          minimum: 1
+        code:
+          type: string
+          enum: [NO_QUESTIONS, HEADER_INVALID, UNKNOWN_COLUMN]
+        field:
+          type: string
+          description: The CSV column that is missing, repeated or unknown.
+    ImportedQuestionPreview:
+      type: object
+      required: [line, type, prompt, points, options, errors]
+      additionalProperties: false
+      properties:
+        line:
+          type: integer
+          minimum: 1
+          description: The first line of the question (Aiken) or its CSV row.
+        type:
+          type: [string, "null"]
+          enum: [single_choice, multiple_choice, true_false, null]
+          description: Null when the CSV type is not valid.
+        prompt:
+          type: string
+        points:
+          type: integer
+        options:
+          type: array
+          description: Lettered options with the correct answer marked (true/false questions show A True and B False).
+          items:
+            type: object
+            required: [letter, text, isCorrect]
+            additionalProperties: false
+            properties:
+              letter:
+                type: string
+              text:
+                type: string
+              isCorrect:
+                type: boolean
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuestionImportError"
+    QuestionTextImportResult:
+      type: object
+      required: [mode, format, questions, fileErrors, summary, existingQuestions, questionLimit, applied]
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [preview, apply]
+        format:
+          type: string
+          enum: [aiken, csv]
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportedQuestionPreview"
+        fileErrors:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuestionImportFileError"
+        summary:
+          type: object
+          required: [total, valid, withErrors]
+          additionalProperties: false
+          properties:
+            total:
+              type: integer
+            valid:
+              type: integer
+            withErrors:
+              type: integer
+        existingQuestions:
+          type: integer
+          description: Questions in the quiz's working copy before this import.
+        questionLimit:
+          type: integer
+          description: Questions a quiz can have (100).
+        applied:
+          type: boolean
     QuizResultStudent:
       type: object
       required: [id, email, givenName, familyName]
