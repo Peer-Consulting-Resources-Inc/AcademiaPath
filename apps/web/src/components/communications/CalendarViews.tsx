@@ -36,6 +36,7 @@ import {
   wallTimeToInstant,
 } from './communicationDisplay';
 import { isGoogleMeet, joinPhase, linkHost, startsSoon } from './joinWindow';
+import { LiveClassTabs } from '@/components/layout/CourseTabs';
 
 type Load<T> = { status: 'loading' } | { status: 'not-found' } | { status: 'error'; message: string } | { status: 'ready'; data: T };
 const WINDOW_DAYS = 30;
@@ -515,6 +516,7 @@ function CourseCalendar({ courseId, user }: { courseId: string; user: CurrentUse
         breadcrumbLabel={t.common.breadcrumb}
         breadcrumbs={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title, href: `/courses/${courseId}` }, { label: c.title }]}
       />
+      <LiveClassTabs courseId={courseId} />
       <EventCalendar target={{ kind: 'course', courseId }} staff={abilities.viewAllCommunications} canManage={abilities.manageCommunications} />
     </div>
   );

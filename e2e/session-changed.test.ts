@@ -52,7 +52,8 @@ describe('session changed in another tab (AP-FIX-02)', () => {
       await Promise.all([page.waitForEvent('load'), notice.getByRole('button', { name: t.errors.reload }).click()]);
       await settle(page);
       assert.equal(await page.locator('[data-session-changed]').count(), 0);
-      assert.match(await page.locator('header').innerText(), /Demo Instructor/);
+      // AP-UI-02: the header names the signed-in account on its profile menu button.
+      assert.equal(await page.locator('[data-profile-button]').getAttribute('aria-label'), t.nav.accountMenu('Demo Instructor'));
       await ctx.close();
     });
   }

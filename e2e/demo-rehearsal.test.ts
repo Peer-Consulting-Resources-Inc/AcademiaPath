@@ -423,9 +423,10 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
     assert.equal(startsSoon(timed, new Date('2027-04-05T18:44:59-05:00')), false, 'not open yet');
     await step('UC4. schedule the live session with an automatic Meet (instructor)', async () => {
       const page = await open('instructor', `/courses/${ids.course}`);
-      const nav = page.locator('aside nav');
-      assert.equal(await nav.getByRole('link', { name: ES.nav.calendar, exact: true }).count(), 1, 'one "Calendario" (all courses)');
-      await follow(page, () => sidebar(page, ES.nav.courseCalendar).click(), new RegExp(`/courses/${ids.course}/calendar$`));
+      // AP-UI-02: "Calendario" (all courses) is in the top bar; the course's own calendar is "Clases en vivo".
+      assert.equal(await page.locator('header nav[data-top-nav]').getByRole('link', { name: ES.nav.calendar, exact: true }).count(), 1, 'one "Calendario"');
+      assert.equal(await page.locator('aside nav').getByRole('link', { name: ES.nav.calendar, exact: true }).count(), 0);
+      await follow(page, () => sidebar(page, ES.nav.liveClasses).click(), new RegExp(`/courses/${ids.course}/calendar$`));
       const form = page.locator('form[data-event-form="create"]');
       await page.getByRole('heading', { name: cal.manage.heading }).waitFor();
       const start = lima(new Date(Date.now() + 5 * MINUTE));
@@ -462,7 +463,7 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
 
     await step('UC4. student sees "Unirse a Google Meet", starting soon', async () => {
       const page = await open('student', `/courses/${ids.course}`);
-      await follow(page, () => sidebar(page, ES.nav.courseCalendar).click(), new RegExp(`/courses/${ids.course}/calendar$`));
+      await follow(page, () => sidebar(page, ES.nav.liveClasses).click(), new RegExp(`/courses/${ids.course}/calendar$`));
       const entry = page.locator(`[data-agenda] [data-event="${SESSION}"]`);
       await entry.locator('[data-join-state="open"]').waitFor();
       const join = entry.getByRole('link', { name: s.joinMeet });
@@ -484,7 +485,8 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
     await conferenceWithRecording(63);
     await step('UC5. student finds "Recording – <date>" and the bell notification', async () => {
       const page = await open('student', `/courses/${ids.course}`);
-      await follow(page, () => sidebar(page, ES.nav.classRecordings).click(), /\/recordings$/);
+      await follow(page, () => sidebar(page, ES.nav.liveClasses).click(), /\/calendar$/);
+      await follow(page, () => page.getByRole('navigation', { name: ES.nav.liveClasses }).getByRole('link', { name: ES.nav.recordings }).click(), /\/recordings$/);
       const recordings = page.locator('[data-recordings-session="1"] [data-recording]');
       await recordings.first().waitFor();
       assert.match((await recordings.first().getAttribute('data-recording')) ?? '', /^Recording – \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
@@ -617,7 +619,7 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       const page = await open('student', path);
       await page.locator(`[data-level-scale="${RUBRIC.clarity}"]`).waitFor();
       assert.equal(await page.locator('[data-released-criterion]').count(), 0);
-      await follow(page, () => sidebar(page, ES.nav.myGrades).click(), new RegExp(`/courses/${ids.course}/grades$`));
+      await follow(page, () => sidebar(page, ES.nav.grades).click(), new RegExp(`/courses/${ids.course}/grades$`));
       const row = page.locator(`[data-activity="${ASSIGNMENT}"]`);
       await row.waitFor();
       assert.ok(!(await row.innerText()).includes('18.0 / 20'), 'nothing before release');
@@ -635,7 +637,7 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await clarity.waitFor();
       assert.equal(await clarity.locator('[data-chosen="true"]').getAttribute('data-level'), RUBRIC.excellent);
       assert.ok((await clarity.locator('[data-criterion-comment]').innerText()).includes('Carriles y acciones claros'));
-      await follow(page, () => sidebar(page, ES.nav.myGrades).click(), new RegExp(`/courses/${ids.course}/grades$`));
+      await follow(page, () => sidebar(page, ES.nav.grades).click(), new RegExp(`/courses/${ids.course}/grades$`));
       await page.locator(`[data-activity="${ASSIGNMENT}"]`).getByText('18.0 / 20').first().waitFor();
       await shot(page, 'uc6-my-grades');
       assert.deepEqual(await leaks(page, 'es'), []);
@@ -658,24 +660,22 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await close(page);
     });
     await step('UC7. communication pages (student)', async () => {
+      // AP-UI-02: course announcements from the course home ("Ver todos"); the course calendar under "Clases en vivo";
+      // forum and messages under "Comunicación" (tabs); "Mis grupos" in the profile menu.
       const page = await open('student', `/courses/${ids.course}`);
-      for (const [label, heading, url] of [
-        [ES.nav.courseAnnouncements, ES.communications.announcements.courseTitle, /\/announcements$/],
-        [ES.nav.courseCalendar, ES.communications.calendar.courseTitle, /\/calendar$/],
-        [ES.nav.messages, null, /\/messages$/],
-        [ES.nav.forum, null, /\/forum$/],
-        [ES.nav.myGroups, ES.groups.list.myTitle, /\/groups$/],
-      ] as const) {
-        await follow(page, () => sidebar(page, label).first().click(), url);
+      const visit = async (label: string, click: () => Promise<void>, url: RegExp, heading: string | null) => {
+        await follow(page, click, url);
         await page.locator('main h1').waitFor();
         if (heading) assert.equal(await page.locator('main h1').innerText(), heading);
         assert.deepEqual(await leaks(page, 'es'), [], label);
-        if (!page.url().includes(ids.course)) {
-          const started = performance.now();
-          await page.goto(`${BASE}/courses/${ids.course}`);
-          await measured(page, started);
-        }
-      }
+      };
+      const announcements = ES.communications.announcements;
+      await visit('announcements', () => page.locator('[data-course-home-announcements]').getByRole('link', { name: new RegExp(`^${announcements.seeAll}`) }).click(), /\/announcements$/, announcements.courseTitle);
+      await visit('calendar', () => sidebar(page, ES.nav.liveClasses).click(), /\/calendar$/, ES.communications.calendar.courseTitle);
+      await visit('forum', () => sidebar(page, ES.nav.discussion).click(), /\/forum$/, null);
+      await visit('messages', () => page.getByRole('navigation', { name: ES.nav.discussion }).getByRole('link', { name: ES.nav.messages }).click(), /\/messages$/, null);
+      await page.locator('[data-profile-button]').click();
+      await visit('groups', () => page.locator('[data-profile-menu]').getByRole('link', { name: ES.nav.myGroups }).click(), /\/groups$/, ES.groups.list.myTitle);
       await close(page);
     });
     await step('UC7. the audit log shows this rehearsal\'s approvals, publication and grade release, with who and when (administrator)', async () => {

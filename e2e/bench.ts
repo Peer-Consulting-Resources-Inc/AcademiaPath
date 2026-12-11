@@ -73,7 +73,8 @@ function navigate(role: Role, from: string, linkLabel: string) {
     await emulate(page);
     const tracker = track(page);
     tracker.reset();
-    const link = page.locator('aside nav').getByRole('link', { name: linkLabel, exact: true });
+    // AP-UI-02: My courses and Calendar are in the top bar; the administration links stay in the sidebar.
+    const link = page.locator('header nav[data-top-nav], aside nav').getByRole('link', { name: linkLabel, exact: true });
     const href = (await link.getAttribute('href'))!;
     const start = Date.now();
     const feedback = page

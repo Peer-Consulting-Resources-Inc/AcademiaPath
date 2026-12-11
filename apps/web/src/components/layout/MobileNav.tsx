@@ -8,7 +8,10 @@ import { NavLinks } from './NavLinks';
 
 const PANEL_ID = 'mobile-navigation';
 
-/** Menu button and disclosure panel below the `lg` breakpoint. Escape closes it and returns focus. */
+/**
+ * Menu button and disclosure panel below the `lg` breakpoint: the top bar's links, then the course navigation, then the
+ * administration groups (AP-UI-02). Escape closes it and returns focus.
+ */
 export function MobileNav() {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -52,7 +55,7 @@ export function MobileNav() {
       {open ? (
         <nav id={PANEL_ID} aria-label={t.nav.main} className="on-dark absolute inset-x-0 top-full max-h-[calc(100vh-4rem)] overflow-y-auto border-b-2 border-gold-400/60 bg-forest-900 px-4 py-4 shadow-raised sm:px-6">
           <SessionSummary />
-          <NavLinks idPrefix="mobile-nav" onNavigate={() => setOpen(false)} />
+          <NavLinks idPrefix="mobile-nav" withTopBar onNavigate={() => setOpen(false)} />
         </nav>
       ) : null}
     </div>

@@ -112,7 +112,10 @@ describe('class recordings and Google Meet (AP-MEET-01)', () => {
       const t = MESSAGES[locale];
       const s = t.communications.calendar.session;
       const page = await open(locale, 'student', `/courses/${course.courseId}`);
-      await page.locator('aside nav').getByRole('link', { name: t.nav.classRecordings }).click();
+      // AP-UI-02: Live classes in the course navigation, then the Recordings tab.
+      await page.locator('aside nav').getByRole('link', { name: t.nav.liveClasses }).click();
+      await page.waitForURL(new RegExp(`/courses/${course.courseId}/calendar$`));
+      await page.getByRole('navigation', { name: t.nav.liveClasses }).getByRole('link', { name: t.nav.recordings }).click();
       await page.waitForURL(new RegExp(`/courses/${course.courseId}/recordings$`));
       await settle(page);
       assert.equal(await page.locator('main h1').innerText(), t.communications.recordings.title);

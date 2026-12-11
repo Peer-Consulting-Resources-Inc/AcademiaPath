@@ -143,6 +143,11 @@
     outline-color: var(--color-gold-300);
   }
 
+  /* A white panel opened from the dark header (the profile menu) uses the light-surface focus colour again. */
+  .on-dark .on-light :focus-visible {
+    outline-color: var(--color-brand-700);
+  }
+
   input,
   select,
   textarea {

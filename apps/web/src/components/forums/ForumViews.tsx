@@ -24,6 +24,7 @@ import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { ForumPost, ForumPostPage, ForumThreadItem, ForumTopic, ForumTopicAction, ForumTopicPage, ForumTopicSummary } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/i18n/messages';
+import { DiscussionTabs } from '@/components/layout/CourseTabs';
 
 const TITLE_MAX = 200;
 const BODY_MAX = 10_000;
@@ -109,6 +110,7 @@ function CourseForum({ courseId }: { courseId: string }) {
         breadcrumbLabel={t.common.breadcrumb}
         breadcrumbs={[{ label: t.nav.myCourses, href: '/courses' }, { label: data.course.title, href: `/courses/${courseId}` }, { label: f.title }]}
       />
+      <DiscussionTabs courseId={courseId} />
       {data.viewer.role === null ? <Alert tone="info">{f.moderatorOnly}</Alert> : null}
       <Card as="section" aria-labelledby="forum-topics-heading" className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">

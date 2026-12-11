@@ -282,7 +282,7 @@ describe('production presentation (AP-042)', () => {
   });
 });
 
-describe('demo runbook (AP-FIX-01, AP-DEMO-06, AP-DEMO-07)', () => {
+describe('demo runbook (AP-FIX-01, AP-DEMO-06, AP-DEMO-07, AP-UI-02)', () => {
   const runbook = () => readFileSync(path.join(ROOT, 'docs/demo-runbook.md'), 'utf8');
   it('names the teaching-session buttons exactly as the interface shows them', () => {
     const session = MESSAGES.en.communications.calendar.session;
@@ -303,7 +303,8 @@ describe('demo runbook (AP-FIX-01, AP-DEMO-06, AP-DEMO-07)', () => {
     }
     for (const locale of ['en', 'es'] as const) {
       const nav = MESSAGES[locale].nav;
-      for (const label of [nav.academicStructure, nav.courseCalendar, nav.classRecordings, nav.atRisk, nav.sharedRubrics]) {
+      // AP-UI-02: the course calendar and recordings are under "Live classes"; the student's grades link is "Grades".
+      for (const label of [nav.academicStructure, nav.liveClasses, nav.recordings, nav.discussion, nav.grades, nav.atRisk, nav.sharedRubrics]) {
         assert.ok(text.includes(`**${label}**`), `the runbook names **${label}**`);
       }
     }

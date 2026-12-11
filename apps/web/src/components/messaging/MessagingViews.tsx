@@ -20,6 +20,7 @@ import { api } from '@/lib/api/endpoints';
 import type { Conversation, CourseMessaging, Message } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/i18n/messages';
 import { newClientMessageId, usePolling, useUnreadSummary } from './polling';
+import { DiscussionTabs } from '@/components/layout/CourseTabs';
 
 const MAX_LENGTH = 4000;
 const CONVERSATION_POLL_MS = 8_000;
@@ -176,6 +177,7 @@ function CourseMessages({ courseId }: { courseId: string }) {
         breadcrumbLabel={t.common.breadcrumb}
         breadcrumbs={[{ label: t.nav.myCourses, href: '/courses' }, { label: data.course.title, href: `/courses/${courseId}` }, { label: m.course.title }]}
       />
+      <DiscussionTabs courseId={courseId} />
       <Card as="section" aria-labelledby="course-conversation-heading" className="space-y-3" data-course-conversation={data.courseConversation?.id ?? 'none'}>
         <h2 id="course-conversation-heading" className="font-semibold text-brand-600">
           {m.courseConversation}
