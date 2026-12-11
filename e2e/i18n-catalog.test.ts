@@ -282,13 +282,18 @@ describe('production presentation (AP-042)', () => {
   });
 });
 
-describe('demo runbook (AP-FIX-01, AP-DEMO-06)', () => {
+describe('demo runbook (AP-FIX-01, AP-DEMO-06, AP-DEMO-07)', () => {
   const runbook = () => readFileSync(path.join(ROOT, 'docs/demo-runbook.md'), 'utf8');
   it('names the teaching-session buttons exactly as the interface shows them', () => {
     const session = MESSAGES.en.communications.calendar.session;
     for (const label of [session.join, session.joinMeet]) assert.ok(runbook().includes(`**${label}**`), `the runbook names **${label}**`);
     assert.ok(runbook().includes(`"${session.joinSoon}"`) && runbook().includes(`"${session.joinOpen}"`), 'and the join badges');
     assert.doesNotMatch(runbook(), /Enter virtual class/i, 'the old label is gone');
+    // AP-DEMO-07: the demo runs in Spanish, so the Spanish labels it quotes must be the interface's too.
+    const es = MESSAGES.es.communications.calendar.session;
+    for (const label of [es.join, es.joinMeet, es.form.autoMeet, es.checkRecordings]) assert.ok(runbook().includes(`**${label}**`), `the runbook names **${label}**`);
+    const flat = runbook().replace(/\s+/g, ' ');
+    assert.ok(flat.includes(`"${es.joinSoon}"`) && flat.includes(`"${es.joinOpen}"`), 'and the Spanish join badges');
   });
 
   it('quotes the "no generative AI" labels and the sidebar names exactly, and holds no password; the old runbook points to it', () => {
@@ -296,9 +301,14 @@ describe('demo runbook (AP-FIX-01, AP-DEMO-06)', () => {
     for (const label of [MESSAGES.en.documents.panel.mockLabel, MESSAGES.en.documents.brief.badge, MESSAGES.es.documents.panel.mockLabel, MESSAGES.es.documents.brief.badge, MESSAGES.en.tutor.badge]) {
       assert.ok(text.includes(label), `the runbook quotes "${label}"`);
     }
-    for (const label of [MESSAGES.en.nav.academicStructure, MESSAGES.en.nav.courseCalendar, MESSAGES.en.nav.classRecordings, MESSAGES.en.nav.atRisk, MESSAGES.en.nav.sharedRubrics]) {
-      assert.ok(text.includes(`**${label}**`), `the runbook names **${label}**`);
+    for (const locale of ['en', 'es'] as const) {
+      const nav = MESSAGES[locale].nav;
+      for (const label of [nav.academicStructure, nav.courseCalendar, nav.classRecordings, nav.atRisk, nav.sharedRubrics]) {
+        assert.ok(text.includes(`**${label}**`), `the runbook names **${label}**`);
+      }
     }
+    const flat = text.replace(/\s+/g, ' ');
+    assert.ok(flat.includes(MESSAGES.es.tutor.badge), `the runbook quotes "${MESSAGES.es.tutor.badge}"`);
     assert.doesNotMatch(text, /password\s*[:=]\s*\S/i, 'no password value');
     assert.match(readFileSync(path.join(ROOT, 'docs/demo-runbook-nov-20.md'), 'utf8'), /demo-runbook\.md/);
   });

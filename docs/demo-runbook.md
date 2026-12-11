@@ -1,193 +1,250 @@
-# Demo runbook (AP-DEMO-06)
+# Demo runbook — the university demo (AP-DEMO-07)
 
-A click-by-click script for presenting AcademiaPath on the deployed demo environment: a new program and course, students,
-content with a rubric template, a live class with Google Meet and a recording, document summaries, grading and the
-at-risk report. Every step below was rehearsed through the real interface, on the production build with the synthetic
-demo seed, by `e2e/demo-rehearsal.test.ts` (see "Rehearsal" at the end). It replaces the November 20 runbook
-(`docs/demo-runbook-nov-20.md` now points here).
+A click-by-click guide to the university demo script's seven use cases on the deployed demo environment, with the
+interface in **Spanish** (English labels in parentheses). Every use case below is rehearsed through the real interface,
+on the production build with the synthetic demo seed and a fake Google, by `e2e/demo-rehearsal.test.ts` (see
+"Rehearsal" at the end). It replaces the AP-DEMO-06 runbook (`docs/demo-runbook-nov-20.md` points here).
 
-**No passwords are in this document.** The demo accounts sign in with the credentials Sagar Patel holds (Secret
-Manager); never paste them into slides, chat or screen-shared notes.
+**No passwords are in this document.** The demo accounts sign in with credentials held by Sagar Patel (Secret Manager);
+never paste them into slides, chat or screen-shared notes.
 
 ## Accounts by role
 
-| Role | Name shown in the app | Sign-in email | Used for |
-| --- | --- | --- | --- |
-| Administrator | Demo Administrator | `admin@academiapath.example` | Program, subject, course, staff, students, approval, publishing |
-| Design team | Demo Reviewer | `reviewer@academiapath.example` | Lesson and assignment |
-| Instructor | Demo Instructor | `instructor@academiapath.example` | Live session, recording, documents, grading, at-risk report |
-| Non-editing instructor | Demo Teaching Assistant | `ta@academiapath.example` | Not needed for this flow |
-| Student | Demo Student | `student@academiapath.example` | Join button, recordings, summaries, submission, grades |
+| Role | Sign-in email | Used for |
+| --- | --- | --- |
+| Administrator | `admin@academiapath.example` | Integrations, academic structure, users, approval, publication, audit log |
+| Design team | `reviewer@academiapath.example` | Lesson, assignment, document approval |
+| Instructor | `instructor@academiapath.example` | Live session, recordings, documents, grading, at-risk, certificate |
+| Student | `student@academiapath.example` | Join button, recordings, summaries, tutor, submission, grades |
 
-New student accounts created during the demo use made-up `@academiapath.example` addresses (for example
-`ana.demo@academiapath.example`); one of them is activated live.
+New students created during the demo use made-up `@academiapath.example` addresses; one of them is activated live.
+Students have **no Google accounts**, which is why recordings must be shared by link (below).
 
-## Pre-demo checklist (Sagar, 30–40 minutes before)
+## Prepare the day before (administrator)
 
-- [ ] **Demo accounts sign in.** Sign in once with each of the four roles you will show (administrator, design team,
-      instructor, student), each in its own browser profile or private window. This also wakes the Cloud Run services:
-      the first request after a quiet period can take several seconds. Sign-in is limited to 5 failed attempts per
-      15 minutes per email.
-- [ ] **A current term exists.** Administration › **Academic structure**: the year shows a term whose dates include
-      the demo day. The seeded term `2026-2` ends on **December 11, 2026**; for a later demo, create the next term
-      first (choose the year, then the term form on the year's page).
-- [ ] **Assignment deadlines are in the future.** The three seeded demo assignments closed on December 5, so students
-      can no longer submit to them. The flow below creates a new assignment due in a week; check its **Due date and
-      time** when you create it, and do not demonstrate submissions on the seeded assignments.
-- [ ] **A live session is scheduled about 10 minutes ahead** in the course you will show. The student's **Join Google
-      Meet** button appears 15 minutes before the start ("Starting soon — you can join now") and stays until the end
-      ("Live now"). If you create the session during the demo (step d), give it a start about 10 minutes later.
-- [ ] **Google Meet link ready.** Create a meeting in Google Meet beforehand and copy its link
-      (`https://meet.google.com/…`). Google Meet automation is **not configured**: the session form shows "Create
-      Google Meet automatically" disabled with "Not configured on this server.", and Administration › **Integrations**
-      says "Not configured". That is expected; paste the link instead.
-- [ ] **A recording link ready** (any `https://` link to a video, for example a Google Drive file shared with the
-      audience).
-- [ ] **Two small documents on the presenting laptop**: a PDF and a Word (.docx) file with selectable text (not scans),
-      under 20 MB.
-- [ ] **A shared rubric template with levels**, if you prefer not to create it live (step c1).
-- [ ] Decide which course shows the **at-risk report** (step g): a brand-new course has no history yet, so every student
-      shows "No flags". A seeded course (for example `ITIL4-F-2026-2-A`) shows real flags: its assignment closed on
-      December 5, so students without a submission are flagged for overdue work.
+1. **Extend term 2026-2; don't create a new term.** The seeded term `2026-2` ends on **December 11, 2026**. Extending it
+   keeps the seeded courses running, and running courses are the ones that show at-risk flags.
+   - Go to **Estructura académica** (Academic structure) › year 2026 › click `2026-2`.
+   - In **Editar periodo** (Edit term), set **Fecha de fin** (Ends on) past the demo day.
+   - Click **Guardar periodo** (Save term). Expected: "Periodo 2026-2 guardado."
+2. **Google Meet.**
+   - Go to **Integraciones** (Integrations) › **Conectar cuenta de Google** (Connect Google account) and sign in with
+     the organizer (IT training) account.
+   - Expected: **Estado** (Status) **Conectado**, and **Grabación automática** (Automatic recording) starting with
+     "Activada" ("On").
+   - This needs the Google OAuth client and token key on the API. See the checklist in `infra/README.md`. If the page
+     says **No configurado** (Not configured), use the fallback in UC4.
+3. **Recordings must be shareable.** Meet saves each recording in the organizer account's Drive ("Meet Recordings").
+   AcademiaPath links to it and changes no sharing.
+   - In that Drive, share each recording, or the whole "Meet Recordings" folder, as **"Anyone with the link"**,
+     **Viewer**.
+   - Without this, the student's link opens a Google access request.
+   - Do it after each rehearsal session, and again after the live session.
+4. **Shared rubric** (if you prefer not to create it live in UC3). Go to **Rúbricas compartidas** (**Shared rubrics**) ›
+   **Nueva plantilla**:
+   - Title "Rúbrica del mapa del servicio".
+   - Criterion "Claridad", 6 points › **Calificar por niveles de desempeño** (Grade by performance levels) › levels
+     "Excelente" 6 and "En desarrollo" 0.
+   - **Agregar criterio** › "Completitud", 4 points.
+   - **Guardar plantilla**.
+5. **Communication content**, in the seeded course `ITIL4-F-2026-2-A`, which already has announcements, calendar
+   events, a forum and groups from the seed. Add today's items so UC7 shows fresh content:
+   - (Instructor) **Anuncios del curso** › one published announcement, for example "Bienvenida a la sesión en vivo".
+   - (Instructor) **Calendario del curso** › one published event this week.
+   - (Student) **Foro** › reply to a seeded topic.
+   - (Student) **Mensajes** › one message to the instructor.
+   - (Instructor) **Grupos** › check that the demo student is in a group, so **Mis grupos** lists it.
+6. **One certificate in a seeded course** (`PMF-2026-2-A`, where the demo student's graded work is released).
+   - As the instructor, open the course › **Certificados** (Certificates).
+   - Policy: tick **Certificados activados**, untick completion, tick **Exigir una nota final del curso publicada**.
+     Fill in the issuer name › **Guardar política**.
+   - The demo student's row must say **Cumple los requisitos** (Eligible) › **Emitir certificado** (Issue certificate).
+   - Open the number › **Página de verificación** (Verification page). Keep that `/verify/…` link for UC7.
+7. **Laptop:** a PDF and a Word (.docx) file with selectable text (not scans), under 20 MB, in Spanish.
 
-## The flow (about 35 minutes)
+## Pre-demo checklist (30–40 minutes before)
 
-Times are what a presenter needs at a calm pace. In the automated rehearsal every page loaded in under 0.5 s locally
-(none over 2 s); production speed was not measured (see "Not verified").
+- [ ] Sign in once with each role, each in its own browser profile or private window. This also wakes Cloud Run, whose
+      first request after a quiet period can be slow. Sign-in is limited to 5 failed attempts per 15 minutes per
+      email.
+- [ ] Switch every window to **ES**. The EN/ES switch is in the header of every screen, including the activation and
+      verification pages.
+- [ ] **Integraciones** shows **Conectado**.
+- [ ] Term `2026-2` ends after today (step 1 above).
 
-### a. Program, subject and course (administrator, 4 min)
+## UC1 — Academic structure (administrator, 4 min)
 
-1. Sidebar › **Academic structure**. Choose the **Academic year**, then click the current term (for example `2026-2`)
-   in the hierarchy.
-2. Under **New program**: **Code** (letters, digits and hyphens, for example `DIGSERV`) and **Name** › **Create
-   program**. Expected: "Program … created." and the program appears in the hierarchy.
-3. Click the program in the hierarchy. Under **New subject**: **Code**, **Title**, and **Sections** (one per line, for
-   example `Unit 1 · Foundations` and `Unit 2 · Practice`) › **Create subject**.
-4. Click the subject. Under **New offering in 2026-2** the **Course code** is suggested (`<subject code>-2026-2`) and
-   **Status** is **Draft (staff only)** › **Create offering**. Expected: "Offering … created in 2026-2."
-5. Next to the new offering click **Enrollments**: it opens the course's management page.
-6. Under **Enroll a user**: **User email** `instructor@academiapath.example`, **Course role** Instructor › **Enroll**;
-   then `reviewer@academiapath.example` as Design team › **Enroll**.
+1. **Estructura académica** (**Academic structure**) › choose the year › click term `2026-2`.
+2. Under **Nuevo programa** (New program): code and name › **Crear programa**. Expected: "Programa … creado."
+3. Click the program. Under **Nueva asignatura** (New subject):
+   - Code and title.
+   - **Secciones** (Sections), one per line, for example "Unidad 1 · Fundamentos" and "Unidad 2 · Práctica".
+   - **Crear asignatura**.
+4. Click the subject. Under **Nuevo curso ofertado en 2026-2** (New offering in 2026-2):
+   - The code is suggested.
+   - **Estado** **Borrador (solo personal)** (Draft (staff only)) is the default.
+   - **Crear curso ofertado**.
+5. **Matrículas** (Enrollments) next to the new offering opens its management page. Enroll
+   `instructor@academiapath.example` as **Docente** (Instructor) and `reviewer@academiapath.example` as **Equipo de
+   diseño** (Design team).
 
-### b. Students (administrator, then a new student, 5 min)
+## UC2 — Students (administrator, then a new student, 5 min)
 
-1. Sidebar › **Users** › **New user**: **Given name(s)**, **Family name(s)**, **Email** › **Create user**. Repeat for 2–3
-   students. (Alternatively, a CSV with `email;given_name;family_name` columns in step 2 creates new student accounts
-   too, and offers their activation links once as a CSV download.)
-2. **Users** › **Bulk enroll (CSV)**: choose the **Course**, and in **CSV rows** paste one email per line (an
-   `email,role` header is allowed), including `student@academiapath.example` › **Preview**. Expected: "N existing to
-   enroll · 0 new accounts · 0 already enrolled · 0 with errors" › **Apply enrollments**. Expected: "N students
-   enrolled."
-3. Activation: **Users** › open one new student › tick "I verified this person's identity and will give them the link
-   privately." › **Create a new activation link**. Copy the **Activation link**.
-4. In a private window open the link: **Activate your account** shows the account's email. Type a **New password**
-   twice › **Activate account** › **Your account is active** › **Go to sign in** › sign in. Expected: the student's
-   dashboard.
+1. **Usuarios** › **Matrícula masiva (CSV)** (Bulk enroll (CSV)) › choose the course.
+2. Paste into **Filas CSV**. Paste the **header line first**; without it every line is read as `email[,role]`:
 
-### c. Content, approval and publishing (administrator and design team, 7 min)
+   ```text
+   email;given_name;family_name
+   ana.demo@academiapath.example;Ana;Demo
+   luis.demo@academiapath.example;Luis;Demo
+   student@academiapath.example;;
+   ```
 
-1. (Administrator, or before the demo) Sidebar › **Shared rubrics** › **New template**: a title, criterion 1 (for
-   example "Clarity", 6 points) › **Grade by performance levels** › level titles (for example "Excellent" 6 and
-   "Developing" 0) › **Add criterion** (for example "Completeness", 4 points) › **Save template**.
-2. (Design team) Open the course from the dashboard. In **Unit 1** › **Add content**. A lesson starts as formatted text:
-   type a **Title**, use the toolbar (**Heading**, **Bold**) in the body, then the **Preview** tab to show the result ›
-   **Save draft**.
-3. **Add content** again › **Content type** Assignment: **Title**, instructions, **Due date and time** (a week ahead) ›
-   **Apply template** › choose the shared template › **Apply**. Expected: "Template “…” applied. Review the rubric, then
-   save." with its levels › **Save draft**.
-4. Open each of the two items › **Submit for review**. The page then says "You submitted this content, so another
-   reviewer must approve it." A design-team member cannot approve their own work.
-5. (Administrator) Open each item (the course page, or the links in "Waiting for review") › **Approve**. Expected:
-   "Approved. Students can now read this content."
-6. Sidebar › **Courses & enrollments** › **Manage** on the course › **Publish course** › **Confirm**. Expected: "Course
-   published. Enrolled students can now open it."
+3. **Vista previa** (Preview). Expected: "1 existentes por matricular · 2 cuentas nuevas · 0 ya matriculados · 0 con
+   errores".
+4. Tick **"Verifiqué la identidad de estos estudiantes…"**. The deployed demo hands links over through the
+   administrator; until this box is ticked, **Aplicar matrículas** (Apply enrollments) stays disabled.
+5. **Aplicar matrículas**. The activation links are offered **once** as **Descargar enlaces de activación (CSV)**.
+6. **Usuarios** › open a new student › tick the identity check › **Crear un nuevo enlace de activación** (Create a new
+   activation link). Any earlier link stops working. Copy the link.
+7. In a private window, open the link. Enter **Nueva contraseña** twice › **Activar cuenta** › **Ir a iniciar sesión** ›
+   sign in.
 
-### d. Live class with Google Meet and a recording (instructor, then student, 5 min)
+## UC3 — Content, review, publication (administrator and design team, 7 min)
 
-1. (Instructor) Open the course › sidebar **Course calendar**. In **New event**: title, today's date (the form starts on
-   tomorrow's), a start about 10 minutes from now and an end an hour later, **Visibility** Published, tick **This event is a teaching session**,
-   **Session number** 1, **Virtual classroom link (optional)**: paste the Meet link › **Add event**.
-2. (Student) Course › **Course calendar**: the session shows **Join Google Meet** with "Starting soon — you can join
-   now" (from 15 minutes before the start; "Live now" once it starts). The button opens Meet in a new tab. A link
-   that is not Google Meet shows **Join class** instead. Switch to **ES** to show "Unirse a Google Meet".
-3. (Instructor) On the session in **Course calendar** › **Manage recordings (0/10)**: **Recording title** and
-   **Recording link (https://)** › **Add recording**.
-4. (Student) Sidebar › **Class recordings**: the recording is listed under Session 1. The bell (**Notifications**) shows
-   the new-recording notification.
+1. The shared rubric: create it as in "Prepare" step 4, or show the one created there.
+2. (Design team) Open the course › **Unidad 1** › **Agregar contenido**. The type is **Lección de texto** (Text lesson).
+   - Title, then the toolbar **Título** (Heading) and **Negrita** (Bold).
+   - **Vista previa** › **Guardar borrador**.
+3. **Agregar contenido** › type **Tarea (entrega de texto)** (Assignment (text submission)):
+   - Title, instructions, **Fecha y hora de entrega** (a week ahead).
+   - **Aplicar plantilla** › choose the template › **Aplicar** › **Guardar borrador**.
+4. Open each item › **Enviar a revisión** (Submit for review). The page says another reviewer must approve it.
+5. (Administrator) Open each item › **Aprobar**. Expected: "Aprobado. Los estudiantes ya pueden leer este contenido."
+6. **Cursos y matrículas** › **Gestionar** on the course › **Publicar curso** › **Confirmar**. Expected: "Curso
+   publicado. Los estudiantes matriculados ya pueden abrirlo."
 
-### e. Documents and summaries (instructor, design team, student, 4 min)
+## UC4 — Live class with an automatic Google Meet (instructor, then student, 4 min)
 
-1. (Instructor) Course page › **Upload a document**: choose the **Section**, optionally a title, **Choose file** (the
-   PDF) › **Upload and extract text**. Repeat for the DOCX. Each is uploaded as a draft.
-2. (Instructor) Open each document › **Submit for review**. (Design team) open each › **Approve**.
-3. (Student) Open the PDF: the **Summary** is labelled **Extractive summary — no generative AI** and every point quotes
-   the document with its page. **Create study brief** opens a brief labelled **Selected from the document — not written
-   by AI**. In Spanish: "Resumen extractivo — sin IA generativa" and "Seleccionado del documento — no escrito por IA".
+1. (Instructor) **Calendario del curso** (**Course calendar**) › **Nuevo evento**:
+   - Today's date (the form starts on tomorrow's), a start about 10 minutes from now and an end an hour later.
+   - **Visibilidad** Publicado.
+   - Tick **Este evento es una sesión de clase**, **Número de sesión** 1, and **Crear Google Meet automáticamente**.
+   - **Agregar evento**. Expected: "Evento guardado. Google Meet creado; su enlace es el enlace del aula."
+2. (Student, ES) **Calendario del curso**:
+   - **Unirse a Google Meet** (**Join Google Meet**) shows from 15 minutes before the start, with "Empieza pronto: ya
+     puedes unirte", then "En vivo ahora" once the session starts.
+   - In EN these read "Starting soon — you can join now" and "Live now".
+3. **Fallback:** if Google Meet is not connected, leave the automatic box unticked. Paste a Meet link into **Enlace del
+   aula virtual (opcional)** (Virtual classroom link). Any other link shows **Unirse a la clase** (**Join class**).
 
-### f. Submission, grading by levels, release (student, then instructor, 4 min)
+## UC5 — Recordings and documents (instructor, design team, student, 6 min)
 
-1. (Student) Open the assignment: the rubric shows its levels before submitting. Write an answer › **Submit
-   assignment** › **Confirm submission**.
-2. (Instructor) Open the assignment › in **Submissions** click **Grade** next to the student. For "Clarity" choose a
-   level (radio buttons), type points for "Completeness", add a **Comment on “Clarity” (optional)** › **Save grade**.
-   Expected: "Grade saved: 9 / 10 (18.0 / 20), calculated by the server." › **Release assignment grades**.
-3. (Student) Reopen the assignment: the released grid highlights the chosen level and shows the comment (also in ES).
+1. **Recording import.** Once the session has ended and Google has produced the recording:
+   - Opening **Grabaciones de clase** (**Class recordings**) imports it as "Recording – <date and time>". This title is in English in both
+     languages.
+   - The student sees it under Session 1, and the bell (**Notificaciones**) shows the notification.
+   - Staff can force a check: **Gestionar grabaciones (n/10)** › **Buscar grabaciones ahora**.
+   - Remember to share the recording by link ("Prepare" step 3).
+2. (Instructor) Course page › **Subir un documento** › section, title, file › **Subir y extraer texto**. Do this for the
+   PDF, then the DOCX. Then **Enviar a revisión** on each.
+3. (Design team) Open each document › **Aprobar**. Students see nothing until this.
+4. (Student) Open the PDF:
+   - The summary is labelled **"Resumen extractivo — sin IA generativa"**
+     (Extractive summary — no generative AI).
+   - **Crear guía de estudio** opens a brief labelled **"Seleccionado del documento — no escrito por IA"**
+     (Selected from the document — not written by AI).
+   - **Preguntar al tutor guiado sobre este documento** answers by quoting the approved document. The tutor is labelled
+     "Asistente de estudio guiado — basado en reglas, sin IA generativa"
+     (Guided study assistant — rule-based, no generative AI).
 
-### g. At-risk report (instructor, 2 min)
+## UC6 — Submission, grading, release (student, then instructor, 4 min)
 
-Course › sidebar **At-risk students**. Explain the notice (rule-based indicators, not judgements; students never see
-them), the reasons, the CSV export and the thresholds. Use a seeded course for real flags (see the checklist).
+1. (Student) Open the assignment. The rubric shows its levels before submitting. **Entregar tarea** › **Confirmar
+   entrega**.
+2. (Instructor) **Entregas** › **Calificar**:
+   - Choose a level for "Claridad", points for "Completitud", and a comment.
+   - **Guardar calificación**. Expected: "Calificación guardada: 9 / 10 (18.0 / 20), calculada por el servidor."
+3. Before release, the student sees no grade on the assignment or in **Mis calificaciones**.
+4. (Instructor) **Publicar calificaciones de la tarea**.
+5. (Student) The released grid and comment appear. **Mis calificaciones** shows 18.0 / 20.
+
+## UC7 — Follow-up, communication, audit, certificates (5 min)
+
+1. (Instructor) **Estudiantes en riesgo** (**At-risk students**):
+   - Show the notice (students never see the flags), the **Umbrales** (thresholds) and **Exportar CSV**.
+   - Use the seeded course `ITIL4-F-2026-2-A` for real flags; a brand-new course has no history.
+2. (Student) **Anuncios del curso**, **Calendario del curso**, **Mensajes**, **Foro**, **Mis grupos**. Show them in
+   `ITIL4-F-2026-2-A`, which has the seeded and prepared content.
+3. (Administrator) **Registro de auditoría**:
+   - Filter by the course and the actions **Contenido aprobado**, **Curso publicado** and **Calificaciones
+     publicadas**.
+   - Each entry shows who and when; **Detalles** opens the recorded data.
+4. Open the `/verify/…` link from "Prepare" step 6 in a private window. Expected: "Este certificado es válido." with
+   the recipient, course, period, issuer and number.
+5. Show the course page on a phone, or the browser at 390 px wide. It fits the screen without sideways scrolling.
+
+## Update the university demo script to
+
+- UC2: "paste the rows **with the header line `email;given_name;family_name` first**".
+- UC2: "**tick 'Verifiqué la identidad de estos estudiantes…'** (I verified these students' identities…), then **Apply
+  enrollments**".
+- UC3: "type **Text lesson** (**Lección de texto**)".
+- UC3: "**Grade by performance levels** adds the two levels".
+- UC3: "**Apply template** › choose › **Apply**".
+- UC3: the publish message is "Course published. Enrolled students can now open it."
+- UC4: "student (ES) sees 'Unirse a Google Meet' with **'Empieza pronto: ya puedes unirte'**, then **'En vivo
+  ahora'**".
+- UC4: the fallback field is "**Virtual classroom link (optional)**", shown while the automatic Meet is unticked.
+- UC5: "**Submit for review**, then a design-team member or administrator **Approve**s each document".
+- UC5: the recording title is "Recording – <date and time>" in both languages.
+- UC5: **Manage recordings (n/10)**.
 
 ## Fallbacks
 
-- **Google Meet:** automation is not configured, so always paste a Meet link (step d1). If Meet itself fails, any
-  `https://` meeting link works; the button then reads **Join class**.
-- **Summaries and study briefs are extractive, not generative AI.** They select and quote sentences from the document
-  and say so: "Extractive summary — no generative AI" and "Selected from the document — not written by AI". A document
-  with no selectable text (a scan) has no summary; use a text PDF or DOCX.
-- **Guided tutor:** "Guided study assistant — rule-based, no generative AI"; it quotes approved course content.
-- **A page shows an error:** reload once; if it persists, move to the next step and note the time for Sagar.
-- **Sign-in fails for a role:** the administrator can open any course and show the same staff pages.
+- **Google Meet not connected or failing:** paste a Meet link (UC4 step 3). If Meet itself fails, any `https://`
+  meeting link works with **Unirse a la clase**. Recordings can still be added by hand in **Gestionar grabaciones**.
+- **Summaries, briefs and the tutor are not generative AI.** They select and quote approved material and say so. A
+  scanned document without text has no summary.
+- **A page shows an error:** reload once. If it persists, go on and note the time for Sagar.
 - Do not change data with a cloud console, a database tool or a script during the demo.
-
-## Known friction (not fixed)
-
-| Severity | Friction | Workaround |
-| --- | --- | --- |
-| Medium | Bulk CSV enrollment only enrolls existing accounts; accounts are created one at a time. | Create the 2–3 accounts first (step b1), or before the demo. |
-| Medium | A design-team member cannot approve content they submitted. | Approve as the administrator (step c5), or have the instructor author and the design team approve. |
-| Medium | The at-risk report of a brand-new course shows "No flags" for everyone (no history). | Show it on a seeded course. |
-| Low | A page opened without a session (the activation page) logs a 401 for the session check in the browser console. | Only visible with developer tools open. |
-
-Fixed in AP-DEMO-06: "Enrollments" next to a new offering opens that course's management page (it opened the list of
-all courses); the course's sidebar items are **Course announcements** and **Course calendar** (they were a second
-"Announcements" and "Calendar"); the join badge says "Starting soon — you can join now" before the start (it said
-"Live now" up to 15 minutes early); and the tutor button on a document says "about this document" (it said "lesson").
 
 ## Say this clearly (honest limitations)
 
 - The guided tutor, document summaries and study briefs are deterministic and quote course material; none is
-  generative AI. A real AI tutor is a later phase.
-- Virtual classes are external links (Google Meet, Zoom, Teams…); AcademiaPath does not host video. Recordings are
-  links to videos hosted elsewhere.
-- Activation links are handed over by an administrator after confirming the person's identity; there is no e-mail
-  delivery or self-registration.
+  generative AI.
+- Virtual classes are external (Google Meet, Zoom, Teams…). Recordings stay in the organizer's Drive and are linked,
+  not hosted.
+- Activation links are handed over by an administrator after confirming identity; there is no e-mail delivery.
 
-## Not verified
+## Deployed-demo data the script still needs
 
-- Speed on the deployed environment (Cloud Run scales to zero, so the first request can be slow: warm it up).
-- The deployed demo data itself: this runbook relies on the seed code that created it (term `2026-2` ending December
-  11, 2026, three assignments closed on December 5, no shared rubric template, no teaching session with a Meet link).
+Checked read-only against the seed code and deployment configuration. Nothing was read from the deployed database or
+GCP.
+
+- Term `2026-2` ends December 11, 2026: extend it ("Prepare" step 1).
+- Google Meet: the Google OAuth client and Meet token key on the API (`infra/README.md` checklist), plus the organizer
+  account connected. Whether they are set on the deployed API is not verified.
+- Recordings shared "anyone with the link" in the organizer's Drive.
+- The shared rubric template: the seed creates none.
+- Today's communication items in `ITIL4-F-2026-2-A`. The seed provides older announcements, events, a forum, groups
+  and messages, if the deployed data was created by a seed run that included them.
+- A certificate policy and one issued certificate in `PMF-2026-2-A`: the seed creates none.
+- A PDF and a DOCX on the presenting laptop.
+- The seeded assignments' deadlines have passed, so submit only to the assignment created in UC3.
 
 ## Rehearsal (automated)
 
-`e2e/demo-rehearsal.test.ts` runs this flow through the interface on a disposable database with the synthetic demo seed,
-records each step's time, every page's load time and any browser console error:
+`e2e/demo-rehearsal.test.ts` runs ENV and UC1–UC7 in Spanish on a disposable database with the synthetic seed and a
+fake Google. It covers connect → automatic Meet → recording imported → student notified, the audit entries of its own
+approvals, publication and grade release, a certificate and its verification page, and the course page at 390 px.
 
 ```bash
 E2E_PG_ADMIN_URL=postgresql://postgres@127.0.0.1:5432/postgres bash e2e/run.sh test e2e/demo-rehearsal.test.ts
 ```
 
-Set `DEMO_REHEARSAL_REPORT=<file.json>` for a timing report and `DEMO_REHEARSAL_SHOTS=<directory>` for screenshots. It
-also runs in the full browser suite (`pnpm test:e2e`) and the pull-request **Quality gates**. It proves the flow on
-synthetic data; it is not a check of the deployed environment and does not replace manual QA.
+- `DEMO_REHEARSAL_REPORT=<file.json>` writes a timing report.
+- `DEMO_REHEARSAL_SHOTS=<directory>` saves screenshots.
+
+It also runs in the full browser suite and the pull-request **Quality gates**. It proves the flow on synthetic data; it
+is not a check of the deployed environment and does not replace manual QA.
