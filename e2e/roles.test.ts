@@ -14,14 +14,19 @@ before(async () => {
 });
 after(() => browser?.close());
 
-/** Sidebar links each role must have, followed by clicking (client-side navigation). */
-const JOURNEYS: Record<Role, { landing: RegExp; links: string[] }> = {
-  admin: { landing: /\/admin$/, links: [t.nav.users, t.nav.coursesEnrollments, t.nav.academicStructure] },
-  instructor: { landing: /\/dashboard$/, links: [t.nav.myCourses, t.nav.messages, t.nav.calendar] },
-  reviewer: { landing: /\/dashboard$/, links: [t.nav.myCourses, t.nav.notifications] },
-  ta: { landing: /\/dashboard$/, links: [t.nav.myCourses, t.nav.messages] },
-  student: { landing: /\/dashboard$/, links: [t.nav.myCourses, t.nav.myCertificates, t.nav.myGroups] },
+/**
+ * Links each role must have, followed by clicking (client-side navigation). AP-UI-02: where the link lives — the
+ * administration groups in the sidebar, the top bar's text links, its icon links, or the profile menu.
+ */
+type Where = 'sidebar' | 'top' | 'icon' | 'profile';
+const JOURNEYS: Record<Role, { landing: RegExp; links: Array<[string, Where]> }> = {
+  admin: { landing: /\/admin$/, links: [[t.nav.users, 'sidebar'], [t.nav.coursesEnrollments, 'sidebar'], [t.nav.academicStructure, 'sidebar']] },
+  instructor: { landing: /\/dashboard$/, links: [[t.nav.myCourses, 'top'], [t.nav.messages, 'icon'], [t.nav.calendar, 'top']] },
+  reviewer: { landing: /\/dashboard$/, links: [[t.nav.myCourses, 'top'], [t.nav.notifications, 'icon']] },
+  ta: { landing: /\/dashboard$/, links: [[t.nav.myCourses, 'top'], [t.nav.messages, 'icon']] },
+  student: { landing: /\/dashboard$/, links: [[t.nav.myCourses, 'top'], [t.nav.myCertificates, 'profile'], [t.nav.myGroups, 'profile']] },
 };
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 describe('five roles', () => {
   for (const role of Object.keys(JOURNEYS) as Role[]) {
@@ -45,18 +50,22 @@ describe('five roles', () => {
       await page.waitForURL(JOURNEYS[role].landing);
       await settle(page);
 
-      for (const label of JOURNEYS[role].links) {
-        // Prefix match: links with an unread badge add the count to their accessible name.
-        const link = page.locator('aside nav').getByRole('link', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) });
+      for (const [label, where] of JOURNEYS[role].links) {
+        if (where === 'profile') await page.locator('[data-profile-button]').click();
+        const scope = where === 'sidebar' ? page.locator('aside nav') : where === 'top' ? page.locator('header nav[data-top-nav]') : where === 'icon' ? page.locator('header') : page.locator('[data-profile-menu]');
+        // Prefix match: icon links with an unread count add it to their accessible name.
+        const link = scope.getByRole('link', { name: new RegExp(`^${escape(label)}`) });
         const href = await link.getAttribute('href');
         await link.click();
         await page.waitForURL((url) => url.pathname === href);
         await settle(page);
-        assert.equal(await page.locator('aside nav [aria-current="page"]').getAttribute('href'), href, `${label} is marked as the current page`);
+        if (where === 'profile') assert.equal(await page.locator('[data-profile-menu]').count(), 0, `${label}: the menu closes`);
+        else assert.equal(await page.locator(`${where === 'sidebar' ? 'aside nav' : 'header'} [aria-current="page"]`).first().getAttribute('href'), href, `${label} is marked as the current page`);
         assert.equal(await page.locator('main h1').count(), 1, `${label} has one level-1 heading`);
       }
 
-      await page.getByRole('button', { name: t.common.signOut }).click();
+      await page.locator('[data-profile-button]').click();
+      await page.locator('[data-profile-menu]').getByRole('button', { name: t.common.signOut }).click();
       await page.waitForURL(/\/login/);
       const me = await page.evaluate(async () => (await fetch('/api/v1/me')).status);
       assert.equal(me, 401, 'the session is gone after signing out');

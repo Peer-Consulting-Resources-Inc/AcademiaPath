@@ -8,27 +8,47 @@ import { useWorkspace } from '@/components/session/WorkspaceProvider';
 import { useUnreadSummary } from '@/components/messaging/polling';
 import { cn } from '@/lib/cn';
 import { Icon, navIconFor } from './Heritage';
-import { buildNavigation, isActivePath } from './navigation';
+import { buildNavigation, buildTopBar, isActivePath, type NavSection } from './navigation';
 
 /** Immediate feedback on the link just followed while its page loads (decorative; the page announces loading). */
-function NavPending() {
+export function NavPending() {
   const { pending } = useLinkStatus();
   return pending ? (
     <span aria-hidden="true" data-nav-pending="" className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-gold-300" />
   ) : null;
 }
 
-export function NavLinks({ idPrefix, onNavigate }: { idPrefix: string; onNavigate?: () => void }) {
+/**
+ * The navigation model for the current page and session (AP-UI-02): the top bar (text links, icon links, profile menu
+ * links) and the sidebar sections (course navigation, then the administration groups). Null while the session loads.
+ */
+export function useNavigationModel() {
   const pathname = usePathname();
   const { session } = useSession();
   const { t } = useLocale();
   const { roleByCourse, managedPrograms } = useWorkspace();
-  const { summary } = useUnreadSummary();
-  // Unread counts beside the workspace Messages and Notifications links (AP-026).
-  const badges: Record<string, number> = { '/messages': summary?.unreadMessages ?? 0, '/notifications': summary?.unreadNotifications ?? 0 };
   if (session.status === 'loading') return null;
   const user = session.status === 'authenticated' ? session.user : null;
-  const sections = buildNavigation(t, user, pathname, roleByCourse, managedPrograms.length > 0);
+  return {
+    pathname,
+    topBar: buildTopBar(t, user, roleByCourse, managedPrograms.length > 0),
+    sections: buildNavigation(t, user, pathname, roleByCourse),
+  };
+}
+
+/**
+ * The sidebar sections, or (in the mobile menu, `withTopBar`) the top bar's links first and then the same sections.
+ * Unread counts sit beside Messages and Notifications (AP-026).
+ */
+export function NavLinks({ idPrefix, onNavigate, withTopBar = false }: { idPrefix: string; onNavigate?: () => void; withTopBar?: boolean }) {
+  const { t } = useLocale();
+  const model = useNavigationModel();
+  const { summary } = useUnreadSummary();
+  const badges: Record<string, number> = { '/messages': summary?.unreadMessages ?? 0, '/notifications': summary?.unreadNotifications ?? 0 };
+  if (!model) return null;
+  const { pathname, topBar } = model;
+  const sections: NavSection[] = withTopBar && topBar ? [{ id: 'top', title: t.nav.globalNav, items: [...topBar.links, ...topBar.icons] }, ...model.sections] : model.sections;
+  if (!sections.length) return null;
 
   return (
     <div className="space-y-6">

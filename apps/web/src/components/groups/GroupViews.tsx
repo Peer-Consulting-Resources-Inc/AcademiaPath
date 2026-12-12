@@ -23,6 +23,7 @@ import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { AdminGroupOverview, CourseGroupList, ForumTopicPage, GroupDetail, GroupSummary } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/i18n/messages';
+import { DiscussionTabs } from '@/components/layout/CourseTabs';
 
 const fieldClasses = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm';
 
@@ -150,6 +151,7 @@ function CourseGroups({ courseId }: { courseId: string }) {
         breadcrumbLabel={t.common.breadcrumb}
         breadcrumbs={[{ label: t.nav.myCourses, href: '/courses' }, { label: data.course.title, href: `/courses/${courseId}` }, { label: l.courseTitle }]}
       />
+      <DiscussionTabs courseId={courseId} />
       <Card as="section" aria-label={l.courseTitle}>
         {data.items.length === 0 ? (
           <EmptyState title={data.viewer.canViewAll ? l.noneCourse : l.noneMine} description={data.viewer.canViewAll ? undefined : l.noneMineHelp} />

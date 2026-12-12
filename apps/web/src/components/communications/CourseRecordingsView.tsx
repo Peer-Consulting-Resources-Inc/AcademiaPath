@@ -18,6 +18,7 @@ import { api } from '@/lib/api/endpoints';
 import type { Course, CourseRecordings, CurrentUser } from '@/lib/api/types';
 import { RecordingLinks } from './CalendarViews';
 import { EventStatusBadge, formatEventWhen } from './communicationDisplay';
+import { LiveClassTabs } from '@/components/layout/CourseTabs';
 
 type Load = { status: 'loading' } | { status: 'not-found' } | { status: 'error'; error: unknown } | { status: 'ready'; course: Course; data: CourseRecordings };
 
@@ -66,6 +67,7 @@ function CourseRecordingsPage({ courseId, user }: { courseId: string; user: Curr
         breadcrumbLabel={t.common.breadcrumb}
         breadcrumbs={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title, href: `/courses/${courseId}` }, { label: r.title }]}
       />
+      <LiveClassTabs courseId={courseId} />
       {abilities.manageCommunications ? (
         <Alert tone="info">
           <span className="block">{r.staffIntro}</span>

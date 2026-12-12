@@ -49,11 +49,13 @@ Students have **no Google accounts**, which is why recordings must be shared by 
    - **Guardar plantilla**.
 5. **Communication content**, in the seeded course `ITIL4-F-2026-2-A`, which already has announcements, calendar
    events, a forum and groups from the seed. Add today's items so UC7 shows fresh content:
-   - (Instructor) **Anuncios del curso** › one published announcement, for example "Bienvenida a la sesión en vivo".
-   - (Instructor) **Calendario del curso** › one published event this week.
-   - (Student) **Foro** › reply to a seeded topic.
-   - (Student) **Mensajes** › one message to the instructor.
-   - (Instructor) **Grupos** › check that the demo student is in a group, so **Mis grupos** lists it.
+   - (Instructor) **Inicio del curso** › **Ver todos** next to "Anuncios del curso" › one published announcement, for
+     example "Bienvenida a la sesión en vivo".
+   - (Instructor) **Clases en vivo** (**Live classes**) › one published event this week.
+   - (Student) **Comunicación** (**Discussion**) › **Foro** › reply to a seeded topic.
+   - (Student) **Comunicación** › **Mensajes** › one message to the instructor.
+   - (Instructor) **Comunicación** › **Grupos** › check that the demo student is in a group, so **Mis grupos** (in the
+     profile menu, behind the initials) lists it.
 6. **One certificate in a seeded course** (`PMF-2026-2-A`, where the demo student's graded work is released).
    - As the instructor, open the course › **Certificados** (Certificates).
    - Policy: tick **Certificados activados**, untick completion, tick **Exigir una nota final del curso publicada**.
@@ -69,6 +71,14 @@ Students have **no Google accounts**, which is why recordings must be shared by 
       email.
 - [ ] Switch every window to **ES**. The EN/ES switch is in the header of every screen, including the activation and
       verification pages.
+- [ ] Know where things are (AP-UI-02):
+  - The top bar has **Inicio**, **Mis cursos**, **Calendario**, the Messages and bell icons, EN/ES and the profile menu
+    (initials). The profile menu holds **Mis certificados**, **Mis grupos**, **Preferencias de notificación** and
+    **Cerrar sesión**.
+  - Inside a course, a student's sidebar has six links: **Inicio del curso**, **Clases en vivo**, **Comunicación**,
+    **Calificaciones**, **Asistente de estudio** and **Certificados**.
+  - Staff also see the **Docencia** (Teaching) and **Gestión del curso** (Course admin) groups. Administrators see the
+    **Personas**, **Académico**, **Comunicaciones** and **Sistema** groups.
 - [ ] **Integraciones** shows **Conectado**.
 - [ ] Term `2026-2` ends after today (step 1 above).
 
@@ -126,12 +136,12 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 
 ## UC4 — Live class with an automatic Google Meet (instructor, then student, 4 min)
 
-1. (Instructor) **Calendario del curso** (**Course calendar**) › **Nuevo evento**:
+1. (Instructor) **Clases en vivo** (**Live classes**) › **Nuevo evento**:
    - Today's date (the form starts on tomorrow's), a start about 10 minutes from now and an end an hour later.
    - **Visibilidad** Publicado.
    - Tick **Este evento es una sesión de clase**, **Número de sesión** 1, and **Crear Google Meet automáticamente**.
    - **Agregar evento**. Expected: "Evento guardado. Google Meet creado; su enlace es el enlace del aula."
-2. (Student, ES) **Calendario del curso**:
+2. (Student, ES) **Clases en vivo**:
    - **Unirse a Google Meet** (**Join Google Meet**) shows from 15 minutes before the start, with "Empieza pronto: ya
      puedes unirte", then "En vivo ahora" once the session starts.
    - In EN these read "Starting soon — you can join now" and "Live now".
@@ -141,8 +151,8 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 ## UC5 — Recordings and documents (instructor, design team, student, 6 min)
 
 1. **Recording import.** Once the session has ended and Google has produced the recording:
-   - Opening **Grabaciones de clase** (**Class recordings**) imports it as "Recording – <date and time>". This title is in English in both
-     languages.
+   - Opening **Clases en vivo** › **Grabaciones** (**Live classes** › **Recordings**) imports it as "Recording – <date and
+     time>". This title is in English in both languages.
    - The student sees it under Session 1, and the bell (**Notificaciones**) shows the notification.
    - Staff can force a check: **Gestionar grabaciones (n/10)** › **Buscar grabaciones ahora**.
    - Remember to share the recording by link ("Prepare" step 3).
@@ -165,16 +175,17 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 2. (Instructor) **Entregas** › **Calificar**:
    - Choose a level for "Claridad", points for "Completitud", and a comment.
    - **Guardar calificación**. Expected: "Calificación guardada: 9 / 10 (18.0 / 20), calculada por el servidor."
-3. Before release, the student sees no grade on the assignment or in **Mis calificaciones**.
+3. Before release, the student sees no grade on the assignment or in **Calificaciones** (**Grades**).
 4. (Instructor) **Publicar calificaciones de la tarea**.
-5. (Student) The released grid and comment appear. **Mis calificaciones** shows 18.0 / 20.
+5. (Student) The released grid and comment appear. **Calificaciones** shows 18.0 / 20.
 
 ## UC7 — Follow-up, communication, audit, certificates (5 min)
 
 1. (Instructor) **Estudiantes en riesgo** (**At-risk students**):
    - Show the notice (students never see the flags), the **Umbrales** (thresholds) and **Exportar CSV**.
    - Use the seeded course `ITIL4-F-2026-2-A` for real flags; a brand-new course has no history.
-2. (Student) **Anuncios del curso**, **Calendario del curso**, **Mensajes**, **Foro**, **Mis grupos**. Show them in
+2. (Student) The course home's latest announcements and **Ver todos**, then **Clases en vivo**, **Comunicación**
+   (tabs **Foro**, **Mensajes**, **Grupos**) and **Mis grupos** in the profile menu. Show them in
    `ITIL4-F-2026-2-A`, which has the seeded and prepared content.
 3. (Administrator) **Registro de auditoría**:
    - Filter by the course and the actions **Contenido aprobado**, **Curso publicado** and **Calificaciones

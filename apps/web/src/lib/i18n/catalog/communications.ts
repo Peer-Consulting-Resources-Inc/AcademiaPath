@@ -8,6 +8,8 @@ const en = {
     feedIntro: 'Announcements from your courses and the institution, pinned first and then the newest.',
     loading: 'Loading announcements…',
     none: 'There are no announcements yet.',
+    /** AP-UI-02: the course home shows the latest two with a link to all of them. */
+    seeAll: 'See all',
     unread: (n: number) => (n === 1 ? '1 unread' : `${n} unread`),
     unreadBadge: 'Unread',
     markRead: 'Mark as read',
@@ -237,6 +239,7 @@ const es: CommunicationMessages = {
     feedIntro: 'Anuncios de tus cursos y de la institución: primero los fijados y luego los más recientes.',
     loading: 'Cargando anuncios…',
     none: 'Aún no hay anuncios.',
+    seeAll: 'Ver todos',
     unread: (n: number) => (n === 1 ? '1 sin leer' : `${n} sin leer`),
     unreadBadge: 'Sin leer',
     markRead: 'Marcar como leído',

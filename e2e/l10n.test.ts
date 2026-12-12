@@ -117,19 +117,21 @@ describe('interface language', () => {
     await settle(page);
     await page.getByRole('group', { name: MESSAGES.en.common.language }).getByRole('button', { name: 'Español' }).click();
     await page.waitForFunction(() => document.documentElement.lang === 'es');
-    await page.getByRole('button', { name: MESSAGES.es.common.signOut }).waitFor();
+    // AP-UI-02: the profile menu button is named in the interface language.
+    await page.getByRole('button', { name: MESSAGES.es.nav.accountMenu('Demo Student') }).waitFor();
     assert.deepEqual(await leaks(page, 'es'), [], 'switching updates the current page');
 
     await page.reload();
     await settle(page);
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'es', 'after reload');
 
-    await page.locator('aside nav').getByRole('link', { name: MESSAGES.es.nav.myCourses }).click();
+    await page.locator('header nav[data-top-nav]').getByRole('link', { name: MESSAGES.es.nav.myCourses }).click();
     await page.waitForURL(/\/courses$/);
     await settle(page);
     assert.deepEqual(await leaks(page, 'es'), [], 'after client-side navigation');
 
-    await page.getByRole('button', { name: MESSAGES.es.common.signOut }).click();
+    await page.locator('[data-profile-button]').click();
+    await page.locator('[data-profile-menu]').getByRole('button', { name: MESSAGES.es.common.signOut }).click();
     await page.waitForURL(/\/login/);
     await page.locator('main h1').getByText(MESSAGES.es.login.title).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'es', 'after sign-out');
@@ -144,7 +146,7 @@ describe('interface language', () => {
 
     await page.getByRole('group', { name: MESSAGES.es.common.language }).getByRole('button', { name: 'English' }).click();
     await page.waitForFunction(() => document.documentElement.lang === 'en');
-    await page.getByRole('button', { name: MESSAGES.en.common.signOut }).waitFor();
+    await page.getByRole('button', { name: MESSAGES.en.nav.accountMenu('Demo Student') }).waitFor();
     assert.deepEqual(await leaks(page, 'en'), [], 'and back to English');
     await page.context().close();
   });
