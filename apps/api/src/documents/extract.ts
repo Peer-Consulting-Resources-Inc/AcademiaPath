@@ -1,4 +1,4 @@
-import type { DocumentExtractionStatus, DocumentFormat, DocumentSegment } from '../db/schema/index.js';
+import type { DocumentExtractionStatus, DocumentFormat, DocumentSegment, DocumentStructure } from '../db/schema/index.js';
 import { DocumentRejection, FORMAT_NAMES, sniffContainer, type RejectionCode } from './formats.js';
 import { extractOfficeText, identifyPackage } from './ooxml.js';
 import { extractPdfText } from './pdf.js';
@@ -12,6 +12,8 @@ export type ExtractionSuccess = {
   characterCount: number;
   truncated: boolean;
   detail: string | null;
+  /** AP-STUDY-01: outline, font hints, headings and slide titles for the study pack builder. */
+  structure?: DocumentStructure;
 };
 export type ExtractionFailure = { ok: false; code: RejectionCode; message: string };
 export type ExtractionOutcome = ExtractionSuccess | ExtractionFailure;

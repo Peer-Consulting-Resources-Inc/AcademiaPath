@@ -20,6 +20,7 @@ import { courseImportRoutes } from './routes/course-import.js';
 import { courseArchiveImportRoutes } from './routes/course-archive-import.js';
 import { courseArchiveConfirmRoutes } from './routes/course-archive-confirm.js';
 import { documentRoutes, type DocumentRouteOptions } from './routes/documents.js';
+import { studyPackRoutes } from './routes/study-packs.js';
 import { ClamdScanner } from './documents/clamd.js';
 import { noMalwareScanner, type MalwareScanner } from './documents/scanner.js';
 import { describeSignatures, type SignatureFreshness } from './documents/signature-freshness.js';
@@ -303,7 +304,9 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
     scanner: malwareScanner,
     provider: documents.provider ?? mockSummaryProvider,
     ...(documents.extract ? { extract: documents.extract } : {}),
+    ...(documents.buildPack ? { buildPack: documents.buildPack } : {}),
   });
+  app.register(studyPackRoutes, { prefix: API_PREFIX, ...(documents.buildPack ? { buildPack: documents.buildPack } : {}) });
 
   return app;
 }

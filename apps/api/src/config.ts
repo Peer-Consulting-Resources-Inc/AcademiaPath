@@ -83,6 +83,12 @@ export type AppConfig = {
     mountCheck: StorageMountCheck;
     /** Create the storage directory on first use (local development and tests only; never in production). */
     createStorageDir: boolean;
+    /**
+     * AP-STUDY-01: hard limit for building one study pack in its worker (`STUDY_PACK_BUILD_TIMEOUT_SECONDS`, default
+     * 20, at most 120). During an upload the build also gets no more than what the upload's budget leaves before
+     * storing; a build that does not finish is stored as a failed revision and never fails the upload.
+     */
+    studyPackTimeoutMs: number;
   };
   /**
    * AP-038C2E portable course archive import (`ARCHIVE_IMPORT_ENABLED`, default false). Off unless explicitly enabled
@@ -475,6 +481,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       uploadReplayWindowMs: UPLOAD_REPLAY_WINDOW_MS,
       mountCheck: parseMountCheck(env.DOCUMENT_STORAGE_MOUNT_CHECK, isProduction),
       createStorageDir: !isProduction,
+      studyPackTimeoutMs: readPositiveInt(env, 'STUDY_PACK_BUILD_TIMEOUT_SECONDS', 20, 120) * 1000,
     },
     archiveImport: { enabled: parseArchiveImportEnabled(env.ARCHIVE_IMPORT_ENABLED, isProduction) },
     malwareScanning,

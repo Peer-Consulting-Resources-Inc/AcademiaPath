@@ -17,7 +17,8 @@
     "db:seed:cloud-demo": "tsx scripts/seed-cloud-demo.ts",
     "storage:audit": "tsx --env-file-if-exists=../../.env scripts/storage-audit.ts",
     "storage:recover": "tsx --env-file-if-exists=../../.env scripts/storage-recover.ts",
-    "scorm:inspect": "tsx scripts/scorm-inspect.ts"
+    "scorm:inspect": "tsx scripts/scorm-inspect.ts",
+    "study-pack:dry-run": "tsx scripts/study-pack-dry-run.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.3",

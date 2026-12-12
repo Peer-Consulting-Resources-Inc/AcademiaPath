@@ -15,6 +15,7 @@ import type { Activity, DocumentDetail, DocumentSummary } from '@/lib/api/types'
 import { formatDateTimeOrDash, type Messages } from '@/lib/i18n/messages';
 import { DocumentDownloadLink } from './DocumentDownloadLink';
 import { formatBytes, segmentCount, segmentLabel } from './documentDisplay';
+import { StudyPackPanel } from './StudyPackPanel';
 
 type PanelState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; detail: DocumentDetail };
 
@@ -138,6 +139,9 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
         </div>
         {note ? <p className="text-sm text-slate-600">{note}</p> : null}
       </Card>
+
+      {/* AP-STUDY-01: staff only (students get the approved pack in the reader, Phase 2). */}
+      {staff ? <StudyPackPanel courseId={courseId} activityId={activity.id} /> : null}
 
       <Card as="section" aria-labelledby="summary-heading" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">

@@ -38,3 +38,6 @@ Thumbs.db
 e2e/.tools/
 # Screenshots captured for design review (never committed)
 e2e/screenshots/
+# AP-STUDY-01: study pack dry-run output and private local test documents (never committed)
+apps/api/.study-pack-dry-run/
+e2e/private/

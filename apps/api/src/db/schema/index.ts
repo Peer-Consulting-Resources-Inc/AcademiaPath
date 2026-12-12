@@ -9,6 +9,7 @@ export * from './quizzes.js';
 export * from './grading.js';
 export * from './tutor.js';
 export * from './documents.js';
+export * from './study-packs.js';
 export * from './progress.js';
 export * from './certificates.js';
 export * from './communications.js';

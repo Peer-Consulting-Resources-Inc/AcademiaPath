@@ -20,6 +20,7 @@ import { auditLog } from './catalog/auditLog';
 import { resources } from './catalog/resources';
 import { assessment } from './catalog/assessment';
 import { questionImport } from './catalog/questionImport';
+import { studyPacks } from './catalog/studyPacks';
 import { gradebook } from './catalog/gradebook';
 import { certificates } from './catalog/certificates';
 import { communications } from './catalog/communications';
@@ -350,6 +351,7 @@ const en = {
   resources: resources.en,
   assessment: assessment.en,
   questionImport: questionImport.en,
+  studyPacks: studyPacks.en,
   gradebook: gradebook.en,
   certificates: certificates.en,
   communications: communications.en,
@@ -905,6 +907,7 @@ const es: Messages = {
   resources: resources.es,
   assessment: assessment.es,
   questionImport: questionImport.es,
+  studyPacks: studyPacks.es,
   gradebook: gradebook.es,
   certificates: certificates.es,
   communications: communications.es,

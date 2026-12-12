@@ -22,6 +22,8 @@ import { decideScan, type MalwareScanner, type MalwareScanResult, type ScanOptio
 import type { DocumentStorage } from '../documents/storage.js';
 import { openStorageJournal, StorageJournalError } from '../documents/storage-journal.js';
 import { UploadBudget } from '../documents/upload-budget.js';
+import { buildInWorker, studyPackInput } from '../study-packs/build.js';
+import { buildAudit, insertRevision } from '../study-packs/store.js';
 import type { DocumentSummaryProvider } from '../documents/summary.js';
 import { ApiProblem } from '../http/errors.js';
 import { readUploadedFile } from '../http/uploads.js';
@@ -41,7 +43,12 @@ export type DocumentRouteOptions = {
   provider: DocumentSummaryProvider;
   /** Validation and extraction (default: the isolated worker). Tests wrap it to control its timing. */
   extract?: typeof extractInWorker;
+  /** AP-STUDY-01 study pack build (default: the isolated worker). Tests wrap it to control its outcome and timing. */
+  buildPack?: typeof buildInWorker;
 };
+
+/** AP-STUDY-01: time kept free after the study pack build, before storing starts (on top of the upload's reserve). */
+const STUDY_PACK_MARGIN_MS = 1500;
 
 /** A repeated upload matched a document committed meanwhile (inside the upload's transaction). */
 class UploadReplay extends Error {
@@ -149,7 +156,7 @@ function titleFrom(field: unknown, fileName: string): string {
  * activities and use the existing content review endpoints (submit, approve, return), so students only
  * ever see an approved document together with the approved summary revision.
  */
-export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (app, { storage, scanner, provider, extract = extractInWorker }) => {
+export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (app, { storage, scanner, provider, extract = extractInWorker, buildPack = buildInWorker }) => {
   const { db, config } = app;
   const authenticated = { preValidation: [app.requireAuth] };
   // Guards run before the body is read, so unauthenticated or forged uploads are rejected first.
@@ -382,6 +389,11 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
       await checkpoint('extraction');
       if (!extraction.ok) throw await reject(extraction.code, extraction.message, bytes.length);
       const summary = await provider.summarize({ segments: extraction.segments, revision: 1 });
+      // AP-STUDY-01: the study pack (a draft for staff review), built in a worker within what the budget leaves before
+      // storing. It never fails the upload: a build that fails or runs out of time is stored as a failed revision.
+      const packTimeout = Math.min(config.documents.studyPackTimeoutMs, budget.stageTimeout(config.documents.studyPackTimeoutMs) - STUDY_PACK_MARGIN_MS);
+      const packInput = studyPackInput({ fileName, format: extraction.format, segments: extraction.segments, structure: extraction.structure ?? null, sha256: digest }, []);
+      const pack = await buildPack(packInput, packTimeout, budget.signal);
 
       // The point of no return: storing starts only now, and then completes even if the client disconnects.
       await checkpoint('before_storage');
@@ -463,6 +475,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
               segments: extraction.segments,
               characterCount: extraction.characterCount,
               truncated: extraction.truncated,
+              structure: extraction.structure ?? null,
               // Only the policy's decision: `clean` exclusively for a verified clean scan.
               malwareScanStatus: scan.status,
               malwareScanner: scan.scanner,
@@ -519,6 +532,8 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
             before: null,
             after: { activityId: activity.id, summaryId, revision: 1, provider: provider.id, status: summary.status, pointCount: summary.points.length },
           });
+          const packRow = await insertRevision(tx, { activityId: activity.id, documentId, outcome: pack, restoredPages: [], userId: user.id });
+          await recordAudit(tx, request, { action: 'study_pack.built', entityType: 'activity', entityId: activity.id, before: null, after: buildAudit(packRow) });
           return toDetail(access.course.id, activity.id, document, summaryRow, null);
         });
         if (budget.clientGone) {

@@ -8,6 +8,21 @@ import { users } from './users.js';
 /** One block of extracted text: a PDF page, a PPTX slide or a DOCX paragraph. */
 export type DocumentSegment = { index: number; kind: 'page' | 'slide' | 'paragraph'; label: string; text: string };
 
+/**
+ * AP-STUDY-01: layout hints captured at extraction, used to find modules and sections. Older documents have none (the
+ * study pack then falls back to text-only heuristics). PDF: the outline (bookmarks, flattened, with their page) and, per
+ * page segment, one `[fontSize, fontId]` pair per non-empty line of the segment's text (fontId is a per-document number;
+ * pdf.js does not expose bold for standard fonts, so a line in a font other than the body font is the emphasis hint).
+ * DOCX: heading levels from paragraph styles. PPTX: slide titles.
+ */
+export type DocumentStructure = {
+  version: 1;
+  outline: Array<{ title: string; level: number; page: number }>;
+  lineHints: Array<Array<[number, number]> | null>;
+  headings: Array<{ segmentIndex: number; level: number }>;
+  slideTitles: Array<{ segmentIndex: number; title: string }>;
+};
+
 /** A summary point and the original-text evidence it was taken from. */
 export type DocumentSummaryPoint = { text: string; evidence: { segmentIndex: number; label: string; quote: string } };
 
@@ -37,6 +52,8 @@ export const courseDocuments = pgTable(
     characterCount: integer('character_count').notNull(),
     /** True when extraction stopped at a size limit (the stored text is a prefix of the document). */
     truncated: boolean('truncated').notNull().default(false),
+    /** AP-STUDY-01: layout hints for study packs; null for documents extracted before it. */
+    structure: jsonb('structure').$type<DocumentStructure>(),
     malwareScanStatus: malwareScanStatusEnum('malware_scan_status').notNull(),
     malwareScanner: text('malware_scanner').notNull(),
     uploadedByUserId: uuid('uploaded_by_user_id')

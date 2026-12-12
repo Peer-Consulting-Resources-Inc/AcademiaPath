@@ -1594,6 +1594,187 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Study pack of a document, staff view (AP-STUDY-01)
+         * @description Requires `content.viewUnapproved` (staff) or the administrator role. A study pack is built from the document
+         *     by fixed rules (generator `rules-v1`, no generative AI, no external service): cleaned text split into modules
+         *     and sections, key points, key terms, flashcards, a quick check per section, two practice tests per module and a
+         *     question bank for the mock exam. Every sentence is the document's own wording with its source page.
+         *
+         *     `working` is the revision staff work on (`draft`, `submitted`, or `failed` with `failure` and no pack), with
+         *     the full pack including answers, explanations, removed pages and quality stats. `live` is the approved
+         *     revision students see (its pack is not repeated here; preview it with the student view). A regenerated pack is
+         *     a new draft revision; the approved one stays live until the new one is approved. `permissions` says what the
+         *     caller may do now (`review` is false for the person who submitted the revision).
+         */
+        get: operations["getStudyPack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit or exclude items of the draft study pack
+         * @description Requires `content.edit` or the administrator role. Applies up to 200 edits to the `draft` working revision
+         *     (`409 STUDY_PACK_NOT_EDITABLE` otherwise; `409 STUDY_PACK_STALE` when `revision` is not the working
+         *     revision). Each edit names an item by `target` and `id`: rename a module or section (`title`), rewrite a key
+         *     point (`text`), a key term (`term`, `definition`), a flashcard (`front`, `back`) or a question (`prompt`,
+         *     four distinct `options`, `correct`), or exclude/include it (`excluded`). Rewritten items are marked
+         *     `edited` ("edited by the course team"); excluded items are hidden from students. Unknown ids or fields
+         *     that do not apply to the target are refused (`422 STUDY_PACK_EDIT_INVALID`); a pack over 2 MB is refused
+         *     (`422 STUDY_PACK_TOO_LARGE`). Audited as `study_pack.edited` (ids and field names only).
+         */
+        patch: operations["editStudyPack"];
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Build (retry or regenerate) the study pack
+         * @description Requires `content.edit` or the administrator role. Builds a new working revision from the document's stored
+         *     extracted text (the original file is not read again). It replaces a `draft` or `failed` working revision
+         *     (staff edits are not carried over); a `submitted` one must be reviewed first (`409`). `restoredPages` lists
+         *     pages (or slides) that the cleaning rules removed and staff want kept; when omitted, the current working
+         *     revision's restored pages are kept. A failed build is stored as a `failed` revision with its reason and
+         *     never affects the document. The approved revision stays live. Rate limited per person (`429`). Audited as
+         *     `study_pack.regenerated`.
+         */
+        post: operations["buildStudyPack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit the draft study pack for review
+         * @description Requires `content.submit` or the administrator role. Only a `draft` working revision can be submitted
+         *     (`409 INVALID_REVIEW_STATE`). Send no request body. Audited as `study_pack.submitted`.
+         */
+        post: operations["submitStudyPack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or return the submitted study pack
+         * @description Requires `content.review` or the administrator role. Only a `submitted` revision can be reviewed
+         *     (`409 INVALID_REVIEW_STATE`). The person who submitted it cannot approve it (`403 SELF_REVIEW_NOT_ALLOWED`).
+         *     Returning needs a comment (`422 REVIEW_COMMENT_REQUIRED`) and makes the revision a `draft` again. Approving
+         *     makes it the live pack students see; the previously approved revision becomes `superseded`. Audited as
+         *     `study_pack.approved` or `study_pack.returned`.
+         */
+        post: operations["reviewStudyPack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Study pack outline, student view
+         * @description The approved study pack of a document as students see it: modules and sections with reading times and
+         *     counts, no answers. Same access rules as reading the document: students only for approved, visible documents
+         *     in open sections (`403 SECTION_LOCKED` while a prerequisite locks the section). `404 STUDY_PACK_NOT_AVAILABLE`
+         *     when no approved pack exists. Staff may preview the working revision with `version=working`; for anyone
+         *     else `working` is not found. Excluded items are left out.
+         */
+        get: operations["getStudyPackOutline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/modules/{moduleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One module of the study pack, student view
+         * @description One module (the student view is paginated per module): key takeaway, key points, sections with reading cards
+         *     and their quick check, key terms, flashcards, practice tests and questions. Questions carry the prompt and
+         *     four options only: never the correct option or the explanations (check an answer with the check endpoint).
+         *     Same access rules as the outline.
+         */
+        get: operations["getStudyPackModule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/questions/{questionId}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check one answer to a study pack question
+         * @description The server checks the chosen option and returns whether it is correct, the correct option and an explanation
+         *     for every option (the correct one quotes its source sentence and page; each wrong one gives that option's own
+         *     definition). Nothing is stored and nothing is graded. Same access rules as the outline; rate limited per
+         *     person like the guided tutor's practice check (`429`).
+         */
+        post: operations["checkStudyPackAnswer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/activities/{activityId}/questions": {
         parameters: {
             query?: never;
@@ -5916,6 +6097,394 @@ export interface components {
             /** @description True when the quoted text is incomplete: cut at a word boundary (ending with "…"), or, for an `excerpts_only` block, interrupted where a running header, footer or page number was removed ("…" on that side). Sentences interrupted that way are never quoted as sentences. */
             shortened: boolean;
         };
+        /** @description Where an item comes from (the extraction's own labels). `page` is the page or slide number; null for DOCX paragraphs. */
+        StudyPackSource: {
+            segmentIndex: number;
+            label: string;
+            page: number | null;
+        };
+        StudyPackTextItem: {
+            id: string;
+            text: string;
+            source: components["schemas"]["StudyPackSource"];
+            excluded: boolean;
+            /** @description Rewritten by the course team. */
+            edited: boolean;
+        };
+        /**
+         * @description A block of a reading card. `paragraph` and `heading` carry `text`; `bullets` and `steps` carry `items` (strings);
+         *     `cards` ("Term: description" lists of 2–6 items) and `comparison` ("A vs B") carry `items` with a title and a
+         *     text; `table` carries `header` and `rows`.
+         */
+        StudyPackBlock: components["schemas"]["StudyPackTextBlock"] | components["schemas"]["StudyPackListBlock"] | components["schemas"]["StudyPackCardsBlock"] | components["schemas"]["StudyPackTableBlock"];
+        StudyPackTextBlock: {
+            id: string;
+            /** @enum {string} */
+            kind: "paragraph" | "heading";
+            text: string;
+            source: components["schemas"]["StudyPackSource"];
+        };
+        StudyPackListBlock: {
+            id: string;
+            /** @enum {string} */
+            kind: "bullets" | "steps";
+            items: string[];
+            source: components["schemas"]["StudyPackSource"];
+        };
+        StudyPackCardsBlock: {
+            id: string;
+            /** @enum {string} */
+            kind: "cards" | "comparison";
+            items: {
+                title: string;
+                text: string;
+            }[];
+            source: components["schemas"]["StudyPackSource"];
+        };
+        StudyPackTableBlock: {
+            id: string;
+            /** @enum {string} */
+            kind: "table";
+            header: string[];
+            rows: string[][];
+            source: components["schemas"]["StudyPackSource"];
+        };
+        /** @description Consecutive blocks of one section, at most 120 words unless a single block is longer. */
+        StudyPackReadingCard: {
+            id: string;
+            words: number;
+            blocks: components["schemas"]["StudyPackBlock"][];
+        };
+        StudyPackExample: {
+            text: string;
+            source: components["schemas"]["StudyPackSource"];
+        };
+        StudyPackKeyTerm: {
+            id: string;
+            term: string;
+            definition: string;
+            /** @description The full sentence (or glossary line) the definition comes from. */
+            quote: string;
+            source: components["schemas"]["StudyPackSource"];
+            sectionId: string;
+            example: components["schemas"]["StudyPackExample"] | null;
+            glossary: boolean;
+            excluded: boolean;
+            edited: boolean;
+        };
+        /** @enum {string} */
+        StudyPackFlashcardKind: "term" | "definition" | "cloze" | "example";
+        StudyPackFlashcard: {
+            id: string;
+            kind: components["schemas"]["StudyPackFlashcardKind"];
+            termId: string;
+            front: string;
+            back: string;
+            source: components["schemas"]["StudyPackSource"];
+            excluded: boolean;
+            edited: boolean;
+        };
+        /**
+         * @description The interface phrases the frame: which term matches this definition, which definition matches this term, which term completes this sentence.
+         * @enum {string}
+         */
+        StudyPackQuestionKind: "term_for_definition" | "definition_for_term" | "cloze";
+        StudyPackOptionExplanation: {
+            term: string | null;
+            quote: string;
+            source: components["schemas"]["StudyPackSource"];
+        };
+        /** @description A multiple-choice question with exactly four options and one correct (staff view only). */
+        StudyPackQuestion: {
+            id: string;
+            kind: components["schemas"]["StudyPackQuestionKind"];
+            prompt: string;
+            options: string[];
+            correct: number;
+            explanations: components["schemas"]["StudyPackOptionExplanation"][];
+            termId: string;
+            sectionId: string;
+            source: components["schemas"]["StudyPackSource"];
+            excluded: boolean;
+            edited: boolean;
+        };
+        StudyPackPracticeTest: {
+            id: string;
+            questionIds: string[];
+        };
+        StudyPackSection: {
+            id: string;
+            title: string | null;
+            source: components["schemas"]["StudyPackSource"];
+            readingMinutes: number;
+            keyPoints: components["schemas"]["StudyPackTextItem"][];
+            cards: components["schemas"]["StudyPackReadingCard"][];
+            quickCheckId: string | null;
+            excluded: boolean;
+            edited: boolean;
+        };
+        /**
+         * @description Shown to staff when a module could not yield enough good material (nothing is padded).
+         * @enum {string}
+         */
+        StudyPackModuleFlag: "few_questions" | "no_terms" | "one_practice_test" | "no_practice_test";
+        StudyPackModule: {
+            id: string;
+            number: number;
+            title: string;
+            source: components["schemas"]["StudyPackSource"];
+            readingMinutes: number;
+            keyTakeaway: components["schemas"]["StudyPackTextItem"] | null;
+            keyPoints: components["schemas"]["StudyPackTextItem"][];
+            sections: components["schemas"]["StudyPackSection"][];
+            keyTerms: components["schemas"]["StudyPackKeyTerm"][];
+            flashcards: components["schemas"]["StudyPackFlashcard"][];
+            questions: components["schemas"]["StudyPackQuestion"][];
+            practiceTests: components["schemas"]["StudyPackPracticeTest"][];
+            bankIds: string[];
+            flags: components["schemas"]["StudyPackModuleFlag"][];
+            excluded: boolean;
+            edited: boolean;
+        };
+        /** @enum {string} */
+        StudyPackRemovalReason: "header_footer" | "page_number" | "toc" | "front_matter" | "back_matter" | "contact" | "legal" | "marketing";
+        /** @description A removed page (restorable) or removed lines; repeated headers, footers and page numbers are listed once with their count. */
+        StudyPackRemoval: {
+            /** @enum {string} */
+            scope: "page" | "line";
+            reason: components["schemas"]["StudyPackRemovalReason"];
+            source: components["schemas"]["StudyPackSource"];
+            sample: string;
+            count: number;
+        };
+        StudyPackStats: {
+            segments: number;
+            pagesKept: number;
+            pagesRemoved: number;
+            linesRemoved: number;
+            modules: number;
+            sections: number;
+            keyPoints: number;
+            terms: number;
+            flashcards: number;
+            questions: number;
+            quickChecks: number;
+            practiceTests: number;
+            /** @description Questions rejected by each quality gate. */
+            rejected: {
+                too_few_distractors: number;
+                answer_in_prompt: number;
+                distractor_in_prompt: number;
+                duplicate_option: number;
+                negative_wording: number;
+                length_mismatch: number;
+                duplicate_question: number;
+            };
+        };
+        StudyPackMockExam: {
+            questionCount: number;
+            timeLimitMinutes: number;
+            passPercent: number;
+            bankSize: number;
+        };
+        /**
+         * @description Versioned study pack JSON (schema version 1). Generator-neutral: `rules-v1` builds it today; another generator
+         *     would fill the same schema. No timestamps; the same file and generator version give the same pack.
+         */
+        StudyPack: {
+            /** @enum {integer} */
+            schemaVersion: 1;
+            generator: string;
+            generatorVersion: string;
+            /** @enum {string} */
+            language: "en" | "es";
+            /** @enum {string} */
+            structureSource: "outline" | "headings" | "single";
+            modules: components["schemas"]["StudyPackModule"][];
+            mockExam: components["schemas"]["StudyPackMockExam"];
+            removed: components["schemas"]["StudyPackRemoval"][];
+            stats: components["schemas"]["StudyPackStats"];
+        };
+        /** @enum {string} */
+        StudyPackStatus: "draft" | "submitted" | "approved" | "superseded" | "failed";
+        /** @enum {string} */
+        StudyPackFailureCode: "no_text" | "no_content" | "too_large" | "timeout" | "error";
+        StudyPackRevision: {
+            /** Format: uuid */
+            id: string;
+            revision: number;
+            status: components["schemas"]["StudyPackStatus"];
+            generator: string;
+            generatorVersion: string;
+            buildMs: number | null;
+            packBytes: number | null;
+            failure: {
+                code: components["schemas"]["StudyPackFailureCode"];
+                message: string;
+            } | null;
+            restoredPages: number[];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: uuid */
+            createdByUserId: string;
+            /** Format: date-time */
+            submittedAt: string | null;
+            /** Format: uuid */
+            submittedByUserId: string | null;
+            /** Format: date-time */
+            reviewedAt: string | null;
+            /** Format: uuid */
+            reviewedByUserId: string | null;
+            reviewComment: string | null;
+            stats: components["schemas"]["StudyPackStats"] | null;
+            /** @description The full pack (working revision only; null for a failed build and for `live`). */
+            pack: components["schemas"]["StudyPack"] | null;
+        };
+        StudyPackStaffView: {
+            /** Format: uuid */
+            activityId: string;
+            /** Format: uuid */
+            documentId: string;
+            working: components["schemas"]["StudyPackRevision"] | null;
+            live: components["schemas"]["StudyPackRevision"] | null;
+            permissions: {
+                edit: boolean;
+                submit: boolean;
+                review: boolean;
+            };
+        };
+        StudyPackBuildRequest: {
+            restoredPages?: number[];
+        };
+        StudyPackEdit: {
+            /** @enum {string} */
+            target: "module" | "section" | "keyPoint" | "term" | "flashcard" | "question";
+            id: string;
+            excluded?: boolean;
+            title?: string;
+            text?: string;
+            term?: string;
+            definition?: string;
+            front?: string;
+            back?: string;
+            prompt?: string;
+            options?: string[];
+            correct?: number;
+        };
+        StudyPackEditRequest: {
+            revision: number;
+            edits: components["schemas"]["StudyPackEdit"][];
+        };
+        StudyPackReviewRequest: {
+            /** @enum {string} */
+            decision: "approve" | "return";
+            comment?: string;
+        };
+        StudyPackStudentItem: {
+            id: string;
+            text: string;
+            source: components["schemas"]["StudyPackSource"];
+            edited: boolean;
+        };
+        /** @description A question without its answer key (no correct option, no explanations). */
+        StudyPackStudentQuestion: {
+            id: string;
+            kind: components["schemas"]["StudyPackQuestionKind"];
+            prompt: string;
+            options: string[];
+            sectionId: string;
+            edited: boolean;
+        };
+        StudyPackStudentOutline: {
+            /** Format: uuid */
+            activityId: string;
+            /** @enum {string} */
+            version: "approved" | "working";
+            revision: number;
+            generator: string;
+            generatorVersion: string;
+            /** @enum {string} */
+            language: "en" | "es";
+            modules: {
+                id: string;
+                number: number;
+                title: string;
+                readingMinutes: number;
+                edited: boolean;
+                sections: {
+                    id: string;
+                    title: string | null;
+                    readingMinutes: number;
+                    edited: boolean;
+                }[];
+                keyTermCount: number;
+                flashcardCount: number;
+                questionCount: number;
+                practiceTests: {
+                    id: string;
+                    questionCount: number;
+                }[];
+            }[];
+            mockExam: {
+                questionCount: number;
+                timeLimitMinutes: number;
+                passPercent: number;
+            };
+        };
+        StudyPackStudentModule: {
+            /** Format: uuid */
+            activityId: string;
+            /** @enum {string} */
+            version: "approved" | "working";
+            revision: number;
+            module: {
+                id: string;
+                number: number;
+                title: string;
+                readingMinutes: number;
+                edited: boolean;
+                keyTakeaway: components["schemas"]["StudyPackStudentItem"] | null;
+                keyPoints: components["schemas"]["StudyPackStudentItem"][];
+                sections: {
+                    id: string;
+                    title: string | null;
+                    readingMinutes: number;
+                    edited: boolean;
+                    keyPoints: components["schemas"]["StudyPackStudentItem"][];
+                    cards: components["schemas"]["StudyPackReadingCard"][];
+                    quickCheck: components["schemas"]["StudyPackStudentQuestion"] | null;
+                }[];
+                keyTerms: {
+                    id: string;
+                    term: string;
+                    definition: string;
+                    source: components["schemas"]["StudyPackSource"];
+                    example: components["schemas"]["StudyPackExample"] | null;
+                    edited: boolean;
+                }[];
+                flashcards: {
+                    id: string;
+                    kind: components["schemas"]["StudyPackFlashcardKind"];
+                    front: string;
+                    back: string;
+                    source: components["schemas"]["StudyPackSource"];
+                    edited: boolean;
+                }[];
+                questions: components["schemas"]["StudyPackStudentQuestion"][];
+                practiceTests: components["schemas"]["StudyPackPracticeTest"][];
+            };
+        };
+        StudyPackAnswerRequest: {
+            choice: number;
+        };
+        StudyPackAnswerResult: {
+            questionId: string;
+            correct: boolean;
+            correctIndex: number;
+            explanations: components["schemas"]["StudyPackOptionExplanation"][];
+        };
         DocumentStudyBrief: {
             /** Format: uuid */
             activityId: string;
@@ -7390,7 +7959,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "message.hidden" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "message.hidden" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -9000,6 +9569,10 @@ export interface components {
         };
     };
     parameters: {
+        /** @description `approved` (default): the live pack. `working`: staff preview of the working revision. */
+        StudyPackVersion: "approved" | "working";
+        StudyPackModuleId: string;
+        StudyPackQuestionId: string;
         /** @description Page size. */
         Limit: number;
         /** @description Opaque cursor from the previous page's `nextCursor`. */
@@ -11423,6 +11996,263 @@ export interface operations {
             404: components["responses"]["NotFound"];
             500: components["responses"]["DocumentFileUnavailable"];
             503: components["responses"]["StorageUnavailable"];
+        };
+    };
+    getStudyPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The staff view of the study pack. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStaffView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    editStudyPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackEditRequest"];
+            };
+        };
+        responses: {
+            /** @description Edits applied. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStaffView"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    buildStudyPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StudyPackBuildRequest"];
+            };
+        };
+        responses: {
+            /** @description New working revision (draft, or failed with its reason). */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStaffView"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    submitStudyPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Submitted. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStaffView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    reviewStudyPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Reviewed. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStaffView"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    getStudyPackOutline: {
+        parameters: {
+            query?: {
+                /** @description `approved` (default): the live pack. `working`: staff preview of the working revision. */
+                version?: components["parameters"]["StudyPackVersion"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The outline. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStudentOutline"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getStudyPackModule: {
+        parameters: {
+            query?: {
+                /** @description `approved` (default): the live pack. `working`: staff preview of the working revision. */
+                version?: components["parameters"]["StudyPackVersion"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+                moduleId: components["parameters"]["StudyPackModuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The module. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStudentModule"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    checkStudyPackAnswer: {
+        parameters: {
+            query?: {
+                /** @description `approved` (default): the live pack. `working`: staff preview of the working revision. */
+                version?: components["parameters"]["StudyPackVersion"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+                questionId: components["parameters"]["StudyPackQuestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description The result and explanations. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackAnswerResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     listQuizQuestions: {
