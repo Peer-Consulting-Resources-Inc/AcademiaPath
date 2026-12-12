@@ -129,13 +129,22 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
           {t.documents.brief.createHint}
         </p>
         <div className="flex flex-wrap items-center gap-2">
+          {/* Long badges wrap so the card never overflows a phone screen. */}
           {document.extraction.status === 'extracted' ? (
-            <Badge tone="success">{p.textExtracted(segmentCount(t, document.format, document.extraction.segmentCount))}</Badge>
+            <Badge tone="success" wrap>
+              {p.textExtracted(segmentCount(t, document.format, document.extraction.segmentCount))}
+            </Badge>
           ) : (
-            <Badge tone="warning">{p.noSelectableText}</Badge>
+            <Badge tone="warning" wrap>
+              {p.noSelectableText}
+            </Badge>
           )}
-          {document.extraction.truncated ? <Badge tone="warning">{p.truncated}</Badge> : null}
-          {staff && document.malwareScan.status === 'not_scanned' ? <Badge>{p.notScanned}</Badge> : null}
+          {document.extraction.truncated ? (
+            <Badge tone="warning" wrap>
+              {p.truncated}
+            </Badge>
+          ) : null}
+          {staff && document.malwareScan.status === 'not_scanned' ? <Badge wrap>{p.notScanned}</Badge> : null}
         </div>
         {note ? <p className="text-sm text-slate-600">{note}</p> : null}
       </Card>

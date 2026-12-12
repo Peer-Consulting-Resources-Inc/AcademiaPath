@@ -105,7 +105,16 @@ describe('study pack staff panel (AP-STUDY-01)', () => {
     const panel = page.getByTestId('study-pack-panel');
     await panel.getByText(ES.label, { exact: true }).waitFor();
     await panel.getByText(`${ES.working(1)} · ${ES.status.submitted}`).waitFor();
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal scrolling on a phone');
+    // No horizontal scrolling on a phone, also with 1 px wider letter spacing (fonts differ between machines).
+    for (const spacing of ['normal', '1px']) {
+      const overflowing = await page.evaluate((value) => {
+        document.body.style.letterSpacing = value;
+        const over = Array.from(document.querySelectorAll('body *')).filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1);
+        return over.filter((el) => !over.some((other) => other !== el && el.contains(other))).map((el) => (el.textContent ?? '').trim().slice(0, 60));
+      }, spacing);
+      assert.deepEqual(overflowing, [], `letter spacing ${spacing}: no horizontal scrolling on a phone`);
+    }
+    await page.evaluate(() => (document.body.style.letterSpacing = ''));
     await panel.getByRole('button', { name: ES.approve }).click();
     await panel.getByText(ES.liveLine(1)).waitFor();
     await panel.getByText(ES.approvedMessage(1)).waitFor();
