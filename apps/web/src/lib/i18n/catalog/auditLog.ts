@@ -8,7 +8,7 @@ export function auditGroupOf(action: AuditAction): AuditGroup {
   const prefix = action.split('.')[0]!;
   if (['account', 'auth', 'user'].includes(prefix)) return 'accounts';
   if (['program', 'program_manager', 'term', 'course', 'course_template', 'section', 'sections', 'enrollment', 'enrollments', 'group'].includes(prefix)) return 'academics';
-  if (['activity', 'quiz', 'resource_folder', 'rubric_template', 'document', 'storage'].includes(prefix)) return 'content';
+  if (['activity', 'quiz', 'resource_folder', 'rubric_template', 'document', 'storage', 'study_pack'].includes(prefix)) return 'content';
   if (['assignment', 'grade', 'grades', 'gradebook', 'grading_policy', 'certificate', 'certificate_policy', 'course_risk', 'course_risk_thresholds'].includes(prefix)) return 'assessment';
   if (prefix === 'audit_log') return 'audit';
   return 'communication';
@@ -118,6 +118,12 @@ const actionsEn: Record<AuditAction, string> = {
   'sections.reordered': 'Sections reordered',
   'storage.write_recovered': 'Stored file recovered',
   'storage.write_recovery_failed': 'Stored file recovery failed',
+  'study_pack.approved': 'Study pack approved',
+  'study_pack.built': 'Study pack built',
+  'study_pack.edited': 'Study pack edited',
+  'study_pack.regenerated': 'Study pack rebuilt',
+  'study_pack.returned': 'Study pack returned',
+  'study_pack.submitted': 'Study pack submitted for review',
   'term.created': 'Term created',
   'term.updated': 'Term updated',
   'user.created': 'User created',
@@ -231,6 +237,12 @@ const actionsEs: Record<AuditAction, string> = {
   'sections.reordered': 'Secciones reordenadas',
   'storage.write_recovered': 'Archivo almacenado recuperado',
   'storage.write_recovery_failed': 'Falló la recuperación de un archivo almacenado',
+  'study_pack.approved': 'Paquete de estudio aprobado',
+  'study_pack.built': 'Paquete de estudio generado',
+  'study_pack.edited': 'Paquete de estudio editado',
+  'study_pack.regenerated': 'Paquete de estudio regenerado',
+  'study_pack.returned': 'Paquete de estudio devuelto',
+  'study_pack.submitted': 'Paquete de estudio enviado a revisión',
   'term.created': 'Periodo creado',
   'term.updated': 'Periodo actualizado',
   'user.created': 'Usuario creado',

@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { SaxesParser, type SaxesTagNS } from 'saxes';
-import type { DocumentFormat, DocumentSegment } from '../db/schema/index.js';
+import type { DocumentFormat, DocumentSegment, DocumentStructure } from '../db/schema/index.js';
 import { DocumentRejection, EXTRACTION_LIMITS, FORMAT_NAMES, normalizeText } from './formats.js';
 import type { ZipArchive } from './zip.js';
 
@@ -105,15 +105,28 @@ function addSegment(collector: Collector, kind: DocumentSegment['kind'], label: 
  * Paragraph text of a WordprocessingML part: w:t runs, tabs and breaks. Deleted text (w:delText),
  * field instructions and the fallback copy inside markup-compatibility blocks are skipped.
  */
-function wordParagraphs(xml: Buffer, onParagraph: (text: string) => void) {
+function wordParagraphs(xml: Buffer, onParagraph: (text: string, headingLevel: number | null) => void) {
   const stack: string[] = [];
+  // AP-STUDY-01: the heading level of the paragraph being read, from its style (Heading 1…, Título 1…) or outline level.
+  const levels: Array<number | null> = [];
   let inText = 0;
   let skip = 0;
   parseXml(xml, {
     open(tag) {
       if (inNamespace(tag, NS.markupCompatibility, 'Fallback')) skip += 1;
       if (skip) return;
-      if (inNamespace(tag, NS.wordprocessing, 'p')) stack.push('');
+      if (inNamespace(tag, NS.wordprocessing, 'p')) {
+        stack.push('');
+        levels.push(null);
+      } else if (levels.length && inNamespace(tag, NS.wordprocessing, 'pStyle')) {
+        const style = attribute(tag, 'val', NS.wordprocessing) ?? '';
+        const match = /^(?:heading|t[ií]?tulo|titulo|überschrift)\s?([1-9])$/i.exec(style.replace(/\s+/g, ''));
+        if (match) levels[levels.length - 1] = Number(match[1]);
+        else if (/^title$/i.test(style)) levels[levels.length - 1] = 1;
+      } else if (levels.length && inNamespace(tag, NS.wordprocessing, 'outlineLvl')) {
+        const value = Number(attribute(tag, 'val', NS.wordprocessing));
+        if (Number.isInteger(value) && value >= 0 && value < 9) levels[levels.length - 1] ??= value + 1;
+      }
       else if (inNamespace(tag, NS.wordprocessing, 't')) inText += 1;
       else if (stack.length && (inNamespace(tag, NS.wordprocessing, 'tab') || inNamespace(tag, NS.wordprocessing, 'ptab'))) stack[stack.length - 1] += '\t';
       else if (stack.length && (inNamespace(tag, NS.wordprocessing, 'br') || inNamespace(tag, NS.wordprocessing, 'cr'))) stack[stack.length - 1] += '\n';
@@ -125,7 +138,7 @@ function wordParagraphs(xml: Buffer, onParagraph: (text: string) => void) {
       }
       if (skip) return;
       if (inNamespace(tag, NS.wordprocessing, 't')) inText -= 1;
-      else if (inNamespace(tag, NS.wordprocessing, 'p')) onParagraph(stack.pop() ?? '');
+      else if (inNamespace(tag, NS.wordprocessing, 'p')) onParagraph(stack.pop() ?? '', levels.pop() ?? null);
     },
     text(value) {
       if (!skip && inText > 0 && stack.length) stack[stack.length - 1] += value;
@@ -133,16 +146,21 @@ function wordParagraphs(xml: Buffer, onParagraph: (text: string) => void) {
   });
 }
 
-/** Text of one slide: a:t runs grouped into a:p paragraphs (one line each). */
-function slideText(xml: Buffer): string {
+/** Text of one slide: a:t runs grouped into a:p paragraphs (one line each), and (AP-STUDY-01) its title placeholder's text. */
+function slideText(xml: Buffer): { text: string; title: string | null } {
   const lines: string[] = [];
   let current: string | null = null;
   let inText = 0;
   let skip = 0;
+  // The shape being read: whether it is the title placeholder, and its text.
+  let shape: { title: boolean; text: string } | null = null;
+  let title: string | null = null;
   parseXml(xml, {
     open(tag) {
       if (inNamespace(tag, NS.markupCompatibility, 'Fallback')) skip += 1;
       if (skip) return;
+      if (inNamespace(tag, NS.presentation, 'sp')) shape = { title: false, text: '' };
+      else if (shape && inNamespace(tag, NS.presentation, 'ph') && /^(title|ctrTitle)$/.test(attribute(tag, 'type') ?? '')) shape.title = true;
       if (inNamespace(tag, NS.drawing, 'p')) current = '';
       else if (inNamespace(tag, NS.drawing, 't')) inText += 1;
       else if (current !== null && inNamespace(tag, NS.drawing, 'br')) current += '\n';
@@ -156,14 +174,18 @@ function slideText(xml: Buffer): string {
       if (inNamespace(tag, NS.drawing, 't')) inText -= 1;
       else if (inNamespace(tag, NS.drawing, 'p') && current !== null) {
         lines.push(current);
+        if (shape) shape.text += `${shape.text ? ' ' : ''}${current}`;
         current = null;
+      } else if (inNamespace(tag, NS.presentation, 'sp') && shape) {
+        if (shape.title && title === null && normalizeText(shape.text)) title = normalizeText(shape.text).replace(/\s+/g, ' ').slice(0, 300);
+        shape = null;
       }
     },
     text(value) {
       if (!skip && inText > 0 && current !== null) current += value;
     },
   });
-  return lines.join('\n');
+  return { text: lines.join('\n'), title };
 }
 
 const relsPathFor = (part: string) => posix.join(posix.dirname(part), '_rels', `${posix.basename(part)}.rels`);
@@ -202,19 +224,23 @@ async function slideParts(zip: ZipArchive, presentationPart: string): Promise<st
   return ids.map((id) => relationships.get(id)).filter((part): part is string => part !== undefined && zip.names.has(part));
 }
 
-export type ExtractedText = { segments: DocumentSegment[]; characterCount: number; truncated: boolean; detail: string | null };
+export type ExtractedText = { segments: DocumentSegment[]; characterCount: number; truncated: boolean; detail: string | null; structure?: DocumentStructure };
 
 export async function extractOfficeText(zip: ZipArchive, format: DocumentFormat, mainPart: string): Promise<ExtractedText> {
   const collector: Collector = { segments: [], characters: 0, truncated: false };
   let detail: string | null = null;
+  const headings: DocumentStructure['headings'] = [];
+  const slideTitles: DocumentStructure['slideTitles'] = [];
   if (format === 'docx') {
     const xml = await zip.read(mainPart);
     if (!xml) throw malformed();
     let paragraph = 0;
-    wordParagraphs(xml, (text) => {
+    wordParagraphs(xml, (text, level) => {
       if (!normalizeText(text)) return;
       paragraph += 1;
+      const before = collector.segments.length;
       addSegment(collector, 'paragraph', `Paragraph ${paragraph}`, text);
+      if (level !== null && collector.segments.length > before) headings.push({ segmentIndex: before, level });
     });
   } else if (format === 'pptx') {
     const slides = await slideParts(zip, mainPart);
@@ -224,11 +250,21 @@ export async function extractOfficeText(zip: ZipArchive, format: DocumentFormat,
     }
     for (const [index, part] of slides.slice(0, EXTRACTION_LIMITS.maxSlides).entries()) {
       const xml = await zip.read(part);
-      if (xml) addSegment(collector, 'slide', `Slide ${index + 1}`, slideText(xml));
+      if (!xml) continue;
+      const slide = slideText(xml);
+      const before = collector.segments.length;
+      addSegment(collector, 'slide', `Slide ${index + 1}`, slide.text);
+      if (slide.title && collector.segments.length > before) slideTitles.push({ segmentIndex: before, title: slide.title });
     }
     if (!detail && slides.length) detail = 'Slide text only (speaker notes, charts and images are not extracted).';
   } else {
     throw malformed(`${FORMAT_NAMES[format]} is not an Office Open XML format.`);
   }
-  return { segments: collector.segments, characterCount: collector.characters, truncated: collector.truncated, detail };
+  return {
+    segments: collector.segments,
+    characterCount: collector.characters,
+    truncated: collector.truncated,
+    detail,
+    structure: { version: 1, outline: [], lineHints: [], headings, slideTitles },
+  };
 }

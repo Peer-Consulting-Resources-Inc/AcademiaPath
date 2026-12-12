@@ -1,0 +1,184 @@
+/**
+ * AP-STUDY-01: the `rules-v1` study pack generator (the only implementation of StudyPackGenerator). Deterministic: the
+ * same input and generator version give byte-identical JSON (seeded ordering, no clock, no randomness, no network).
+ */
+import { createHash } from 'node:crypto';
+import { classifyHeadings, cleanDocument, linesOf } from './clean.js';
+import { buildBlocks, buildFlashcards, candidatesOf, extractTerms, pickSentences, readingCards, scorer, sentenceRecords, toItem, type SentenceRecord } from './content.js';
+import { buildQuestions, emptyRejections, QUALITY_GATES } from './questions.js';
+import { outlineChapters, structureDocument } from './structure.js';
+import { fold, seeded, wordCount } from './text.js';
+import {
+  PACK_LIMITS,
+  STUDY_PACK_SCHEMA_VERSION,
+  type KeyTerm,
+  type Module,
+  type ModuleFlag,
+  type PracticeTest,
+  type Section,
+  type StudyPack,
+  type StudyPackGenerator,
+  type StudyPackInput,
+} from './types.js';
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+const minutes = (words: number) => Math.max(1, Math.ceil(words / 200));
+
+/** Practice test sizes for `count` questions: 10 + 10, else two even halves of at least 5, else one test of 5–9. */
+export function practiceSizes(count: number): number[] {
+  if (count >= PACK_LIMITS.practiceQuestions * 2) return [PACK_LIMITS.practiceQuestions, PACK_LIMITS.practiceQuestions];
+  if (count >= PACK_LIMITS.minPracticeQuestions * 2) return [Math.ceil(count / 2), Math.floor(count / 2)];
+  if (count >= PACK_LIMITS.minPracticeQuestions) return [count];
+  return [];
+}
+
+function build(input: StudyPackInput): StudyPack {
+  const lines = linesOf(input.segments, input.structure);
+  classifyHeadings(lines, input.format, input.structure);
+  const chapterPages = outlineChapters(input.structure).map((entry) => entry.page);
+  const clean = cleanDocument(input, lines, chapterPages);
+  const structured = structureDocument(clean, input.structure, input.title);
+  const rejected = emptyRejections();
+
+  // First pass: blocks, cards and sentences of every section; key terms of every module.
+  const drafts = structured.modules.map((raw, moduleIndex) => {
+    const moduleId = `m${moduleIndex + 1}`;
+    let order = 0;
+    const sections = raw.sections.map((rawSection, sectionIndex) => {
+      const id = `${moduleId}s${sectionIndex + 1}`;
+      const { cards, blocks, words } = readingCards(buildBlocks(rawSection.paras), id);
+      const records = sentenceRecords(blocks, id, order);
+      order += records.length;
+      return { id, raw: rawSection, cards, blocks, words, records };
+    });
+    const terms: KeyTerm[] = extractTerms(sections.map((section) => ({ id: section.id, title: section.raw.title, blocks: section.blocks, records: section.records }))).map(
+      ({ bare: _bare, ...term }, index) => ({ ...term, id: `${moduleId}-term${index + 1}`, excluded: false, edited: false }),
+    );
+    return { moduleId, raw, sections, terms };
+  });
+  const packTerms = drafts.flatMap((draft) => draft.terms);
+
+  const modules: Module[] = drafts.map(({ moduleId, raw, sections, terms }, moduleIndex) => {
+    const records: SentenceRecord[] = sections.flatMap((section) => section.records);
+    const definitions = new Set(terms.filter((term) => !term.glossary).map((term) => term.quote));
+    const rank = scorer(records, definitions);
+    const [takeaway] = pickSentences(records, 1, rank);
+    const exclude = new Set(takeaway ? [fold(takeaway.text)] : []);
+    const moduleCount = clamp(Math.round(candidatesOf(records) / 10), PACK_LIMITS.moduleKeyPoints[0], PACK_LIMITS.moduleKeyPoints[1]);
+    const keyPoints = pickSentences(records, moduleCount, rank, exclude).map((record, index) => toItem(record, `${moduleId}-kp${index + 1}`));
+
+    const random = seeded(input.seed, moduleId);
+    const built = buildQuestions(moduleId, terms, packTerms, random);
+    for (const gate of QUALITY_GATES) rejected[gate] += built.rejected[gate];
+    const questions = built.questions;
+
+    // Quick checks: one question per section from that section (a term-for-definition question when there is one).
+    const used = new Set<string>();
+    const outSections: Section[] = sections.map((section) => {
+      const own = questions.filter((question) => question.sectionId === section.id && !used.has(question.id));
+      const check = own.find((question) => question.kind === 'term_for_definition') ?? own[0] ?? null;
+      if (check) used.add(check.id);
+      const count = clamp(Math.floor(candidatesOf(section.records) / 3), PACK_LIMITS.sectionKeyPoints[0], PACK_LIMITS.sectionKeyPoints[1]);
+      return {
+        id: section.id,
+        title: section.raw.title,
+        source: section.raw.source,
+        readingMinutes: minutes(section.words),
+        keyPoints: pickSentences(section.records, count, rank).map((record, index) => toItem(record, `${section.id}-kp${index + 1}`)),
+        cards: section.cards,
+        quickCheckId: check?.id ?? null,
+        excluded: false,
+        edited: false,
+      };
+    });
+
+    // Two practice tests with no question in both.
+    const practiceTests: PracticeTest[] = [];
+    let offset = 0;
+    practiceSizes(questions.length).forEach((size, index) => {
+      practiceTests.push({ id: `${moduleId}-pt${index + 1}`, questionIds: questions.slice(offset, offset + size).map((question) => question.id) });
+      offset += size;
+    });
+    const flags: ModuleFlag[] = [];
+    if (!terms.length) flags.push('no_terms');
+    if (questions.length < PACK_LIMITS.practiceQuestions * 2) flags.push('few_questions');
+    if (practiceTests.length === 1) flags.push('one_practice_test');
+    if (!practiceTests.length) flags.push('no_practice_test');
+
+    return {
+      id: moduleId,
+      number: moduleIndex + 1,
+      title: raw.title,
+      source: raw.source,
+      readingMinutes: minutes(sections.reduce((sum, section) => sum + section.words, 0)),
+      keyTakeaway: takeaway ? toItem(takeaway, `${moduleId}-kt`) : null,
+      keyPoints,
+      sections: outSections,
+      keyTerms: terms,
+      flashcards: buildFlashcards(terms, moduleId),
+      questions,
+      practiceTests,
+      bankIds: questions.map((question) => question.id),
+      flags,
+      excluded: false,
+      edited: false,
+    };
+  });
+
+  const bankSize = modules.reduce((sum, module) => sum + module.bankIds.length, 0);
+  const count = <T>(pick: (module: Module) => T[]) => modules.reduce((sum, module) => sum + pick(module).length, 0);
+  return {
+    schemaVersion: STUDY_PACK_SCHEMA_VERSION,
+    generator: rulesV1Generator.id,
+    generatorVersion: rulesV1Generator.version,
+    language: clean.language,
+    structureSource: structured.source,
+    modules,
+    mockExam: { questionCount: Math.min(PACK_LIMITS.mockExamMax, bankSize), timeLimitMinutes: PACK_LIMITS.mockExamMinutes, passPercent: PACK_LIMITS.mockExamPassPercent, bankSize },
+    removed: clean.removed,
+    stats: {
+      segments: input.segments.length,
+      pagesKept: clean.pagesKept,
+      pagesRemoved: clean.pagesRemoved,
+      linesRemoved: clean.linesRemoved,
+      modules: modules.length,
+      sections: count((module) => module.sections),
+      keyPoints: count((module) => [...module.keyPoints, ...module.sections.flatMap((section) => section.keyPoints)]),
+      terms: count((module) => module.keyTerms),
+      flashcards: count((module) => module.flashcards),
+      questions: bankSize,
+      quickChecks: modules.reduce((sum, module) => sum + module.sections.filter((section) => section.quickCheckId).length, 0),
+      practiceTests: count((module) => module.practiceTests),
+      rejected,
+    },
+  };
+}
+
+export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.0.0', build };
+
+export type StudyPackFailureCode = 'no_text' | 'no_content' | 'too_large';
+export class StudyPackBuildError extends Error {
+  constructor(
+    readonly code: StudyPackFailureCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export const FAILURE_MESSAGES: Record<StudyPackFailureCode, string> = {
+  no_text: 'The document has no selectable text, so no study pack can be built.',
+  no_content: 'No readable content was left after removing headers, contents pages and other noise.',
+  too_large: `The study pack would be larger than ${PACK_LIMITS.maxBytes / 1024 / 1024} MB.`,
+};
+
+/** Builds a pack and checks the size cap; the JSON is what gets stored (byte-identical for the same input). */
+export function buildStudyPack(input: StudyPackInput, generator: StudyPackGenerator = rulesV1Generator): { pack: StudyPack; json: string; bytes: number; sha256: string } {
+  if (!input.segments.length || !input.segments.some((segment) => wordCount(segment.text) > 0)) throw new StudyPackBuildError('no_text', FAILURE_MESSAGES.no_text);
+  const pack = generator.build(input);
+  if (!pack.modules.length) throw new StudyPackBuildError('no_content', FAILURE_MESSAGES.no_content);
+  const json = JSON.stringify(pack);
+  const bytes = Buffer.byteLength(json);
+  if (bytes > PACK_LIMITS.maxBytes) throw new StudyPackBuildError('too_large', FAILURE_MESSAGES.too_large);
+  return { pack, json, bytes, sha256: createHash('sha256').update(json).digest('hex') };
+}

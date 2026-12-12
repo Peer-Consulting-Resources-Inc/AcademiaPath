@@ -15,6 +15,7 @@ import type { Activity, DocumentDetail, DocumentSummary } from '@/lib/api/types'
 import { formatDateTimeOrDash, type Messages } from '@/lib/i18n/messages';
 import { DocumentDownloadLink } from './DocumentDownloadLink';
 import { formatBytes, segmentCount, segmentLabel } from './documentDisplay';
+import { StudyPackPanel } from './StudyPackPanel';
 
 type PanelState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; detail: DocumentDetail };
 
@@ -128,16 +129,28 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
           {t.documents.brief.createHint}
         </p>
         <div className="flex flex-wrap items-center gap-2">
+          {/* Long badges wrap so the card never overflows a phone screen. */}
           {document.extraction.status === 'extracted' ? (
-            <Badge tone="success">{p.textExtracted(segmentCount(t, document.format, document.extraction.segmentCount))}</Badge>
+            <Badge tone="success" wrap>
+              {p.textExtracted(segmentCount(t, document.format, document.extraction.segmentCount))}
+            </Badge>
           ) : (
-            <Badge tone="warning">{p.noSelectableText}</Badge>
+            <Badge tone="warning" wrap>
+              {p.noSelectableText}
+            </Badge>
           )}
-          {document.extraction.truncated ? <Badge tone="warning">{p.truncated}</Badge> : null}
-          {staff && document.malwareScan.status === 'not_scanned' ? <Badge>{p.notScanned}</Badge> : null}
+          {document.extraction.truncated ? (
+            <Badge tone="warning" wrap>
+              {p.truncated}
+            </Badge>
+          ) : null}
+          {staff && document.malwareScan.status === 'not_scanned' ? <Badge wrap>{p.notScanned}</Badge> : null}
         </div>
         {note ? <p className="text-sm text-slate-600">{note}</p> : null}
       </Card>
+
+      {/* AP-STUDY-01: staff only (students get the approved pack in the reader, Phase 2). */}
+      {staff ? <StudyPackPanel courseId={courseId} activityId={activity.id} /> : null}
 
       <Card as="section" aria-labelledby="summary-heading" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">

@@ -337,6 +337,13 @@
       "when": 1796924235100,
       "tag": "0047_fix_02_enrollment_activated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797071926791,
+      "tag": "0048_study_01_packs",
+      "breakpoints": true
     }
   ]
 }

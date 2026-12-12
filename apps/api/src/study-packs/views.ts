@@ -1,0 +1,93 @@
+/**
+ * AP-STUDY-01 student views of a study pack: excluded items left out (with the flashcards and questions of an excluded
+ * term), and questions without their answer key. Answers are checked one at a time by `checkAnswer`, which returns
+ * correctness and the explanations.
+ */
+import { PACK_LIMITS, type Module, type Question, type StudyPack, type TextItem } from './types.js';
+
+const studentItem = (item: TextItem) => ({ id: item.id, text: item.text, source: item.source, edited: item.edited });
+/** A question as students receive it: never `correct`, never `explanations`, never the term it is about. */
+export const studentQuestion = (question: Question) => ({ id: question.id, kind: question.kind, prompt: question.prompt, options: [...question.options], sectionId: question.sectionId, edited: question.edited });
+
+function visible(module: Module) {
+  const terms = module.keyTerms.filter((term) => !term.excluded);
+  const termIds = new Set(terms.map((term) => term.id));
+  const sections = module.sections.filter((section) => !section.excluded);
+  const questions = module.questions.filter((question) => !question.excluded && termIds.has(question.termId));
+  const questionIds = new Set(questions.map((question) => question.id));
+  const practiceTests = module.practiceTests
+    .map((test) => ({ id: test.id, questionIds: test.questionIds.filter((id) => questionIds.has(id)) }))
+    .filter((test) => test.questionIds.length);
+  const flashcards = module.flashcards.filter((card) => !card.excluded && termIds.has(card.termId));
+  return { terms, sections, questions, questionIds, practiceTests, flashcards };
+}
+
+const visibleModules = (pack: StudyPack) => pack.modules.filter((module) => !module.excluded);
+const edited = (module: Module) => module.edited;
+
+export function studentOutline(pack: StudyPack) {
+  const modules = visibleModules(pack).map((module) => {
+    const shown = visible(module);
+    return {
+      id: module.id,
+      number: module.number,
+      title: module.title,
+      readingMinutes: module.readingMinutes,
+      edited: edited(module),
+      sections: shown.sections.map((section) => ({ id: section.id, title: section.title, readingMinutes: section.readingMinutes, edited: section.edited })),
+      keyTermCount: shown.terms.length,
+      flashcardCount: shown.flashcards.length,
+      questionCount: shown.questions.length,
+      practiceTests: shown.practiceTests.map((test) => ({ id: test.id, questionCount: test.questionIds.length })),
+    };
+  });
+  const bank = modules.reduce((sum, module) => sum + module.questionCount, 0);
+  return {
+    language: pack.language,
+    generator: pack.generator,
+    generatorVersion: pack.generatorVersion,
+    modules,
+    mockExam: { questionCount: Math.min(pack.mockExam.questionCount || PACK_LIMITS.mockExamMax, bank), timeLimitMinutes: pack.mockExam.timeLimitMinutes, passPercent: pack.mockExam.passPercent },
+  };
+}
+
+export function studentModule(pack: StudyPack, moduleId: string) {
+  const module = visibleModules(pack).find((entry) => entry.id === moduleId);
+  if (!module) return null;
+  const shown = visible(module);
+  const byId = new Map(shown.questions.map((question) => [question.id, question]));
+  return {
+    id: module.id,
+    number: module.number,
+    title: module.title,
+    readingMinutes: module.readingMinutes,
+    edited: edited(module),
+    keyTakeaway: module.keyTakeaway && !module.keyTakeaway.excluded ? studentItem(module.keyTakeaway) : null,
+    keyPoints: module.keyPoints.filter((point) => !point.excluded).map(studentItem),
+    sections: shown.sections.map((section) => {
+      const check = section.quickCheckId ? byId.get(section.quickCheckId) : undefined;
+      return {
+        id: section.id,
+        title: section.title,
+        readingMinutes: section.readingMinutes,
+        edited: section.edited,
+        keyPoints: section.keyPoints.filter((point) => !point.excluded).map(studentItem),
+        cards: section.cards,
+        quickCheck: check ? studentQuestion(check) : null,
+      };
+    }),
+    keyTerms: shown.terms.map((term) => ({ id: term.id, term: term.term, definition: term.definition, source: term.source, example: term.example, edited: term.edited })),
+    flashcards: shown.flashcards.map((card) => ({ id: card.id, kind: card.kind, front: card.front, back: card.back, source: card.source, edited: card.edited })),
+    questions: shown.questions.map(studentQuestion),
+    practiceTests: shown.practiceTests,
+  };
+}
+
+/** Checks one answer; null when the question is not visible to students. */
+export function checkAnswer(pack: StudyPack, questionId: string, choice: number) {
+  for (const module of visibleModules(pack)) {
+    const question = visible(module).questions.find((entry) => entry.id === questionId);
+    if (question) return { questionId, correct: choice === question.correct, correctIndex: question.correct, explanations: question.explanations };
+  }
+  return null;
+}

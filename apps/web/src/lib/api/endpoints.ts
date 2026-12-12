@@ -1,5 +1,9 @@
 import { API_BASE, ApiError, apiRequest, apiUpload } from './client';
 import type {
+  StudyPackEdit,
+  StudyPackStaffView,
+  StudyPackStudentModule,
+  StudyPackStudentOutline,
   AuditLogEntryDetail,
   AuditLogFilters,
   AuditLogPage,
@@ -648,6 +652,20 @@ export const api = {
   refreshDocumentSummary: (courseId: string, activityId: string, csrfToken: string) =>
     apiRequest<DocumentDetail>('POST', `${activity(courseId, activityId)}/document/summaries`, { csrfToken }),
   /** Same-origin download link; the API checks the session and course access before sending the file. */
+  /** AP-STUDY-01: study pack of a document (staff view, with answers) and its review flow. */
+  getStudyPack: (courseId: string, activityId: string) => apiRequest<StudyPackStaffView>('GET', `${activity(courseId, activityId)}/study-pack`),
+  buildStudyPack: (courseId: string, activityId: string, restoredPages: number[] | undefined, csrfToken: string) =>
+    apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/study-pack/build`, { csrfToken, body: restoredPages ? { restoredPages } : {} }),
+  editStudyPack: (courseId: string, activityId: string, revision: number, edits: StudyPackEdit[], csrfToken: string) =>
+    apiRequest<StudyPackStaffView>('PATCH', `${activity(courseId, activityId)}/study-pack`, { csrfToken, body: { revision, edits } }),
+  submitStudyPack: (courseId: string, activityId: string, csrfToken: string) => apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/study-pack/submit`, { csrfToken }),
+  reviewStudyPack: (courseId: string, activityId: string, decision: 'approve' | 'return', comment: string, csrfToken: string) =>
+    apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/study-pack/review`, { csrfToken, body: comment ? { decision, comment } : { decision } }),
+  /** Student view (no answer keys); staff preview the working revision with `version: 'working'`. */
+  getStudyPackOutline: (courseId: string, activityId: string, version: 'approved' | 'working' = 'approved') =>
+    apiRequest<StudyPackStudentOutline>('GET', `${activity(courseId, activityId)}/study-pack/student?version=${version}`),
+  getStudyPackModule: (courseId: string, activityId: string, moduleId: string, version: 'approved' | 'working' = 'approved') =>
+    apiRequest<StudyPackStudentModule>('GET', `${activity(courseId, activityId)}/study-pack/student/modules/${encodeURIComponent(moduleId)}?version=${version}`),
   documentFileHref: (courseId: string, activityId: string) => `${API_BASE}${activity(courseId, activityId)}/document/file`,
   /**
    * AP-040B: the original file as a Blob, so a failed download (missing or corrupt stored file, storage unavailable)

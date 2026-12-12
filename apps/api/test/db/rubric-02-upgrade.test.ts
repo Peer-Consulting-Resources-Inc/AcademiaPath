@@ -69,7 +69,7 @@ describe('AP-RUBRIC-02 upgrade from 0041 (PostgreSQL)', { skip: testServerUrl ? 
   });
 
   it('applies 0042 on top of existing data, which stays unchanged', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 48, 'migrations 0000–0047');
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 49, 'migrations 0000–0048');
     assert.deepEqual(await snapshot(), before0042);
     assert.deepEqual(await raw('SELECT count(*)::int AS n FROM rubric_templates'), [{ n: 0 }]);
   });
@@ -107,7 +107,7 @@ describe('AP-RUBRIC-02 upgrade from 0041 (PostgreSQL)', { skip: testServerUrl ? 
     const shape = { columns: await columns(), constraints: await constraints(), indexes: await indexes(), scopes: await scopes() };
     const rows = await raw('SELECT * FROM rubric_templates ORDER BY id');
     await migrate(database.db, { migrationsFolder });
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 48);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 49);
     const statements = (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint');
     for (const statement of statements) await raw(statement);
     assert.deepEqual({ columns: await columns(), constraints: await constraints(), indexes: await indexes(), scopes: await scopes() }, shape);

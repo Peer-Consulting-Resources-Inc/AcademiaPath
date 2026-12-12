@@ -94,6 +94,8 @@ export const documentExtractionStatusEnum = pgEnum('document_extraction_status',
 /** Malware scanning hook result. No scanning service is connected yet, so uploads are `not_scanned`. */
 export const malwareScanStatusEnum = pgEnum('malware_scan_status', ['not_scanned', 'clean']);
 export const documentSummaryStatusEnum = pgEnum('document_summary_status', ['ready', 'insufficient_text']);
+/** AP-STUDY-01: a study pack revision's state (draft → submitted → approved; a newer approval supersedes the older). */
+export const studyPackStatusEnum = pgEnum('study_pack_status', ['draft', 'submitted', 'approved', 'superseded', 'failed']);
 
 export type SystemRole = (typeof systemRoleEnum.enumValues)[number];
 export type CourseRole = (typeof courseRoleEnum.enumValues)[number];
@@ -108,6 +110,7 @@ export type GradeSource = (typeof gradeSourceEnum.enumValues)[number];
 export type DocumentFormat = (typeof documentFormatEnum.enumValues)[number];
 export type DocumentExtractionStatus = (typeof documentExtractionStatusEnum.enumValues)[number];
 export type DocumentSummaryStatus = (typeof documentSummaryStatusEnum.enumValues)[number];
+export type StudyPackStatus = (typeof studyPackStatusEnum.enumValues)[number];
 
 /** The five AcademiaPath role categories: one system-level, four course-level. */
 export type RoleCategory = Extract<SystemRole, 'administrator'> | CourseRole;

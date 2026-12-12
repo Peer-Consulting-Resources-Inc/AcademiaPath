@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.51.0
+  version: 0.52.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -302,6 +302,8 @@ tags:
     description: Course-grounded tutor (local mock provider) and usage
   - name: Documents
     description: Uploaded course documents, extracted text and mock summaries
+  - name: Study packs
+    description: Study packs built from course documents by fixed rules (no generative AI), with staff review
   - name: SCORM
     description: SCORM package inspection (dry run; SCORM import and playback are not available yet)
   - name: Common Cartridge
@@ -3255,6 +3257,336 @@ paths:
           $ref: "#/components/responses/DocumentFileUnavailable"
         "503":
           $ref: "#/components/responses/StorageUnavailable"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack:
+    get:
+      operationId: getStudyPack
+      summary: Study pack of a document, staff view (AP-STUDY-01)
+      description: |
+        Requires `content.viewUnapproved` (staff) or the administrator role. A study pack is built from the document
+        by fixed rules (generator `rules-v1`, no generative AI, no external service): cleaned text split into modules
+        and sections, key points, key terms, flashcards, a quick check per section, two practice tests per module and a
+        question bank for the mock exam. Every sentence is the document's own wording with its source page.
+
+        `working` is the revision staff work on (`draft`, `submitted`, or `failed` with `failure` and no pack), with
+        the full pack including answers, explanations, removed pages and quality stats. `live` is the approved
+        revision students see (its pack is not repeated here; preview it with the student view). A regenerated pack is
+        a new draft revision; the approved one stays live until the new one is approved. `permissions` says what the
+        caller may do now (`review` is false for the person who submitted the revision).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200":
+          description: The staff view of the study pack.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStaffView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: editStudyPack
+      summary: Edit or exclude items of the draft study pack
+      description: |
+        Requires `content.edit` or the administrator role. Applies up to 200 edits to the `draft` working revision
+        (`409 STUDY_PACK_NOT_EDITABLE` otherwise; `409 STUDY_PACK_STALE` when `revision` is not the working
+        revision). Each edit names an item by `target` and `id`: rename a module or section (`title`), rewrite a key
+        point (`text`), a key term (`term`, `definition`), a flashcard (`front`, `back`) or a question (`prompt`,
+        four distinct `options`, `correct`), or exclude/include it (`excluded`). Rewritten items are marked
+        `edited` ("edited by the course team"); excluded items are hidden from students. Unknown ids or fields
+        that do not apply to the target are refused (`422 STUDY_PACK_EDIT_INVALID`); a pack over 2 MB is refused
+        (`422 STUDY_PACK_TOO_LARGE`). Audited as `study_pack.edited` (ids and field names only).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackEditRequest"
+      responses:
+        "200":
+          description: Edits applied.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStaffView"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/build:
+    post:
+      operationId: buildStudyPack
+      summary: Build (retry or regenerate) the study pack
+      description: |
+        Requires `content.edit` or the administrator role. Builds a new working revision from the document's stored
+        extracted text (the original file is not read again). It replaces a `draft` or `failed` working revision
+        (staff edits are not carried over); a `submitted` one must be reviewed first (`409`). `restoredPages` lists
+        pages (or slides) that the cleaning rules removed and staff want kept; when omitted, the current working
+        revision's restored pages are kept. A failed build is stored as a `failed` revision with its reason and
+        never affects the document. The approved revision stays live. Rate limited per person (`429`). Audited as
+        `study_pack.regenerated`.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackBuildRequest"
+      responses:
+        "201":
+          description: New working revision (draft, or failed with its reason).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStaffView"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/submit:
+    post:
+      operationId: submitStudyPack
+      summary: Submit the draft study pack for review
+      description: |
+        Requires `content.submit` or the administrator role. Only a `draft` working revision can be submitted
+        (`409 INVALID_REVIEW_STATE`). Send no request body. Audited as `study_pack.submitted`.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200":
+          description: Submitted.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStaffView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/review:
+    post:
+      operationId: reviewStudyPack
+      summary: Approve or return the submitted study pack
+      description: |
+        Requires `content.review` or the administrator role. Only a `submitted` revision can be reviewed
+        (`409 INVALID_REVIEW_STATE`). The person who submitted it cannot approve it (`403 SELF_REVIEW_NOT_ALLOWED`).
+        Returning needs a comment (`422 REVIEW_COMMENT_REQUIRED`) and makes the revision a `draft` again. Approving
+        makes it the live pack students see; the previously approved revision becomes `superseded`. Audited as
+        `study_pack.approved` or `study_pack.returned`.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackReviewRequest"
+      responses:
+        "200":
+          description: Reviewed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStaffView"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student:
+    get:
+      operationId: getStudyPackOutline
+      summary: Study pack outline, student view
+      description: |
+        The approved study pack of a document as students see it: modules and sections with reading times and
+        counts, no answers. Same access rules as reading the document: students only for approved, visible documents
+        in open sections (`403 SECTION_LOCKED` while a prerequisite locks the section). `404 STUDY_PACK_NOT_AVAILABLE`
+        when no approved pack exists. Staff may preview the working revision with `version=working`; for anyone
+        else `working` is not found. Excluded items are left out.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - $ref: "#/components/parameters/StudyPackVersion"
+      responses:
+        "200":
+          description: The outline.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStudentOutline"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/modules/{moduleId}:
+    get:
+      operationId: getStudyPackModule
+      summary: One module of the study pack, student view
+      description: |
+        One module (the student view is paginated per module): key takeaway, key points, sections with reading cards
+        and their quick check, key terms, flashcards, practice tests and questions. Questions carry the prompt and
+        four options only: never the correct option or the explanations (check an answer with the check endpoint).
+        Same access rules as the outline.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - $ref: "#/components/parameters/StudyPackModuleId"
+        - $ref: "#/components/parameters/StudyPackVersion"
+      responses:
+        "200":
+          description: The module.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStudentModule"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/questions/{questionId}/check:
+    post:
+      operationId: checkStudyPackAnswer
+      summary: Check one answer to a study pack question
+      description: |
+        The server checks the chosen option and returns whether it is correct, the correct option and an explanation
+        for every option (the correct one quotes its source sentence and page; each wrong one gives that option's own
+        definition). Nothing is stored and nothing is graded. Same access rules as the outline; rate limited per
+        person like the guided tutor's practice check (`429`).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - $ref: "#/components/parameters/StudyPackQuestionId"
+        - $ref: "#/components/parameters/StudyPackVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackAnswerRequest"
+      responses:
+        "200":
+          description: The result and explanations.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackAnswerResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/courses/{id}/activities/{activityId}/questions:
     get:
       operationId: listQuizQuestions
@@ -8061,6 +8393,28 @@ paths:
           $ref: "#/components/responses/Forbidden"
 components:
   parameters:
+    StudyPackVersion:
+      name: version
+      in: query
+      description: "`approved` (default): the live pack. `working`: staff preview of the working revision."
+      schema:
+        type: string
+        enum: [approved, working]
+        default: approved
+    StudyPackModuleId:
+      name: moduleId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^m[0-9]{1,2}$"
+    StudyPackQuestionId:
+      name: questionId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^m[0-9]{1,2}-q[0-9]{1,3}$"
     Limit:
       name: limit
       in: query
@@ -11518,6 +11872,907 @@ components:
             True when the quoted text is incomplete: cut at a word boundary (ending with "…"), or, for an
             `excerpts_only` block, interrupted where a running header, footer or page number was removed ("…" on
             that side). Sentences interrupted that way are never quoted as sentences.
+    StudyPackSource:
+      type: object
+      description: Where an item comes from (the extraction's own labels). `page` is the page or slide number; null for DOCX paragraphs.
+      required: [segmentIndex, label, page]
+      additionalProperties: false
+      properties:
+        segmentIndex:
+          type: integer
+        label:
+          type: string
+        page:
+          type: [integer, "null"]
+    StudyPackTextItem:
+      type: object
+      required: [id, text, source, excluded, edited]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        text:
+          type: string
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+        excluded:
+          type: boolean
+        edited:
+          type: boolean
+          description: Rewritten by the course team.
+    StudyPackBlock:
+      description: |
+        A block of a reading card. `paragraph` and `heading` carry `text`; `bullets` and `steps` carry `items` (strings);
+        `cards` ("Term: description" lists of 2–6 items) and `comparison` ("A vs B") carry `items` with a title and a
+        text; `table` carries `header` and `rows`.
+      oneOf:
+        - $ref: "#/components/schemas/StudyPackTextBlock"
+        - $ref: "#/components/schemas/StudyPackListBlock"
+        - $ref: "#/components/schemas/StudyPackCardsBlock"
+        - $ref: "#/components/schemas/StudyPackTableBlock"
+    StudyPackTextBlock:
+      type: object
+      required: [id, kind, text, source]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [paragraph, heading]
+        text:
+          type: string
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+    StudyPackListBlock:
+      type: object
+      required: [id, kind, items, source]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [bullets, steps]
+        items:
+          type: array
+          items:
+            type: string
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+    StudyPackCardsBlock:
+      type: object
+      required: [id, kind, items, source]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [cards, comparison]
+        items:
+          type: array
+          items:
+            type: object
+            required: [title, text]
+            additionalProperties: false
+            properties:
+              title:
+                type: string
+              text:
+                type: string
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+    StudyPackTableBlock:
+      type: object
+      required: [id, kind, header, rows, source]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [table]
+        header:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            type: array
+            items:
+              type: string
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+    StudyPackReadingCard:
+      type: object
+      description: Consecutive blocks of one section, at most 120 words unless a single block is longer.
+      required: [id, words, blocks]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        words:
+          type: integer
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackBlock"
+    StudyPackExample:
+      type: object
+      required: [text, source]
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+    StudyPackKeyTerm:
+      type: object
+      required: [id, term, definition, quote, source, sectionId, example, glossary, excluded, edited]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        term:
+          type: string
+        definition:
+          type: string
+        quote:
+          type: string
+          description: The full sentence (or glossary line) the definition comes from.
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+        sectionId:
+          type: string
+        example:
+          oneOf:
+            - $ref: "#/components/schemas/StudyPackExample"
+            - type: "null"
+        glossary:
+          type: boolean
+        excluded:
+          type: boolean
+        edited:
+          type: boolean
+    StudyPackFlashcardKind:
+      type: string
+      enum: [term, definition, cloze, example]
+    StudyPackFlashcard:
+      type: object
+      required: [id, kind, termId, front, back, source, excluded, edited]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          $ref: "#/components/schemas/StudyPackFlashcardKind"
+        termId:
+          type: string
+        front:
+          type: string
+        back:
+          type: string
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+        excluded:
+          type: boolean
+        edited:
+          type: boolean
+    StudyPackQuestionKind:
+      type: string
+      description: "The interface phrases the frame: which term matches this definition, which definition matches this term, which term completes this sentence."
+      enum: [term_for_definition, definition_for_term, cloze]
+    StudyPackOptionExplanation:
+      type: object
+      required: [term, quote, source]
+      additionalProperties: false
+      properties:
+        term:
+          type: [string, "null"]
+        quote:
+          type: string
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+    StudyPackQuestion:
+      type: object
+      description: A multiple-choice question with exactly four options and one correct (staff view only).
+      required: [id, kind, prompt, options, correct, explanations, termId, sectionId, source, excluded, edited]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          $ref: "#/components/schemas/StudyPackQuestionKind"
+        prompt:
+          type: string
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            type: string
+        correct:
+          type: integer
+          minimum: 0
+          maximum: 3
+        explanations:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/StudyPackOptionExplanation"
+        termId:
+          type: string
+        sectionId:
+          type: string
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+        excluded:
+          type: boolean
+        edited:
+          type: boolean
+    StudyPackPracticeTest:
+      type: object
+      required: [id, questionIds]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        questionIds:
+          type: array
+          items:
+            type: string
+    StudyPackSection:
+      type: object
+      required: [id, title, source, readingMinutes, keyPoints, cards, quickCheckId, excluded, edited]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        title:
+          type: [string, "null"]
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+        readingMinutes:
+          type: integer
+        keyPoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackTextItem"
+        cards:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackReadingCard"
+        quickCheckId:
+          type: [string, "null"]
+        excluded:
+          type: boolean
+        edited:
+          type: boolean
+    StudyPackModuleFlag:
+      type: string
+      description: Shown to staff when a module could not yield enough good material (nothing is padded).
+      enum: [few_questions, no_terms, one_practice_test, no_practice_test]
+    StudyPackModule:
+      type: object
+      required: [id, number, title, source, readingMinutes, keyTakeaway, keyPoints, sections, keyTerms, flashcards, questions, practiceTests, bankIds, flags, excluded, edited]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        number:
+          type: integer
+        title:
+          type: string
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+        readingMinutes:
+          type: integer
+        keyTakeaway:
+          oneOf:
+            - $ref: "#/components/schemas/StudyPackTextItem"
+            - type: "null"
+        keyPoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackTextItem"
+        sections:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackSection"
+        keyTerms:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackKeyTerm"
+        flashcards:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackFlashcard"
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackQuestion"
+        practiceTests:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackPracticeTest"
+        bankIds:
+          type: array
+          items:
+            type: string
+        flags:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackModuleFlag"
+        excluded:
+          type: boolean
+        edited:
+          type: boolean
+    StudyPackRemovalReason:
+      type: string
+      enum: [header_footer, page_number, toc, front_matter, back_matter, contact, legal, marketing]
+    StudyPackRemoval:
+      type: object
+      description: A removed page (restorable) or removed lines; repeated headers, footers and page numbers are listed once with their count.
+      required: [scope, reason, source, sample, count]
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          enum: [page, line]
+        reason:
+          $ref: "#/components/schemas/StudyPackRemovalReason"
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+        sample:
+          type: string
+        count:
+          type: integer
+    StudyPackStats:
+      type: object
+      required: [segments, pagesKept, pagesRemoved, linesRemoved, modules, sections, keyPoints, terms, flashcards, questions, quickChecks, practiceTests, rejected]
+      additionalProperties: false
+      properties:
+        segments:
+          type: integer
+        pagesKept:
+          type: integer
+        pagesRemoved:
+          type: integer
+        linesRemoved:
+          type: integer
+        modules:
+          type: integer
+        sections:
+          type: integer
+        keyPoints:
+          type: integer
+        terms:
+          type: integer
+        flashcards:
+          type: integer
+        questions:
+          type: integer
+        quickChecks:
+          type: integer
+        practiceTests:
+          type: integer
+        rejected:
+          type: object
+          description: Questions rejected by each quality gate.
+          required: [too_few_distractors, answer_in_prompt, distractor_in_prompt, duplicate_option, negative_wording, length_mismatch, duplicate_question]
+          additionalProperties: false
+          properties:
+            too_few_distractors:
+              type: integer
+            answer_in_prompt:
+              type: integer
+            distractor_in_prompt:
+              type: integer
+            duplicate_option:
+              type: integer
+            negative_wording:
+              type: integer
+            length_mismatch:
+              type: integer
+            duplicate_question:
+              type: integer
+    StudyPackMockExam:
+      type: object
+      required: [questionCount, timeLimitMinutes, passPercent, bankSize]
+      additionalProperties: false
+      properties:
+        questionCount:
+          type: integer
+        timeLimitMinutes:
+          type: integer
+        passPercent:
+          type: integer
+        bankSize:
+          type: integer
+    StudyPack:
+      type: object
+      description: |
+        Versioned study pack JSON (schema version 1). Generator-neutral: `rules-v1` builds it today; another generator
+        would fill the same schema. No timestamps; the same file and generator version give the same pack.
+      required: [schemaVersion, generator, generatorVersion, language, structureSource, modules, mockExam, removed, stats]
+      additionalProperties: false
+      properties:
+        schemaVersion:
+          type: integer
+          enum: [1]
+        generator:
+          type: string
+        generatorVersion:
+          type: string
+        language:
+          type: string
+          enum: [en, es]
+        structureSource:
+          type: string
+          enum: [outline, headings, single]
+        modules:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/StudyPackModule"
+        mockExam:
+          $ref: "#/components/schemas/StudyPackMockExam"
+        removed:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackRemoval"
+        stats:
+          $ref: "#/components/schemas/StudyPackStats"
+    StudyPackStatus:
+      type: string
+      enum: [draft, submitted, approved, superseded, failed]
+    StudyPackFailureCode:
+      type: string
+      enum: [no_text, no_content, too_large, timeout, error]
+    StudyPackRevision:
+      type: object
+      required: [id, revision, status, generator, generatorVersion, buildMs, packBytes, failure, restoredPages, createdAt, updatedAt, createdByUserId, submittedAt, submittedByUserId, reviewedAt, reviewedByUserId, reviewComment, stats, pack]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+        status:
+          $ref: "#/components/schemas/StudyPackStatus"
+        generator:
+          type: string
+        generatorVersion:
+          type: string
+        buildMs:
+          type: [integer, "null"]
+        packBytes:
+          type: [integer, "null"]
+        failure:
+          oneOf:
+            - type: object
+              required: [code, message]
+              additionalProperties: false
+              properties:
+                code:
+                  $ref: "#/components/schemas/StudyPackFailureCode"
+                message:
+                  type: string
+            - type: "null"
+        restoredPages:
+          type: array
+          items:
+            type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        createdByUserId:
+          type: string
+          format: uuid
+        submittedAt:
+          type: [string, "null"]
+          format: date-time
+        submittedByUserId:
+          type: [string, "null"]
+          format: uuid
+        reviewedAt:
+          type: [string, "null"]
+          format: date-time
+        reviewedByUserId:
+          type: [string, "null"]
+          format: uuid
+        reviewComment:
+          type: [string, "null"]
+        stats:
+          oneOf:
+            - $ref: "#/components/schemas/StudyPackStats"
+            - type: "null"
+        pack:
+          description: The full pack (working revision only; null for a failed build and for `live`).
+          oneOf:
+            - $ref: "#/components/schemas/StudyPack"
+            - type: "null"
+    StudyPackStaffView:
+      type: object
+      required: [activityId, documentId, working, live, permissions]
+      additionalProperties: false
+      properties:
+        activityId:
+          type: string
+          format: uuid
+        documentId:
+          type: string
+          format: uuid
+        working:
+          oneOf:
+            - $ref: "#/components/schemas/StudyPackRevision"
+            - type: "null"
+        live:
+          oneOf:
+            - $ref: "#/components/schemas/StudyPackRevision"
+            - type: "null"
+        permissions:
+          type: object
+          required: [edit, submit, review]
+          additionalProperties: false
+          properties:
+            edit:
+              type: boolean
+            submit:
+              type: boolean
+            review:
+              type: boolean
+    StudyPackBuildRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        restoredPages:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+            maximum: 100000
+    StudyPackEdit:
+      type: object
+      required: [target, id]
+      additionalProperties: false
+      properties:
+        target:
+          type: string
+          enum: [module, section, keyPoint, term, flashcard, question]
+        id:
+          type: string
+          maxLength: 40
+        excluded:
+          type: boolean
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        term:
+          type: string
+          minLength: 1
+          maxLength: 120
+        definition:
+          type: string
+          minLength: 1
+          maxLength: 600
+        front:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        back:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            type: string
+            minLength: 1
+            maxLength: 600
+        correct:
+          type: integer
+          minimum: 0
+          maximum: 3
+    StudyPackEditRequest:
+      type: object
+      required: [revision, edits]
+      additionalProperties: false
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+        edits:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/StudyPackEdit"
+    StudyPackReviewRequest:
+      type: object
+      required: [decision]
+      additionalProperties: false
+      properties:
+        decision:
+          type: string
+          enum: [approve, return]
+        comment:
+          type: string
+          maxLength: 2000
+    StudyPackStudentItem:
+      type: object
+      required: [id, text, source, edited]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        text:
+          type: string
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+        edited:
+          type: boolean
+    StudyPackStudentQuestion:
+      type: object
+      description: A question without its answer key (no correct option, no explanations).
+      required: [id, kind, prompt, options, sectionId, edited]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          $ref: "#/components/schemas/StudyPackQuestionKind"
+        prompt:
+          type: string
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            type: string
+        sectionId:
+          type: string
+        edited:
+          type: boolean
+    StudyPackStudentOutline:
+      type: object
+      required: [activityId, version, revision, generator, generatorVersion, language, modules, mockExam]
+      additionalProperties: false
+      properties:
+        activityId:
+          type: string
+          format: uuid
+        version:
+          type: string
+          enum: [approved, working]
+        revision:
+          type: integer
+        generator:
+          type: string
+        generatorVersion:
+          type: string
+        language:
+          type: string
+          enum: [en, es]
+        modules:
+          type: array
+          items:
+            type: object
+            required: [id, number, title, readingMinutes, edited, sections, keyTermCount, flashcardCount, questionCount, practiceTests]
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+              number:
+                type: integer
+              title:
+                type: string
+              readingMinutes:
+                type: integer
+              edited:
+                type: boolean
+              sections:
+                type: array
+                items:
+                  type: object
+                  required: [id, title, readingMinutes, edited]
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                    title:
+                      type: [string, "null"]
+                    readingMinutes:
+                      type: integer
+                    edited:
+                      type: boolean
+              keyTermCount:
+                type: integer
+              flashcardCount:
+                type: integer
+              questionCount:
+                type: integer
+              practiceTests:
+                type: array
+                items:
+                  type: object
+                  required: [id, questionCount]
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                    questionCount:
+                      type: integer
+        mockExam:
+          type: object
+          required: [questionCount, timeLimitMinutes, passPercent]
+          additionalProperties: false
+          properties:
+            questionCount:
+              type: integer
+            timeLimitMinutes:
+              type: integer
+            passPercent:
+              type: integer
+    StudyPackStudentModule:
+      type: object
+      required: [activityId, version, revision, module]
+      additionalProperties: false
+      properties:
+        activityId:
+          type: string
+          format: uuid
+        version:
+          type: string
+          enum: [approved, working]
+        revision:
+          type: integer
+        module:
+          type: object
+          required: [id, number, title, readingMinutes, edited, keyTakeaway, keyPoints, sections, keyTerms, flashcards, questions, practiceTests]
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+            number:
+              type: integer
+            title:
+              type: string
+            readingMinutes:
+              type: integer
+            edited:
+              type: boolean
+            keyTakeaway:
+              oneOf:
+                - $ref: "#/components/schemas/StudyPackStudentItem"
+                - type: "null"
+            keyPoints:
+              type: array
+              items:
+                $ref: "#/components/schemas/StudyPackStudentItem"
+            sections:
+              type: array
+              items:
+                type: object
+                required: [id, title, readingMinutes, edited, keyPoints, cards, quickCheck]
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                  title:
+                    type: [string, "null"]
+                  readingMinutes:
+                    type: integer
+                  edited:
+                    type: boolean
+                  keyPoints:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StudyPackStudentItem"
+                  cards:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StudyPackReadingCard"
+                  quickCheck:
+                    oneOf:
+                      - $ref: "#/components/schemas/StudyPackStudentQuestion"
+                      - type: "null"
+            keyTerms:
+              type: array
+              items:
+                type: object
+                required: [id, term, definition, source, example, edited]
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                  term:
+                    type: string
+                  definition:
+                    type: string
+                  source:
+                    $ref: "#/components/schemas/StudyPackSource"
+                  example:
+                    oneOf:
+                      - $ref: "#/components/schemas/StudyPackExample"
+                      - type: "null"
+                  edited:
+                    type: boolean
+            flashcards:
+              type: array
+              items:
+                type: object
+                required: [id, kind, front, back, source, edited]
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                  kind:
+                    $ref: "#/components/schemas/StudyPackFlashcardKind"
+                  front:
+                    type: string
+                  back:
+                    type: string
+                  source:
+                    $ref: "#/components/schemas/StudyPackSource"
+                  edited:
+                    type: boolean
+            questions:
+              type: array
+              items:
+                $ref: "#/components/schemas/StudyPackStudentQuestion"
+            practiceTests:
+              type: array
+              items:
+                $ref: "#/components/schemas/StudyPackPracticeTest"
+    StudyPackAnswerRequest:
+      type: object
+      required: [choice]
+      additionalProperties: false
+      properties:
+        choice:
+          type: integer
+          minimum: 0
+          maximum: 3
+    StudyPackAnswerResult:
+      type: object
+      required: [questionId, correct, correctIndex, explanations]
+      additionalProperties: false
+      properties:
+        questionId:
+          type: string
+        correct:
+          type: boolean
+        correctIndex:
+          type: integer
+          minimum: 0
+          maximum: 3
+        explanations:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/StudyPackOptionExplanation"
     DocumentStudyBrief:
       type: object
       required: [activityId, courseId, title, version, generator, document, brief]
@@ -14594,6 +15849,12 @@ components:
         - sections.reordered
         - storage.write_recovered
         - storage.write_recovery_failed
+        - study_pack.approved
+        - study_pack.built
+        - study_pack.edited
+        - study_pack.regenerated
+        - study_pack.returned
+        - study_pack.submitted
         - term.created
         - term.updated
         - user.created
