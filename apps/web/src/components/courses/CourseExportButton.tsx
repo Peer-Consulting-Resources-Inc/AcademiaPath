@@ -22,12 +22,16 @@ function saveFile(blob: Blob, fileName: string) {
   URL.revokeObjectURL(url);
 }
 
+/** Where a course action is shown: on the course banner, or as a row of the banner's "More" menu (AP-STUDY-04). */
+export type CourseActionTone = 'banner' | 'menu';
+export const menuRowClass =
+  'flex w-full items-center rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-800 hover:bg-slate-100 hover:text-brand-700 disabled:opacity-60';
+
 /**
- * AP-038A / AP-038C1E: downloads the server-built course content package (JSON) or the course archive (ZIP with the
- * document files). Nothing is assembled in the browser. Shown to content authors and administrators; the API decides
- * who may export.
+ * AP-038A: downloads the server-built course content package (JSON). Nothing is assembled in the browser. Shown to
+ * content authors and administrators; the API decides who may export.
  */
-export function CourseExportButton({ courseId }: { courseId: string }) {
+export function CourseExportButton({ courseId, tone = 'banner' }: { courseId: string; tone?: CourseActionTone }) {
   const { t } = useLocale();
   const { handleUnauthorized } = useSession();
   const [state, setState] = useState<{ status: 'idle' | 'busy' | 'done' } | { status: 'failed'; message: string }>({ status: 'idle' });
@@ -46,13 +50,16 @@ export function CourseExportButton({ courseId }: { courseId: string }) {
   };
 
   return (
-    <div className="flex basis-full flex-col items-start gap-2" data-course-export>
-      <div className="flex flex-wrap gap-2">
+    <div className={tone === 'menu' ? 'w-full space-y-2' : 'flex flex-col items-start gap-2'} data-course-export>
+      {tone === 'menu' ? (
+        <button type="button" className={menuRowClass} onClick={() => void download()} disabled={state.status === 'busy'}>
+          {state.status === 'busy' ? t.courses.exporting : t.courses.exportContent}
+        </button>
+      ) : (
         <Button variant="inverse" size="sm" onClick={() => void download()} disabled={state.status === 'busy'}>
           {state.status === 'busy' ? t.courses.exporting : t.courses.exportContent}
         </Button>
-        <CourseArchiveButton courseId={courseId} />
-      </div>
+      )}
       {state.status === 'done' ? (
         <Alert tone="success" className="max-w-2xl">
           {t.courses.exportDone}
@@ -72,7 +79,7 @@ export function CourseExportButton({ courseId }: { courseId: string }) {
  * request is cancelled if the page is left. Errors are described from the API's problem code and follow EN/ES
  * switches while shown; a response that is not a ZIP is reported as a failure, never saved.
  */
-function CourseArchiveButton({ courseId }: { courseId: string }) {
+export function CourseArchiveButton({ courseId, tone = 'banner' }: { courseId: string; tone?: CourseActionTone }) {
   const { t } = useLocale();
   const { handleUnauthorized } = useSession();
   const [busy, setBusy] = useState(false);
@@ -101,17 +108,23 @@ function CourseArchiveButton({ courseId }: { courseId: string }) {
   };
 
   return (
-    <>
-      <Button variant="inverse" size="sm" onClick={() => void download()} disabled={busy} aria-describedby={failure ? 'course-archive-status' : undefined} data-course-archive-export>
-        {busy ? t.courses.exportingArchive : t.courses.exportArchive}
-      </Button>
+    <div className={tone === 'menu' ? 'w-full space-y-2' : 'flex flex-col items-start gap-2'}>
+      {tone === 'menu' ? (
+        <button type="button" className={menuRowClass} onClick={() => void download()} disabled={busy} aria-describedby={failure ? 'course-archive-status' : undefined} data-course-archive-export>
+          {busy ? t.courses.exportingArchive : t.courses.exportArchive}
+        </button>
+      ) : (
+        <Button variant="inverse" size="sm" onClick={() => void download()} disabled={busy} aria-describedby={failure ? 'course-archive-status' : undefined} data-course-archive-export>
+          {busy ? t.courses.exportingArchive : t.courses.exportArchive}
+        </Button>
+      )}
       {done || failure ? (
-        <div id="course-archive-status" className="basis-full" data-course-archive-status={failure ? 'error' : 'done'}>
+        <div id="course-archive-status" data-course-archive-status={failure ? 'error' : 'done'}>
           <Alert tone={failure ? 'error' : 'success'} className="max-w-2xl">
             {failure ?? t.courses.exportArchiveDone}
           </Alert>
         </div>
       ) : null}
-    </>
+    </div>
   );
 }

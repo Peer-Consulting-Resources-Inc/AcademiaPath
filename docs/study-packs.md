@@ -93,36 +93,45 @@ Table `study_packs` (migration 0048): one row per revision; statuses `draft`, `s
 Audit actions: `study_pack.built`, `.regenerated`, `.edited`, `.submitted`, `.approved`, `.returned` (ids, counts and
 field names only; never document text).
 
-**Reader (Phase 2).** Route `/courses/{id}/activities/{activityId}/study` (`?section=m1s2`, `?segment=N` opens the
-section holding that page, staff `?version=working` previews the draft; notes and progress are not saved in a preview).
-Migration 0049 adds `study_pack_progress` (sections read, resume section; one row per reader and activity) and
-`study_pack_notes` (private, 1–5,000 characters, one per reader and section; never audited, never shown to anyone else,
-staff included). Endpoints under `…/study-pack/student/me`: `GET` (own progress), `PUT sections/{sectionId}`
-(`{read}`), `PUT position` (`{sectionId}`), `GET notes?moduleId=`, `PUT notes/{sectionId}` (blank removes); writes are
-limited to 120 per minute per person. Outline sections carry `segmentIndex`. `GET …/document` has `studyPack`
-(`{revision}` of the approved pack, or null): with it, students get no segments and no summary (the reader replaces
-them; the file stays downloadable, tutor and brief links to `#segment-N` open the reader); staff keep both. The font
-(Plus Jakarta Sans, variable) comes from `next/font/google` at build time and is served by the app, study pages only.
+**Reader (Phase 2).** Route `/courses/{id}/activities/{activityId}/study` (`?section=m1s2`; `?segment=N` opens the
+section holding that page; staff `?version=working` previews the draft, saving nothing). Migration 0049:
+`study_pack_progress` (sections read, resume section) and `study_pack_notes` (private, 1–5,000 characters per section;
+never audited or shown to anyone else, staff included). Under `…/study-pack/student/me`: `GET`, `PUT
+sections/{sectionId}` (`{read}`), `PUT position`, `GET notes?moduleId=`, `PUT notes/{sectionId}` (blank removes); writes
+120 per minute per person. With an approved pack (`GET …/document` `studyPack`), students get no segments and no
+summary (`#segment-N` links open the reader); staff keep both. Font: Plus Jakarta Sans (variable, SIL OFL), bundled in
+`apps/web/src/fonts/` and loaded with `next/font/local` (Phase 4; builds download nothing; Latin subset).
 
 **Practice (Phase 3).** Routes `…/study/flashcards?module=m1`, `…/study/practice?module=m1&test=m1-pt1`,
 `…/study/exam`, reached by the Read · Flashcards · Practice · Mock exam tabs of the top bar. All ungraded. Migration 0050
 adds `study_pack_card_states` (box 1–5, due date, mistakes, last result; one row per reader, activity and card) and
 `study_pack_attempts` (question ids, answers `{choice, flagged}`, deadline, score; at most one unfinished attempt per
-reader, activity, kind, mode and test). Rules (`practice.ts`): a new card counts as box 1; "I knew it" moves it up a box
-(max 5), "Not yet" back to box 1 with a mistake; due again after 0, 1, 3, 7, 14 days; Due today = no state or due by
-the server's clock; My mistakes = last answer "Not yet". Practice tests and the mock exam's practice mode check each
+reader, activity, kind, mode and test). Rules (`practice.ts`): a new card counts as box 1; "Got it" moves it up a box
+(max 5), "Again" back to box 1 with a mistake; due again after 0, 1, 3, 7, 14 days; Due today = no state or due by
+the server's clock; My mistakes = last answer "Again", or the term last answered wrong in a final practice/mock answer
+and not "Got it" since (Phase 4; one attempt's wrong answer wins). Practice tests and the mock exam's practice mode check each
 answer when given (then it is final); exam mode reveals nothing until the end, answers change and can be flagged, and
 the server keeps the 60-minute deadline (30 s grace; an attempt read or answered later is finished as timed out; the
 page finishes it at zero). Mock questions: modules take turns, each term once before any repeats, a fresh draw per
-attempt; the count is a staff edit on the draft (target `mockExam`, `questionCount` 1–100, reviewed like any edit;
-default min(40, bank)). Scores come from the server; unanswered = wrong; pass mark for the mock only. Module states in
+attempt; staff settings on the draft, reviewed like any edit (target `mockExam`: `questionCount` 1–100, default
+min(40, bank); Phase 4: `timeLimitMinutes` 5–240, default 60; `passPercent` 1–100, default 65). Scores come from the server; unanswered = wrong; pass mark for the mock only. Module states in
 `GET …/me` `modules`: Not started · Reading · Practising (a practice test finished) · Mastered (every section read and
-a practice score ≥80 %). Endpoints under `…/study-pack/student/me`: `GET flashcards?moduleId=`, `PUT
-flashcards/{cardId}` (`{known}`), `POST attempts` (`{kind: practice, testId}` or `{kind: mock, mode}`, `restart`;
-resumes an open attempt; 30 per 10 min), `GET attempts?kind=`, `GET attempts/{attemptId}`, `PUT
-attempts/{attemptId}/answers/{questionId}` (`{choice, flagged}`), `POST attempts/{attemptId}/finish`; reviews, answers
-and finishing 120 per minute per person. Card states and attempts are the reader's own: never audited, never shown to
-anyone else.
+a practice score ≥80 %). Under `…/student/me`: `GET flashcards?moduleId=`, `PUT flashcards/{cardId}`, `POST attempts`
+(`{kind: practice, testId}` or `{kind: mock, mode}`, `restart`; resumes an open one; 30 per 10 min), `GET attempts`,
+`GET attempts/{id}`, `PUT attempts/{id}/answers/{questionId}` (`{choice, flagged}`), `POST attempts/{id}/finish` (120 per
+minute). Card states and attempts are the reader's own: never audited, never shown to anyone else.
+
+**Home and insights (Phase 4).** `GET /courses/{id}/study-packs/me`: the caller's own summary of each approved pack they
+may read (≤20, course order; module states, sections read, flashcards due, where to continue). It feeds the course
+home's module overview (students: light banner without buttons, "2 / 7 modules mastered", Start/Continue) and the home
+page's "What's next" (next live class = next course event, with Join once open; next deadline; flashcards due; module to
+continue), above My courses cards with one action each, Coming up and Announcements (no Community panel). Staff banners
+show three actions, the rest under "More". `GET …/study-pack/insights` (`progress.viewAll`; the staff view's
+`permissions.insights`): per module, active students who started and mastered it, practised, the average best practice
+score and the 5 most-missed questions with option counts (final answers only, no names). Polish: the white floating top
+bar on every page; a quick check marks its section read; a key term asks the study assistant; practice shows "3/10
+answered", letter circles and "See in the reader". Study pack routes send `Cache-Control: no-store`; progress writes
+create the row before locking it (concurrent first writes no longer lose a read section).
 
 ## Quality gates (every phase)
 
@@ -133,15 +142,9 @@ caps, rate limits; browser tests from Phase 2. Synthetic fixtures only.
 
 ## Phases (one PR each; start the next only after "Phase N merged, continue")
 
-1. **AP-STUDY-01 pipeline and staff review** — A–I, migration, contract, staff endpoints, staff panel on the document
-   page (status, stats, removed pages + Restore, preview, edit/exclude, rebuild, submit/approve/return), this doc.
-2. **AP-STUDY-02 student reader** — EN/ES, phone-first, keyboard-accessible, prefers-reduced-motion; white floating top
-   bar; ~760 px column; self-hosted variable font via next/font (no runtime Google calls); outline with read ticks,
-   key takeaway, cards revealing on scroll (fade + 8 px rise, ~200 ms), key-term popovers, quick checks, Mark read,
-   private notes with autosave, resume at last section; study assistant side panel; with an approved pack, students no
-   longer see raw extracted text or the old summary (staff still do).
-3. **AP-STUDY-03 flashcards, practice, mock exam** — 3D flip, Space/arrows, Leitner boxes 1–5, Due today, shuffle, My
-   mistakes; practice one question at a time (ungraded); mock exam (count default min(40, bank), 60 min, 65 %; exam
-   and practice modes; ungraded); mastery = all sections read and a practice score ≥80 %.
-4. **AP-STUDY-04 home, insights, polish** — module overview in the course home (Not started · Reading · Practising ·
-   Mastered) with overall progress; staff insights per module.
+Throughout: EN/ES, phone-first, keyboard, `prefers-reduced-motion`; ~760 px column; cards reveal on scroll (fade + 8 px
+rise, ~200 ms); navy only for primary buttons and the key takeaway on student pages.
+1. **AP-STUDY-01 pipeline and staff review** — A–I, migration, contract, staff panel, review flow, this doc.
+2. **AP-STUDY-02 student reader** — see "Reader".
+3. **AP-STUDY-03 flashcards, practice, mock exam** — see "Practice".
+4. **AP-STUDY-04 home, insights, polish** — see "Home and insights"; runbook and rehearsal (UC5) updated; EN/ES wording.

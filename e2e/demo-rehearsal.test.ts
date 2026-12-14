@@ -14,7 +14,9 @@
  *   UC4. a live online session with "Crear Google Meet automáticamente"; the student sees "Unirse a Google Meet",
  *        starting soon;
  *   UC5. after the session, its recording is imported and the student is notified; "Buscar grabaciones ahora"; a PDF
- *        and a DOCX with the extractive summary, the study brief and the guided tutor quoting the approved notes;
+ *        and a DOCX with the extractive summary, the study brief and the guided tutor quoting the approved notes; the
+ *        PDF's study pack reviewed and approved, started by the student from the course home and shown in "Lo que
+ *        sigue", and the course team's insights;
  *   UC6. the student sees the rubric levels, submits; the instructor grades by levels and points, the server computes
  *        9 / 10 (18.0 / 20); nothing is visible to the student until the grades are released;
  *   UC7. at-risk report, course communication pages, the audit log entries of this rehearsal's own approvals,
@@ -477,7 +479,7 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
     });
   });
 
-  it('UC5. the recording is imported after the session and the student is notified; documents with summary, study brief and tutor', async () => {
+  it('UC5. the recording is imported after the session and the student is notified; documents with summary, study brief, tutor and study pack', async () => {
     const s = ES.communications.calendar.session;
     // The session took place: move it into the past (kept within today in Lima, so the calendar's default window still
     // shows it), and the (fake) Google reports its recording.
@@ -581,6 +583,51 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await answer.locator('blockquote', { hasText: 'responsable y un resultado medible' }).first().waitFor({ timeout: 15_000 });
       assert.equal(await answer.getByText(t.notFound, { exact: true }).count(), 0, 'found in the approved material');
       await shot(page, 'uc5-tutor');
+      assert.deepEqual(await leaks(page, 'es'), []);
+      await close(page);
+    });
+    // AP-STUDY-04: the PDF's study pack, built at upload, goes through its own review; students then study it from the
+    // course home and their home page, and the course team sees insights per module.
+    const sp = ES.studyPacks;
+    await step('UC5. the instructor submits the PDF\'s study pack and the design team approves it', async () => {
+      for (const [role, button, done] of [
+        ['instructor', sp.submit, sp.submitted],
+        ['reviewer', sp.approve, null],
+      ] as const) {
+        const page = await open(role, `/courses/${ids.course}/activities/${ids.pdf}`);
+        const panel = page.getByTestId('study-pack-panel');
+        await panel.getByRole('button', { name: button, exact: true }).click();
+        if (done) await panel.getByText(done).waitFor();
+        else await panel.getByText(sp.liveLine(1)).waitFor();
+        assert.deepEqual(await leaks(page, 'es'), [], role);
+        await close(page);
+      }
+    });
+    await step('UC5. the student starts the study pack from the course home and sees it on the home page', async () => {
+      const page = await open('student', `/courses/${ids.course}`);
+      const overview = page.getByTestId('course-study-packs');
+      await overview.getByRole('heading', { name: sp.home.heading }).waitFor();
+      await overview.getByText(sp.label).first().waitFor();
+      assert.equal(sp.label, 'Paquete de estudio — creado a partir del documento con reglas fijas, sin IA generativa · revisado por el equipo del curso');
+      await shot(page, 'uc5-course-study-pack');
+      await follow(page, () => overview.getByRole('link', { name: new RegExp(`^${sp.home.start}`) }).click(), /\/study\?section=/);
+      await page.getByTestId('reader-section').waitFor();
+      await shot(page, 'uc5-study-reader');
+      await follow(page, () => page.getByRole('navigation', { name: sp.tabs.label }).getByRole('link', { name: sp.tabs.exam }).click(), /\/study\/exam$/);
+      await page.getByTestId('mock-exam').waitFor();
+      assert.deepEqual(await leaks(page, 'es'), []);
+      await follow(page, () => page.locator('[data-top-bar]').getByRole('link', { name: ES.nav.home, exact: true }).click(), /\/dashboard$/);
+      const next = page.getByTestId('whats-next');
+      await next.getByRole('heading', { name: ES.dashboard.whatsNext.heading }).waitFor();
+      await next.getByTestId('continue-module').getByRole('link', { name: new RegExp(`^${sp.home.continue}`) }).waitFor();
+      await shot(page, 'uc5-home-whats-next');
+      await close(page);
+    });
+    await step('UC5. the instructor sees the study pack insights per module', async () => {
+      const page = await open('instructor', `/courses/${ids.course}/activities/${ids.pdf}`);
+      const insights = page.getByTestId('study-pack-insights');
+      await insights.getByRole('heading', { name: sp.insights.heading }).waitFor();
+      await insights.locator('[data-insight-module]').first().waitFor();
       assert.deepEqual(await leaks(page, 'es'), []);
       await close(page);
     });

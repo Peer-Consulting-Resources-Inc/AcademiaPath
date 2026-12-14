@@ -64,7 +64,7 @@ export function StudyTopBar({
   const percent = total ? Math.round((read / total) * 100) : 0;
   const tabs: StudyTab[] = ['read', 'flashcards', 'practice', 'exam'];
   return (
-    <div className="sticky top-[4.75rem] z-30 space-y-2 rounded-2xl bg-white/95 px-3 py-2 shadow-lg ring-1 ring-slate-200 backdrop-blur" data-testid="reader-top-bar">
+    <div className="sticky top-[5.5rem] z-30 space-y-2 rounded-2xl bg-white/95 px-3 py-2 shadow-lg ring-1 ring-slate-200 backdrop-blur" data-testid="reader-top-bar">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Link href={`/courses/${courseId}/activities/${activityId}`} className={buttonClasses({ variant: 'ghost', size: 'sm', className: 'shrink-0' })}>
           <span aria-hidden="true">←</span>

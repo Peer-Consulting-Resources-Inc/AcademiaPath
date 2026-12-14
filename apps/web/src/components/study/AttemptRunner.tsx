@@ -12,6 +12,7 @@ import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { StudyPackAttempt } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
+import { studyHref } from './chrome';
 import { ExplanationList, OPTION_LETTERS } from './shared';
 
 type Answer = StudyPackAttempt['answers'][number];
@@ -68,6 +69,7 @@ export function AttemptRunner({
   const question = attempt.questions[index]!;
   const answer: Answer = attempt.answers.find((entry) => entry.questionId === question.id) ?? { questionId: question.id, choice: null, flagged: false, feedback: null };
   const unanswered = attempt.answers.filter((entry) => entry.choice === null).length;
+  const answeredCount = total - unanswered;
   const flaggedCount = attempt.answers.filter((entry) => entry.flagged).length;
 
   const reload = useCallback(async () => {
@@ -201,11 +203,17 @@ export function AttemptRunner({
                 {moduleTitles.get(question.moduleId) ?? ''}
               </span>
             </h2>
+            <span className="text-xs text-slate-500" data-testid="attempt-answered">
+              {p.answeredOf(answeredCount, total)}
+            </span>
             {!feedbackMode ? (
               <Button size="sm" variant={answer.flagged ? 'primary' : 'ghost'} aria-pressed={answer.flagged} onClick={() => void save(question.id, answer.choice, !answer.flagged)}>
                 {answer.flagged ? `⚑ ${e.flagged}` : `⚐ ${e.flag}`}
               </Button>
             ) : null}
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+            <div className="h-full rounded-full bg-brand-600" style={{ width: `${total ? Math.round((answeredCount / total) * 100) : 0}%` }} />
           </div>
           <fieldset className="space-y-2" disabled={pending || (feedbackMode && answer.feedback !== null)}>
             <legend className="text-sm text-slate-600">
@@ -219,28 +227,31 @@ export function AttemptRunner({
               return (
                 <label
                   key={optionIndex}
-                  className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50/50 has-[:checked]:ring-1 has-[:checked]:ring-brand-600 has-[:disabled]:cursor-default"
+                  className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3 text-[0.95rem] text-slate-800 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50/50 has-[:checked]:ring-1 has-[:checked]:ring-brand-600 has-[:disabled]:cursor-default sm:py-3.5"
                 >
-                  <input
-                    type="radio"
-                    name={`${id}-${question.id}`}
-                    value={optionIndex}
-                    checked={chosen === optionIndex}
-                    onChange={() => {
-                      if (feedbackMode) {
-                        setSelection(optionIndex);
-                        setMissing(false);
-                      } else {
-                        void save(question.id, optionIndex, answer.flagged);
-                      }
-                    }}
-                    className="mt-1"
-                  />
-                  <span>
-                    <span className="font-semibold">{OPTION_LETTERS[optionIndex]}. </span>
-                    <span lang={language} className="break-words">
-                      {option}
+                  {/* A letter circle: the radio itself, drawn as a circle, with its letter laid over it. */}
+                  <span className="relative flex h-8 w-8 shrink-0">
+                    <input
+                      type="radio"
+                      name={`${id}-${question.id}`}
+                      value={optionIndex}
+                      checked={chosen === optionIndex}
+                      onChange={() => {
+                        if (feedbackMode) {
+                          setSelection(optionIndex);
+                          setMissing(false);
+                        } else {
+                          void save(question.id, optionIndex, answer.flagged);
+                        }
+                      }}
+                      className="peer h-8 w-8 cursor-pointer appearance-none rounded-full border border-slate-300 bg-white checked:border-brand-600 checked:bg-brand-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 disabled:cursor-default"
+                    />
+                    <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm font-semibold text-slate-700 peer-checked:text-white">
+                      {OPTION_LETTERS[optionIndex]}
                     </span>
+                  </span>
+                  <span lang={language} className="min-w-0 break-words">
+                    {option}
                   </span>
                 </label>
               );
@@ -254,6 +265,9 @@ export function AttemptRunner({
                   {answer.feedback.correct ? t.studyPacks.reader.correct : t.studyPacks.reader.incorrect}
                 </p>
                 <ExplanationList options={question.options} result={answer.feedback} choice={answer.choice} language={language} />
+                <Link href={studyHref(courseId, activityId, 'read', `?section=${encodeURIComponent(question.sectionId)}`)} className="inline-block text-sm font-medium text-brand-700 hover:underline">
+                  {p.seeInReader}
+                </Link>
               </div>
             ) : null}
           </div>
@@ -363,6 +377,8 @@ export function AttemptRunner({
 
 /** The score of a finished attempt, the pass mark for a mock exam, the score per module, and every question to review. */
 export function AttemptResult({
+  courseId,
+  activityId,
   attempt,
   language,
   moduleTitles,
@@ -371,6 +387,8 @@ export function AttemptResult({
   backHref,
   backLabel,
 }: {
+  courseId: string;
+  activityId: string;
   attempt: StudyPackAttempt;
   language: 'en' | 'es';
   moduleTitles: Map<string, string>;
@@ -397,7 +415,7 @@ export function AttemptResult({
         </h2>
         {attempt.timedOut ? <Alert tone="info">{e.timeUp}</Alert> : null}
         <p className="text-4xl font-bold text-slate-900 tabular-nums" data-testid="attempt-percent">
-          {result.percent} %
+          {t.studyPacks.percent(result.percent)}
         </p>
         <p className="text-slate-700">{p.score(result.correctCount, result.total, result.percent)}</p>
         {mock && attempt.passPercent !== null ? (
@@ -452,6 +470,9 @@ export function AttemptResult({
                   {question.prompt}
                 </p>
                 {answer?.feedback ? <ExplanationList options={question.options} result={answer.feedback} choice={answer.choice} language={language} /> : null}
+                <Link href={studyHref(courseId, activityId, 'read', `?section=${encodeURIComponent(question.sectionId)}`)} className="inline-block text-sm font-medium text-brand-700 hover:underline">
+                  {p.seeInReader}
+                </Link>
               </li>
             );
           })}

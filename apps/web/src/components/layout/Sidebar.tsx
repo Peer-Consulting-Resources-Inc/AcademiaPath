@@ -14,8 +14,8 @@ export function Sidebar() {
   if (!model || model.sections.length === 0) return null;
   return (
     <aside className="on-dark relative hidden w-64 shrink-0 bg-forest-900 lg:block">
-      {/* One scrolling column below the sticky header. */}
-      <div className="sticky top-16 flex h-[calc(100vh-4rem)] flex-col overflow-y-auto">
+      {/* One scrolling column below the floating header (0.75 rem margin + 4 rem bar + 0.75 rem gap). */}
+      <div className="sticky top-[5.5rem] flex h-[calc(100vh-5.5rem)] flex-col overflow-y-auto">
         <nav aria-label={t.nav.main} className="px-3 py-6">
           <NavLinks idPrefix="sidebar-nav" />
         </nav>

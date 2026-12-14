@@ -19,8 +19,8 @@ type Data = { feed: AnnouncementPage; unread: UnreadCount; calendar: Calendar };
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; data: Data };
 
 /**
- * Dashboard panel (every role): the newest announcements the caller may read, the unread count and the next
- * two weeks of events and due dates. Everything is filtered by the API; this only displays it.
+ * Dashboard panel (every role): Coming up (the next two weeks of events and due dates), then the newest announcements
+ * the caller may read with the unread count. Everything is filtered by the API; this only displays it.
  */
 export function DashboardCommunications({ user }: { user: CurrentUser }) {
   const { t, locale } = useLocale();
@@ -70,6 +70,35 @@ export function DashboardCommunications({ user }: { user: CurrentUser }) {
       </div>
       <div aria-hidden="true" className="accent-rule w-24" />
       <div className="grid gap-4 md:grid-cols-2">
+        <Card as="section" aria-labelledby="upcoming-events" className="space-y-3">
+          <h3 id="upcoming-events" className="flex items-center gap-2 text-lg font-semibold text-brand-600">
+            <Icon name="calendar" className="h-5 w-5 shrink-0 text-gold-600" />
+            {d.upcoming}
+          </h3>
+          {state.status === 'loading' ? (
+            <p className="text-sm text-slate-600">{t.common.loading}</p>
+          ) : state.status === 'error' ? (
+            <p className="text-sm text-slate-600">{t.common.loadError}</p>
+          ) : upcoming.length === 0 ? (
+            <p className="text-sm text-slate-600">{d.noEvents}</p>
+          ) : (
+            <ul className="divide-y divide-slate-200/70">
+              {upcoming.map((entry) => (
+                <li key={entry.key} className="border-l-2 border-gold-400/70 py-2 pl-3" data-dashboard-upcoming={entry.title}>
+                  <p className="text-xs font-semibold text-olive">
+                    {entry.source}
+                    {entry.cancelled ? ` · ${c.cancelled}` : ''}
+                  </p>
+                  <p className={`font-medium break-words text-slate-900 ${entry.cancelled ? 'line-through' : ''}`}>{entry.title}</p>
+                  <p className="text-xs text-slate-500">{entry.when}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link href="/calendar" className="text-sm font-medium text-brand-700 hover:underline">
+            {d.viewAll}
+          </Link>
+        </Card>
         <Card as="section" aria-labelledby="recent-announcements" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 id="recent-announcements" className="flex items-center gap-2 text-lg font-semibold text-brand-600">
@@ -106,35 +135,6 @@ export function DashboardCommunications({ user }: { user: CurrentUser }) {
             </ul>
           )}
           <Link href="/announcements" className="text-sm font-medium text-brand-700 hover:underline">
-            {d.viewAll}
-          </Link>
-        </Card>
-        <Card as="section" aria-labelledby="upcoming-events" className="space-y-3">
-          <h3 id="upcoming-events" className="flex items-center gap-2 text-lg font-semibold text-brand-600">
-            <Icon name="calendar" className="h-5 w-5 shrink-0 text-gold-600" />
-            {d.upcoming}
-          </h3>
-          {state.status === 'loading' ? (
-            <p className="text-sm text-slate-600">{t.common.loading}</p>
-          ) : state.status === 'error' ? (
-            <p className="text-sm text-slate-600">{t.common.loadError}</p>
-          ) : upcoming.length === 0 ? (
-            <p className="text-sm text-slate-600">{d.noEvents}</p>
-          ) : (
-            <ul className="divide-y divide-slate-200/70">
-              {upcoming.map((entry) => (
-                <li key={entry.key} className="border-l-2 border-gold-400/70 py-2 pl-3" data-dashboard-upcoming={entry.title}>
-                  <p className="text-xs font-semibold text-olive">
-                    {entry.source}
-                    {entry.cancelled ? ` · ${c.cancelled}` : ''}
-                  </p>
-                  <p className={`font-medium break-words text-slate-900 ${entry.cancelled ? 'line-through' : ''}`}>{entry.title}</p>
-                  <p className="text-xs text-slate-500">{entry.when}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Link href="/calendar" className="text-sm font-medium text-brand-700 hover:underline">
             {d.viewAll}
           </Link>
         </Card>

@@ -87,7 +87,7 @@ function MockExam({ base, courseId, activityId, onFinished }: { base: StudyBase;
       <section aria-labelledby={`${id}-heading`} className="mx-auto max-w-[1040px] space-y-4" data-testid="mock-exam">
         {header}
         {attempt.status === 'finished' ? (
-          <AttemptResult
+          <AttemptResult courseId={courseId} activityId={activityId}
             attempt={attempt}
             language={language}
             moduleTitles={moduleTitles}
@@ -147,7 +147,7 @@ function MockExam({ base, courseId, activityId, onFinished }: { base: StudyBase;
           </div>
           {last && last.percent !== null && last.passPercent !== null ? (
             <p className="text-sm text-slate-600" data-testid="mock-last-result">
-              {e.resultHeading}: {last.percent} % · {last.passed ? e.passed(last.passPercent) : e.notPassed(last.passPercent)}
+              {e.resultHeading}: {t.studyPacks.percent(last.percent)} · {last.passed ? e.passed(last.passPercent) : e.notPassed(last.passPercent)}
             </p>
           ) : null}
         </div>

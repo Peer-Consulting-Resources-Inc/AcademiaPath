@@ -5,6 +5,8 @@ import type {
   StudyPackAttemptSummary,
   StudyPackCardState,
   StudyPackCardStateList,
+  StudyPackCourseSummary,
+  StudyPackInsights,
   StudyPackAnswerResult,
   StudyPackNote,
   StudyPackNoteList,
@@ -692,6 +694,10 @@ export const api = {
   saveStudyPackNote: (courseId: string, activityId: string, sectionId: string, body: string, csrfToken: string) =>
     apiRequest<StudyPackNote>('PUT', `${activity(courseId, activityId)}/study-pack/student/me/notes/${encodeURIComponent(sectionId)}`, { csrfToken, body: { body } }),
   /** AP-STUDY-03: flashcards (Leitner), practice tests and the mock exam; ungraded, the caller's own only. */
+  /** AP-STUDY-04: the caller's own summary of each approved study pack of a course (home and course home). */
+  myCourseStudyPacks: (courseId: string) => apiRequest<StudyPackCourseSummary>('GET', `/courses/${encodeURIComponent(courseId)}/study-packs/me`),
+  /** AP-STUDY-04: the course team's insights per module (teaching staff and administrators). */
+  getStudyPackInsights: (courseId: string, activityId: string) => apiRequest<StudyPackInsights>('GET', `${activity(courseId, activityId)}/study-pack/insights`),
   listStudyPackCards: (courseId: string, activityId: string, moduleId: string) =>
     apiRequest<StudyPackCardStateList>('GET', `${activity(courseId, activityId)}/study-pack/student/me/flashcards?moduleId=${encodeURIComponent(moduleId)}`),
   reviewStudyPackCard: (courseId: string, activityId: string, cardId: string, known: boolean, csrfToken: string) =>

@@ -28,7 +28,7 @@ export function SessionControls() {
   if (session.status === 'loading') return null;
   if (session.status === 'unauthenticated') {
     return (
-      <Link href="/login" className={buttonClasses({ variant: 'inverse', size: 'sm' })}>
+      <Link href="/login" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
         {t.common.signIn}
       </Link>
     );
@@ -100,10 +100,10 @@ function ProfileMenu({ user }: { user: CurrentUser }) {
         aria-controls={PROFILE_MENU_ID}
         aria-label={t.nav.accountMenu(name)}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-10 items-center gap-1.5 rounded-full pr-1 text-white hover:bg-white/10"
+        className="flex h-10 items-center gap-1.5 rounded-full pr-1 text-slate-600 hover:bg-slate-100"
         data-profile-button
       >
-        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-sm font-bold text-brand-600 ring-1 ring-gold-300">
+        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">
           {`${user.givenName.charAt(0)}${user.familyName.charAt(0)}`.toUpperCase()}
         </span>
         <svg viewBox="0 0 20 20" fill="currentColor" className="hidden h-4 w-4 sm:block" aria-hidden="true">

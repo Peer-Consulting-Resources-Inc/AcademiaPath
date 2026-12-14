@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { segmentLabel } from '@/components/documents/documentDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { Badge } from '@/components/ui/Badge';
@@ -130,10 +130,17 @@ export function linkTerms(texts: Array<[string, string]>, terms: ReaderTerm[]): 
   return out;
 }
 
+/**
+ * AP-STUDY-04: lets a key term's popover ask the study assistant about the term (null where the assistant is not
+ * offered: staff previews, or readers who may not use it).
+ */
+export const AskAssistantContext = createContext<((question: string) => void) | null>(null);
+
 /** A key term in running text: a button that shows its definition (Escape or a click elsewhere closes it). */
 export function TermButton({ term, text }: { term: ReaderTerm; text: string }) {
   const { t } = useLocale();
   const r = t.studyPacks.reader;
+  const askAssistant = useContext(AskAssistantContext);
   const [open, setOpen] = useState(false);
   const id = useId();
   const wrapper = useRef<HTMLSpanElement>(null);
@@ -183,11 +190,26 @@ export function TermButton({ term, text }: { term: ReaderTerm; text: string }) {
               {term.example.text}
             </span>
           ) : null}
-          <span className="mt-2 flex items-center justify-between gap-2">
+          <span className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-slate-500">{t.studyPacks.source(term.sourceLabel)}</span>
-            <button type="button" onClick={() => setOpen(false)} className="rounded px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50">
-              {r.close}
-            </button>
+            <span className="flex gap-1">
+              {askAssistant ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    askAssistant(r.askAbout(term.term));
+                  }}
+                  className="rounded px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50"
+                  data-testid="ask-assistant"
+                >
+                  {r.askAssistant}
+                </button>
+              ) : null}
+              <button type="button" onClick={() => setOpen(false)} className="rounded px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50">
+                {r.close}
+              </button>
+            </span>
           </span>
         </span>
       ) : null}

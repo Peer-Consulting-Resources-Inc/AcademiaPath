@@ -51,10 +51,13 @@ async function snapshot() {
   return { sections, activities, student: await apiGet<unknown>('student', `/courses/${course.courseId}/sections?limit=100`) };
 }
 
-async function open(role: Role, locale: Locale, width = 1440): Promise<Page> {
+async function open(role: Role, locale: Locale, width = 1440, expandMore = true): Promise<Page> {
   const page = await (await context(browser, locale, role, { width })).newPage();
   await page.goto(`${BASE}/courses/${course.courseId}`);
   await settle(page);
+  // AP-STUDY-04: past three actions, the course banner keeps the rest under "More".
+  const more = page.locator('[data-course-more]');
+  if (expandMore && (await more.count())) await more.click();
   return page;
 }
 
@@ -150,7 +153,7 @@ describe('course archive export (AP-038C1E)', () => {
   });
 
   it('keyboard: the action is reached with Tab and started with Enter; while it runs it is disabled and sends one request', async () => {
-    const page = await open('instructor', 'en');
+    const page = await open('instructor', 'en', 1440, false);
     let requests = 0;
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -162,6 +165,8 @@ describe('course archive export (AP-038C1E)', () => {
     for (let i = 0; i < 80; i += 1) {
       await page.keyboard.press('Tab');
       if (await page.evaluate(() => document.activeElement?.hasAttribute('data-course-archive-export'))) break;
+      // The "More" button opens with Enter, and Tab continues into its actions.
+      if (await page.evaluate(() => document.activeElement?.hasAttribute('data-course-more') && document.activeElement.getAttribute('aria-expanded') === 'false')) await page.keyboard.press('Enter');
     }
     assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-course-archive-export')), true, 'reached by keyboard');
     const downloaded = page.waitForEvent('download');

@@ -206,9 +206,9 @@ const en = {
     },
   },
   dashboard: {
-    heading: 'Announcements and upcoming events',
-    recent: 'Recent announcements',
-    upcoming: 'Upcoming',
+    heading: 'Coming up and announcements',
+    recent: 'Announcements',
+    upcoming: 'Coming up',
     viewAll: 'View all',
     noAnnouncements: 'No announcements.',
     noEvents: 'Nothing upcoming.',
@@ -433,8 +433,8 @@ const es: CommunicationMessages = {
     },
   },
   dashboard: {
-    heading: 'Anuncios y próximos eventos',
-    recent: 'Anuncios recientes',
+    heading: 'Próximamente y anuncios',
+    recent: 'Anuncios',
     upcoming: 'Próximamente',
     viewAll: 'Ver todo',
     noAnnouncements: 'No hay anuncios.',

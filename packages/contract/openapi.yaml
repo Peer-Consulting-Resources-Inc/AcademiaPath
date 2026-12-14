@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.54.0
+  version: 0.55.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -3770,6 +3770,68 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/study-packs/me:
+    get:
+      operationId: getMyCourseStudyPacks
+      summary: The caller's summary of the course's study packs (AP-STUDY-04)
+      description: |
+        For each approved study pack of a document the caller may read (students: approved, visible documents of open
+        sections), the caller's own module states, sections read, flashcards due now and where to continue. Used by the
+        home page and the course home. Nobody else's progress is ever returned.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: The caller's study pack summaries.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackCourseSummary"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/insights:
+    get:
+      operationId: getStudyPackInsights
+      summary: Insights per module of the approved study pack (AP-STUDY-04)
+      description: |
+        Teaching staff and administrators (`progress.viewAll`; never the design team or students). Aggregates of the
+        course's active students only, with the most-missed questions and their answer keys.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200":
+          description: The insights.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackInsights"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/flashcards:
     get:
       operationId: listStudyPackCardStates
@@ -12921,7 +12983,7 @@ components:
             - type: "null"
         permissions:
           type: object
-          required: [edit, submit, review]
+          required: [edit, submit, review, insights]
           additionalProperties: false
           properties:
             edit:
@@ -12930,6 +12992,9 @@ components:
               type: boolean
             review:
               type: boolean
+            insights:
+              type: boolean
+              description: The caller may read the insights per module (AP-STUDY-04; teaching staff and administrators, once a pack is approved).
     StudyPackBuildRequest:
       type: object
       additionalProperties: false
@@ -12949,7 +13014,7 @@ components:
       properties:
         target:
           type: string
-          description: "`mockExam` (id `mockExam`) sets the mock exam's question count (AP-STUDY-03)."
+          description: "`mockExam` (id `mockExam`) sets the mock exam's question count (AP-STUDY-03), time limit and pass mark (AP-STUDY-04)."
           enum: [module, section, keyPoint, term, flashcard, question, mockExam]
         id:
           type: string
@@ -12998,6 +13063,16 @@ components:
           maximum: 3
         questionCount:
           type: integer
+          minimum: 1
+          maximum: 100
+        timeLimitMinutes:
+          type: integer
+          description: The mock exam's time limit in exam mode (AP-STUDY-04).
+          minimum: 5
+          maximum: 240
+        passPercent:
+          type: integer
+          description: The mock exam's pass mark (AP-STUDY-04).
           minimum: 1
           maximum: 100
     StudyPackEditRequest:
@@ -13389,7 +13464,7 @@ components:
           format: date-time
     StudyPackCardStateList:
       type: object
-      required: [now, items]
+      required: [now, items, practiceMistakeCardIds]
       additionalProperties: false
       properties:
         now:
@@ -13399,6 +13474,168 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/StudyPackCardState"
+        practiceMistakeCardIds:
+          type: array
+          description: |
+            AP-STUDY-04: the module's cards whose term the caller last answered wrong in a practice test or mock exam
+            (final answers only) and has not marked as known since. "My mistakes" shows these and the cards marked "Again".
+          items:
+            type: string
+    StudyPackModuleSummary:
+      type: object
+      required: [id, number, title, readingMinutes, state, readCount, sectionCount, bestPracticePercent]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        number:
+          type: integer
+        title:
+          type: string
+        readingMinutes:
+          type: integer
+        state:
+          type: string
+          enum: [not_started, reading, practising, mastered]
+        readCount:
+          type: integer
+        sectionCount:
+          type: integer
+        bestPracticePercent:
+          type: [integer, "null"]
+    StudyPackCourseSummary:
+      type: object
+      description: |
+        AP-STUDY-04: the caller's own summary of each approved study pack of a course they may read (at most 20, in course
+        order): module states, sections read, flashcards due now and where to continue.
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [activityId, title, language, revision, moduleCount, masteredCount, sectionCount, readCount, cardCount, dueCards, started, continue, modules]
+            additionalProperties: false
+            properties:
+              activityId:
+                type: string
+                format: uuid
+              title:
+                type: string
+              language:
+                type: string
+                enum: [en, es]
+              revision:
+                type: integer
+              moduleCount:
+                type: integer
+              masteredCount:
+                type: integer
+              sectionCount:
+                type: integer
+              readCount:
+                type: integer
+              cardCount:
+                type: integer
+              dueCards:
+                type: integer
+                description: Flashcards never reviewed or due by the server's clock.
+              started:
+                type: boolean
+              continue:
+                description: The last section opened, else the first unread section of the first module not yet mastered.
+                oneOf:
+                  - type: object
+                    required: [moduleId, sectionId]
+                    additionalProperties: false
+                    properties:
+                      moduleId:
+                        type: string
+                      sectionId:
+                        type: string
+                  - type: "null"
+              modules:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StudyPackModuleSummary"
+    StudyPackInsights:
+      type: object
+      description: |
+        AP-STUDY-04: the course team's insights per module of the approved study pack, from the course's active students
+        only (aggregates; no student is named). `started`: students who read a section, reviewed a card or answered a
+        question of the module; `mastered`: every section read and a practice score of at least 80 %;
+        `averageBestPracticePercent`: the mean of each practising student's best practice test score; `mostMissed`: up to 5
+        questions with the most wrong final answers (practice tests and mock exams) and how often each option was chosen.
+      required: [activityId, revision, language, studentCount, modules]
+      additionalProperties: false
+      properties:
+        activityId:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+        language:
+          type: string
+          enum: [en, es]
+        studentCount:
+          type: integer
+        modules:
+          type: array
+          items:
+            type: object
+            required: [moduleId, number, title, started, mastered, practiced, averageBestPracticePercent, mostMissed]
+            additionalProperties: false
+            properties:
+              moduleId:
+                type: string
+              number:
+                type: integer
+              title:
+                type: string
+              started:
+                type: integer
+              mastered:
+                type: integer
+              practiced:
+                type: integer
+                description: Students with a finished practice test of the module.
+              averageBestPracticePercent:
+                type: [integer, "null"]
+              mostMissed:
+                type: array
+                maxItems: 5
+                items:
+                  type: object
+                  required: [questionId, kind, prompt, options, correctIndex, answered, wrong, optionCounts]
+                  additionalProperties: false
+                  properties:
+                    questionId:
+                      type: string
+                    kind:
+                      $ref: "#/components/schemas/StudyPackQuestionKind"
+                    prompt:
+                      type: string
+                    options:
+                      type: array
+                      minItems: 4
+                      maxItems: 4
+                      items:
+                        type: string
+                    correctIndex:
+                      type: integer
+                      minimum: 0
+                      maximum: 3
+                    answered:
+                      type: integer
+                    wrong:
+                      type: integer
+                    optionCounts:
+                      type: array
+                      minItems: 4
+                      maxItems: 4
+                      items:
+                        type: integer
     StudyPackCardReview:
       type: object
       required: [known]

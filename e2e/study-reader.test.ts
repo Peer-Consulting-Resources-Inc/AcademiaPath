@@ -98,8 +98,13 @@ describe('study pack reader (AP-STUDY-02)', () => {
     assert.equal(await page.locator('main h1').innerText(), 'Lighthouse handbook');
     await page.getByTestId('reader-top-bar').waitFor();
     assert.equal(await page.getByTestId('study-reader').locator('[data-testid^="reader-module-"]').count(), 4);
-    // The reader's self-hosted variable font.
-    assert.match(await page.locator('main h1').evaluate((el) => getComputedStyle(el).fontFamily), /Plus Jakarta Sans/);
+    // The reader's variable font, bundled in the repository (AP-STUDY-04: next/font/local) and served by the app.
+    assert.match(await page.locator('main h1').evaluate((el) => getComputedStyle(el).fontFamily), /readerFont/);
+    const loaded = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return [...document.fonts].some((face) => face.family.replace(/["']/g, '') === 'readerFont' && face.status === 'loaded');
+    });
+    assert.equal(loaded, true, 'the bundled font loads');
     await page.getByTestId('reader-module-m1').getByRole('button', { name: new RegExp(`^${EN.reader.start}`) }).click();
     await page.getByTestId('reader-section').waitFor();
     await page.getByTestId('key-takeaway').waitFor();

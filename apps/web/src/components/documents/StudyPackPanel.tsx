@@ -13,6 +13,7 @@ import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { StudyPack, StudyPackEdit, StudyPackModule, StudyPackRevision, StudyPackStaffView } from '@/lib/api/types';
 import { segmentLabel } from './documentDisplay';
+import { StudyPackInsights } from './StudyPackInsights';
 import { StudyPackPreview } from './StudyPackPreview';
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; view: StudyPackStaffView };
@@ -103,156 +104,160 @@ export function StudyPackPanel({ courseId, activityId }: { courseId: string; act
   };
   const shown = working?.pack ? working : null;
   return (
-    <Card as="section" aria-labelledby="study-pack-heading" className="space-y-4" data-testid="study-pack-panel">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <h2 id="study-pack-heading" className="text-lg font-semibold text-brand-600">
-            {s.heading}
-          </h2>
-          <p>
-            <Badge tone="brand" wrap>
-              {s.label}
-            </Badge>
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {working ? (
-            <Badge tone={STATUS_TONES[working.status]} wrap>
-              {`${s.working(working.revision)} · ${s.status[working.status]}`}
-            </Badge>
-          ) : null}
-          {live ? (
-            <Badge tone="success" wrap>
-              {s.liveLine(live.revision)}
-            </Badge>
-          ) : (
-            <Badge wrap>{s.noLive}</Badge>
-          )}
-        </div>
-      </div>
-      <p className="text-sm text-slate-600">{s.intro}</p>
-      {live ? (
-        <Link href={`/courses/${courseId}/activities/${activityId}/study`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
-          {s.reader.previewApproved}
-        </Link>
-      ) : null}
-      {building ? (
-        <p role="status" className="text-sm text-slate-700">
-          {s.building}
-        </p>
-      ) : null}
-      {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
-
-      {!working && !live ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-sm text-slate-700">{s.noPack}</p>
-          {permissions.edit ? (
-            <Button size="sm" onClick={() => void rebuild()} disabled={pending}>
-              {s.build}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {working?.status === 'failed' && working.failure ? (
-        <Alert tone="error">
-          <span className="font-medium">{s.failedTitle}.</span> {s.failureReasons[working.failure.code]}{' '}
-          {permissions.edit ? (
-            <Button size="sm" variant="secondary" className="ml-2" onClick={() => void rebuild()} disabled={pending}>
-              {s.retry}
-            </Button>
-          ) : null}
-        </Alert>
-      ) : null}
-      {working?.status === 'draft' && working.reviewComment ? <Alert tone="info">{s.returned(working.reviewComment)}</Alert> : null}
-
-      {working && working.status !== 'failed' ? (
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            {permissions.submit && working.status === 'draft' ? (
-              <Button size="sm" onClick={() => void submit()} disabled={pending}>
-                {s.submit}
-              </Button>
+    <>
+      <Card as="section" aria-labelledby="study-pack-heading" className="space-y-4" data-testid="study-pack-panel">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <h2 id="study-pack-heading" className="text-lg font-semibold text-brand-600">
+              {s.heading}
+            </h2>
+            <p>
+              <Badge tone="brand" wrap>
+                {s.label}
+              </Badge>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {working ? (
+              <Badge tone={STATUS_TONES[working.status]} wrap>
+                {`${s.working(working.revision)} · ${s.status[working.status]}`}
+              </Badge>
             ) : null}
-            {permissions.edit && working.status === 'draft' ? (
-              <Button size="sm" variant="secondary" onClick={() => void rebuild()} disabled={pending} aria-describedby="study-pack-rebuild-hint">
-                {s.rebuild}
+            {live ? (
+              <Badge tone="success" wrap>
+                {s.liveLine(live.revision)}
+              </Badge>
+            ) : (
+              <Badge wrap>{s.noLive}</Badge>
+            )}
+          </div>
+        </div>
+        <p className="text-sm text-slate-600">{s.intro}</p>
+        {live ? (
+          <Link href={`/courses/${courseId}/activities/${activityId}/study`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+            {s.reader.previewApproved}
+          </Link>
+        ) : null}
+        {building ? (
+          <p role="status" className="text-sm text-slate-700">
+            {s.building}
+          </p>
+        ) : null}
+        {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
+
+        {!working && !live ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-slate-700">{s.noPack}</p>
+            {permissions.edit ? (
+              <Button size="sm" onClick={() => void rebuild()} disabled={pending}>
+                {s.build}
               </Button>
             ) : null}
           </div>
-          {permissions.edit && working.status === 'draft' ? (
+        ) : null}
+
+        {working?.status === 'failed' && working.failure ? (
+          <Alert tone="error">
+            <span className="font-medium">{s.failedTitle}.</span> {s.failureReasons[working.failure.code]}{' '}
+            {permissions.edit ? (
+              <Button size="sm" variant="secondary" className="ml-2" onClick={() => void rebuild()} disabled={pending}>
+                {s.retry}
+              </Button>
+            ) : null}
+          </Alert>
+        ) : null}
+        {working?.status === 'draft' && working.reviewComment ? <Alert tone="info">{s.returned(working.reviewComment)}</Alert> : null}
+
+        {working && working.status !== 'failed' ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              {permissions.submit && working.status === 'draft' ? (
+                <Button size="sm" onClick={() => void submit()} disabled={pending}>
+                  {s.submit}
+                </Button>
+              ) : null}
+              {permissions.edit && working.status === 'draft' ? (
+                <Button size="sm" variant="secondary" onClick={() => void rebuild()} disabled={pending} aria-describedby="study-pack-rebuild-hint">
+                  {s.rebuild}
+                </Button>
+              ) : null}
+            </div>
+            {permissions.edit && working.status === 'draft' ? (
+              <p id="study-pack-rebuild-hint" className="text-xs text-slate-500">
+                {s.rebuildHint}
+              </p>
+            ) : null}
+            {permissions.review ? (
+              <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+                <label htmlFor={commentId} className="block text-sm font-medium text-slate-800">
+                  {s.comment}
+                </label>
+                <textarea
+                  id={commentId}
+                  value={comment}
+                  onChange={(event) => setComment(event.target.value)}
+                  rows={2}
+                  maxLength={2000}
+                  aria-describedby={`${commentId}-hint`}
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+                <p id={`${commentId}-hint`} className="text-xs text-slate-500">
+                  {s.commentHint}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => void review('approve')} disabled={pending}>
+                    {s.approve}
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => void review('return')} disabled={pending || !comment.trim()}>
+                    {s.returnAction}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {!working && live && permissions.edit ? (
+          <div className="space-y-1">
+            <Button size="sm" variant="secondary" onClick={() => void rebuild()} disabled={pending} aria-describedby="study-pack-rebuild-hint">
+              {s.rebuild}
+            </Button>
             <p id="study-pack-rebuild-hint" className="text-xs text-slate-500">
               {s.rebuildHint}
             </p>
-          ) : null}
-          {permissions.review ? (
-            <div className="space-y-2 rounded-lg border border-slate-200 p-3">
-              <label htmlFor={commentId} className="block text-sm font-medium text-slate-800">
-                {s.comment}
-              </label>
-              <textarea
-                id={commentId}
-                value={comment}
-                onChange={(event) => setComment(event.target.value)}
-                rows={2}
-                maxLength={2000}
-                aria-describedby={`${commentId}-hint`}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              />
-              <p id={`${commentId}-hint`} className="text-xs text-slate-500">
-                {s.commentHint}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => void review('approve')} disabled={pending}>
-                  {s.approve}
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => void review('return')} disabled={pending || !comment.trim()}>
-                  {s.returnAction}
-                </Button>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      {!working && live && permissions.edit ? (
-        <div className="space-y-1">
-          <Button size="sm" variant="secondary" onClick={() => void rebuild()} disabled={pending} aria-describedby="study-pack-rebuild-hint">
-            {s.rebuild}
-          </Button>
-          <p id="study-pack-rebuild-hint" className="text-xs text-slate-500">
-            {s.rebuildHint}
-          </p>
-        </div>
-      ) : null}
-
-      {shown?.pack ? (
-        <>
-          <QualityStats revision={shown} pack={shown.pack} />
-          <RemovedList pack={shown.pack} restoredPages={shown.restoredPages} canRestore={permissions.edit && shown.status === 'draft' && !pending} onRestore={(page) => void rebuild([...shown.restoredPages, page])} />
-          <div className="flex flex-wrap gap-2">
-            <Link href={`/courses/${courseId}/activities/${activityId}/study?version=working`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
-              {s.reader.previewWorking}
-            </Link>
           </div>
-          <details className="rounded-lg border border-slate-200 p-3">
-            <summary className="cursor-pointer text-sm font-medium text-slate-800">{s.preview.show}</summary>
-            <div className="mt-3">
-              <StudyPackPreview courseId={courseId} activityId={activityId} version="working" revision={shown.revision} updatedAt={shown.updatedAt} />
+        ) : null}
+
+        {shown?.pack ? (
+          <>
+            <QualityStats revision={shown} pack={shown.pack} />
+            <RemovedList pack={shown.pack} restoredPages={shown.restoredPages} canRestore={permissions.edit && shown.status === 'draft' && !pending} onRestore={(page) => void rebuild([...shown.restoredPages, page])} />
+            <div className="flex flex-wrap gap-2">
+              <Link href={`/courses/${courseId}/activities/${activityId}/study?version=working`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+                {s.reader.previewWorking}
+              </Link>
             </div>
-          </details>
-          <section aria-labelledby="study-pack-editor-heading" className="space-y-3">
-            <h3 id="study-pack-editor-heading" className="text-base font-semibold text-slate-900">
-              {s.editor.heading}
-            </h3>
-            {!editable ? <p className="text-xs text-slate-500">{s.editor.readOnly}</p> : null}
-            <MockExamEditor mockExam={shown.pack.mockExam} editable={editable} onEdit={edit} />
-            {shown.pack.modules.map((module) => (
-              <ModuleEditor key={module.id} module={module} editable={editable} onEdit={edit} />
-            ))}
-          </section>
-        </>
-      ) : null}
-    </Card>
+            <details className="rounded-lg border border-slate-200 p-3">
+              <summary className="cursor-pointer text-sm font-medium text-slate-800">{s.preview.show}</summary>
+              <div className="mt-3">
+                <StudyPackPreview courseId={courseId} activityId={activityId} version="working" revision={shown.revision} updatedAt={shown.updatedAt} />
+              </div>
+            </details>
+            <section aria-labelledby="study-pack-editor-heading" className="space-y-3">
+              <h3 id="study-pack-editor-heading" className="text-base font-semibold text-slate-900">
+                {s.editor.heading}
+              </h3>
+              {!editable ? <p className="text-xs text-slate-500">{s.editor.readOnly}</p> : null}
+              <MockExamEditor mockExam={shown.pack.mockExam} editable={editable} onEdit={edit} />
+              {shown.pack.modules.map((module) => (
+                <ModuleEditor key={module.id} module={module} editable={editable} onEdit={edit} />
+              ))}
+            </section>
+          </>
+        ) : null}
+      </Card>
+      {/* AP-STUDY-04: insights per module, for teaching staff and administrators once a pack is approved. */}
+      {permissions.insights ? <StudyPackInsights courseId={courseId} activityId={activityId} /> : null}
+    </>
   );
 }
 
@@ -419,45 +424,73 @@ function ModuleEditor({ module, editable, onEdit }: { module: StudyPackModule; e
   );
 }
 
-/** AP-STUDY-03: how many questions each mock exam draws. Saved on the draft like any edit, so it is reviewed before students see it. */
+/**
+ * AP-STUDY-03/04: the mock exam's settings: how many questions each exam draws, the time limit (exam mode) and the pass
+ * mark. Saved on the draft like any edit, so they are reviewed before students see them.
+ */
+const MOCK_FIELDS = [
+  { key: 'questionCount', min: 1, max: 100 },
+  { key: 'timeLimitMinutes', min: 5, max: 240 },
+  { key: 'passPercent', min: 1, max: 100 },
+] as const;
+type MockField = (typeof MOCK_FIELDS)[number]['key'];
+
 function MockExamEditor({ mockExam, editable, onEdit }: { mockExam: StudyPack['mockExam']; editable: boolean; onEdit: Edit }) {
   const { t } = useLocale();
   const e = t.studyPacks.editor;
   const id = useId();
-  const [value, setValue] = useState(String(mockExam.questionCount));
-  useEffect(() => setValue(String(mockExam.questionCount)), [mockExam.questionCount]);
-  const count = Number(value);
-  const valid = /^\d{1,3}$/.test(value) && count >= 1 && count <= 100;
+  const [values, setValues] = useState<Record<MockField, string>>({
+    questionCount: String(mockExam.questionCount),
+    timeLimitMinutes: String(mockExam.timeLimitMinutes),
+    passPercent: String(mockExam.passPercent),
+  });
+  useEffect(
+    () => setValues({ questionCount: String(mockExam.questionCount), timeLimitMinutes: String(mockExam.timeLimitMinutes), passPercent: String(mockExam.passPercent) }),
+    [mockExam.questionCount, mockExam.timeLimitMinutes, mockExam.passPercent],
+  );
+  const labels: Record<MockField, string> = { questionCount: e.mockExamCount, timeLimitMinutes: e.mockExamMinutes, passPercent: e.mockExamPass };
+  const valid = (key: MockField) => {
+    const field = MOCK_FIELDS.find((entry) => entry.key === key)!;
+    const value = Number(values[key]);
+    return /^\d{1,3}$/.test(values[key]) && value >= field.min && value <= field.max;
+  };
+  const changed = MOCK_FIELDS.filter(({ key }) => Number(values[key]) !== mockExam[key]).map(({ key }) => key);
+  const allValid = MOCK_FIELDS.every(({ key }) => valid(key));
+  const save = () => void onEdit({ target: 'mockExam', id: 'mockExam', ...Object.fromEntries(changed.map((key) => [key, Number(values[key])])) });
   return (
-    <div className="space-y-1 rounded-md border border-slate-200 p-3" data-testid="mock-exam-editor">
-      <label htmlFor={id} className="block text-sm font-medium text-slate-800">
-        {e.mockExamCount}
-      </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          id={id}
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={100}
-          step={1}
-          value={value}
-          disabled={!editable}
-          aria-describedby={`${id}-hint`}
-          aria-invalid={editable && !valid ? true : undefined}
-          onChange={(event) => setValue(event.target.value)}
-          className="w-24 rounded-md border border-slate-300 px-3 py-1.5 text-sm disabled:bg-slate-50"
-        />
+    <fieldset className="space-y-2 rounded-md border border-slate-200 p-3" data-testid="mock-exam-editor" aria-describedby={`${id}-hint`}>
+      <legend className="px-1 text-sm font-semibold text-slate-800">{e.mockExamSettings}</legend>
+      <div className="flex flex-wrap items-end gap-3">
+        {MOCK_FIELDS.map(({ key, min, max }) => (
+          <label key={key} className="text-sm font-medium text-slate-800">
+            {labels[key]}
+            <input
+              type="number"
+              inputMode="numeric"
+              min={min}
+              max={max}
+              step={1}
+              value={values[key]}
+              disabled={!editable}
+              aria-invalid={editable && !valid(key) ? true : undefined}
+              onChange={(event) => setValues((current) => ({ ...current, [key]: event.target.value }))}
+              className="mt-1 block w-28 rounded-md border border-slate-300 px-3 py-1.5 text-sm disabled:bg-slate-50"
+            />
+          </label>
+        ))}
         {editable ? (
-          <Button size="sm" variant="secondary" disabled={!valid || count === mockExam.questionCount} onClick={() => void onEdit({ target: 'mockExam', id: 'mockExam', questionCount: count })}>
+          <Button size="sm" variant="secondary" disabled={!allValid || !changed.length} onClick={save}>
             {e.save}
           </Button>
         ) : null}
       </div>
       <p id={`${id}-hint`} className="text-xs text-slate-500">
-        {e.mockExamCountHint(mockExam.bankSize)} {t.studyPacks.exam.intro(Math.min(mockExam.questionCount || 100, mockExam.bankSize), mockExam.timeLimitMinutes, mockExam.passPercent)}
+        {e.mockExamCountHint(mockExam.bankSize)} {e.mockExamSettingsHint}
       </p>
-    </div>
+      <p className="text-xs text-slate-600" data-testid="mock-exam-summary">
+        {t.studyPacks.exam.intro(Math.min(mockExam.questionCount || 100, mockExam.bankSize), mockExam.timeLimitMinutes, mockExam.passPercent)}
+      </p>
+    </fieldset>
   );
 }
 

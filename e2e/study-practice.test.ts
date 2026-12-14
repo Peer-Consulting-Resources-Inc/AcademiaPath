@@ -222,7 +222,7 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
     const percent = Math.round(((miss === -1 ? total : total - 1) / total) * 100);
     const result = page.getByTestId('attempt-result');
     await result.getByRole('heading', { name: EN.practice.scoreHeading }).waitFor();
-    assert.equal(await result.getByTestId('attempt-percent').innerText(), `${percent} %`);
+    assert.equal(await result.getByTestId('attempt-percent').innerText(), EN.percent(percent));
     await result.getByText(EN.practice.score(miss === -1 ? total : total - 1, total, percent)).waitFor();
     await result.getByText(EN.practice.review).click();
     assert.equal(await result.getByTestId('attempt-review').locator('> ol > li').count(), total);

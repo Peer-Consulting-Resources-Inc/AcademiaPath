@@ -15,8 +15,9 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingCards, Skeleton } from '@/components/ui/Skeleton';
 import { ProgressBar } from '@/components/progress/ProgressDisplay';
 import { DashboardCommunications } from '@/components/communications/DashboardCommunications';
-import { CourseEmblem, HeritageBanner, Icon, type IconName } from '@/components/layout/Heritage';
-import { DashboardCommunity, DashboardRecentActivity } from './DashboardCommunity';
+import { CourseEmblem, Icon, type IconName } from '@/components/layout/Heritage';
+import { DashboardRecentActivity } from './DashboardRecentActivity';
+import { WhatsNext } from './WhatsNext';
 import { isApiError } from '@/lib/api/client';
 import { api, loadAll } from '@/lib/api/endpoints';
 import type { Activity, Course, CourseRole, CurrentUser, GradeStatus } from '@/lib/api/types';
@@ -35,8 +36,9 @@ type PartOfDay = 'morning' | 'afternoon' | 'evening';
 const partOfDay = (hour: number): PartOfDay => (hour < 12 ? 'morning' : hour < 19 ? 'afternoon' : 'evening');
 
 /**
- * The collegiate welcome banner: today's date, the dashboard title and a greeting with the person's real name,
- * and a sentence matching the role they hold. The level-1 heading keeps the dashboard title first.
+ * The welcome header: today's date, the dashboard title and a greeting with the person's real name, and a sentence
+ * matching the role they hold. AP-STUDY-04: light, no navy banner (navy is kept for primary buttons). The level-1
+ * heading keeps the dashboard title first.
  */
 function DashboardBanner({ user, primary, multipleRoles }: { user: CurrentUser; primary: CourseRole | 'administrator' | null; multipleRoles: boolean }) {
   const { t, locale } = useLocale();
@@ -44,18 +46,15 @@ function DashboardBanner({ user, primary, multipleRoles }: { user: CurrentUser; 
   const [now] = useState(() => new Date());
   const today = now.toLocaleDateString(locale === 'es' ? 'es-PE' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   return (
-    <HeritageBanner>
-      <div className="max-w-xl">
-        <p className="text-sm font-medium text-gold-200 first-letter:uppercase">{today}</p>
-        <h1 className="mt-3">
-          <span className="block font-sans text-xs font-semibold tracking-[0.16em] text-gold-200 uppercase">{d.title}</span>
-          <span className="mt-1.5 block text-[2rem] leading-tight font-semibold break-words text-ivory sm:text-[2.6rem]">{d.greeting(partOfDay(now.getHours()), user.givenName)}</span>
-        </h1>
-        <div aria-hidden="true" className="accent-rule mt-4 w-32" />
-        <p className="mt-4 text-ivory/90">{primary ? d.subtitle[primary] : d.welcome(user.givenName)}</p>
-        {multipleRoles || !primary ? <p className="mt-1 text-sm text-ivory/80">{d.rolesIntro}</p> : null}
-      </div>
-    </HeritageBanner>
+    <header className="max-w-2xl" data-dashboard-header>
+      <p className="text-sm font-medium text-slate-500 first-letter:uppercase">{today}</p>
+      <h1 className="mt-2">
+        <span className="block font-sans text-xs font-semibold tracking-[0.16em] text-gold-600 uppercase">{d.title}</span>
+        <span className="mt-1.5 block text-[2rem] leading-tight font-semibold break-words text-brand-700 sm:text-[2.4rem]">{d.greeting(partOfDay(now.getHours()), user.givenName)}</span>
+      </h1>
+      <p className="mt-3 text-slate-700">{primary ? d.subtitle[primary] : d.welcome(user.givenName)}</p>
+      {multipleRoles || !primary ? <p className="mt-1 text-sm text-slate-600">{d.rolesIntro}</p> : null}
+    </header>
   );
 }
 
@@ -108,13 +107,13 @@ function DashboardContent({ user }: { user: CurrentUser }) {
               <EmptyState title={t.dashboard.noCourses} description={t.dashboard.noCoursesHelp} />
             )
           ) : null}
+          {roles.includes('student') ? <WhatsNext courses={byRole('student')} /> : null}
           {roles.map((role) => (
             <RoleSection key={role} role={role} courses={byRole(role)} />
           ))}
           <DashboardCommunications user={user} />
         </div>
         <div className="min-w-0 space-y-6">
-          <DashboardCommunity courses={workspace.courses} isStudent={roles.includes('student')} />
           <DashboardRecentActivity />
         </div>
       </div>
@@ -485,28 +484,25 @@ function TeachingCard({ course, role }: { course: Course; role: 'instructor' | '
 function StudentCard({ course }: { course: Course }) {
   const { t, locale } = useLocale();
   const state = useLoad(() => loadStudentData(course.id), [course.id]);
+  const continueAt = state.status === 'ready' ? state.data.progress.continueAt : null;
+  // AP-STUDY-04: one action per card (grades, the study assistant, announcements and the calendar are in the course
+  // navigation and on this page).
   return (
     <CardShell
       course={course}
       role="student"
       actions={
-        <>
+        continueAt ? (
+          <Link href={`/courses/${course.id}/activities/${continueAt.activityId}`} className={buttonClasses({ size: 'sm' })}>
+            {t.progress.continueLearning}
+            <span className="sr-only">: {continueAt.title}</span>
+          </Link>
+        ) : (
           <Link href={`/courses/${course.id}`} className={linkClass}>
             {t.dashboard.openCourse}
+            <span className="sr-only">: {course.title}</span>
           </Link>
-          <Link href={`/courses/${course.id}/grades`} className={linkClass}>
-            {t.nav.myGrades}
-          </Link>
-          <Link href={`/courses/${course.id}/tutor`} className={linkClass}>
-            {t.nav.tutor}
-          </Link>
-          <Link href={`/courses/${course.id}/announcements`} className={linkClass}>
-            {t.nav.announcements}
-          </Link>
-          <Link href={`/courses/${course.id}/calendar`} className={linkClass}>
-            {t.nav.calendar}
-          </Link>
-        </>
+        )
       }
     >
       {state.status !== 'ready' ? (
@@ -516,12 +512,6 @@ function StudentCard({ course }: { course: Course }) {
           <div className="space-y-2" data-progress-card>
             <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">{t.progress.yourProgress}</p>
             <ProgressBar figures={state.data.progress} label={t.progress.progressOf(course.title)} />
-            {state.data.progress.continueAt ? (
-              <Link href={`/courses/${course.id}/activities/${state.data.progress.continueAt.activityId}`} className={buttonClasses({ size: 'sm' })}>
-                {t.progress.continueLearning}
-                <span className="sr-only">: {state.data.progress.continueAt.title}</span>
-              </Link>
-            ) : null}
           </div>
           <div>
             <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">{t.dashboard.releasedGrades}</p>

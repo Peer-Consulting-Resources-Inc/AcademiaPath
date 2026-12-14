@@ -10,7 +10,7 @@ const en = {
   library: {
     heading: 'Document library',
     staffIntro: 'PDF, Word and PowerPoint documents with extracted text and an extractive summary (sentences quoted from the document; no generative AI). Students see a document only after it is approved.',
-    studentIntro: 'Approved course documents with their extracted text and summary.',
+    studentIntro: 'Approved course documents. Open one to read it: as a study pack once the course team has approved one, otherwise with its extracted text and summary.',
     listLabel: 'Documents',
     empty: 'No documents yet.',
     uploadHeading: 'Upload a document',
@@ -161,7 +161,7 @@ const es: DocumentMessages = {
   library: {
     heading: 'Biblioteca de documentos',
     staffIntro: 'Documentos PDF, Word y PowerPoint con su texto extraído y un resumen extractivo (oraciones citadas del documento; sin IA generativa). Los estudiantes ven un documento solo después de que se aprueba.',
-    studentIntro: 'Documentos aprobados del curso con su texto extraído y resumen.',
+    studentIntro: 'Documentos aprobados del curso. Abre uno para leerlo: como paquete de estudio cuando el equipo del curso aprobó uno; si no, con su texto extraído y su resumen.',
     listLabel: 'Documentos',
     empty: 'Aún no hay documentos.',
     uploadHeading: 'Subir un documento',

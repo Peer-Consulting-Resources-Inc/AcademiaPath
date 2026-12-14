@@ -2,12 +2,12 @@
  * AP-STUDY-01 study packs: the staff view and review flow, and the student views (no answer keys). See
  * docs/study-packs.md and packages/contract/openapi.yaml (tag "Study packs").
  */
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
-import { courseDocuments, studyPackAttempts, studyPackCardStates, studyPackNotes, studyPackProgress, studyPacks } from '../db/schema/index.js';
+import { activities, courseDocuments, enrollments, sections, studyPackAttempts, studyPackCardStates, studyPackNotes, studyPackProgress, studyPacks } from '../db/schema/index.js';
 import { readDocumentConfig } from '../documents/model.js';
 import { ApiProblem } from '../http/errors.js';
 import { clientAddress } from '../http/client-address.js';
@@ -17,7 +17,10 @@ import { buildAudit, insertRevision, packRevisions, type StudyPackRow } from '..
 import { PACK_LIMITS, type StudyPack } from '../study-packs/types.js';
 import { checkAnswer, practiceIndex, studentModule, studentOutline, studentQuestion, visibleSectionIds } from '../study-packs/views.js';
 import { moduleState, reviewCard, scoreAttempt, selectMockQuestions } from '../study-packs/practice.js';
+import { moduleInsights, practiceMistakeCards, readerSummary } from '../study-packs/insights.js';
+import { lockedSectionsFor } from '../progress/model.js';
 import { courseActivityParamsSchema } from './activity-schemas.js';
+import { courseIdParamsSchema } from './course-schemas.js';
 import { findActivity } from './activities.js';
 import {
   studyPackAnswerResultSchema,
@@ -51,6 +54,8 @@ import {
   studyPackCardStateListSchema,
   studyPackCardStateSchema,
   studyPackProgressWithModulesSchema,
+  studyPackCourseSummarySchema,
+  studyPackInsightsSchema,
 } from './study-pack-schemas.js';
 
 type Params = { id: string; activityId: string };
@@ -107,6 +112,12 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     rateLimit: { ...limit, hook: 'preHandler' as const, keyGenerator: (request: FastifyRequest) => `${name}:${request.auth?.user.id ?? clientAddress(request)}` },
   });
 
+  // Study packs carry a reader's own progress and notes: never cached (as the contract states for every route here).
+  app.addHook('onSend', async (_request, reply, payload) => {
+    reply.header('cache-control', 'no-store');
+    return payload;
+  });
+
   async function courseAccess(request: FastifyRequest, courseId: string): Promise<CourseAccess> {
     const access = await getCourseAccess(db, getAuth(request).user, courseId);
     if (!access) throw notFound('Course');
@@ -136,6 +147,8 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         edit: canInCourse(access, 'content.edit'),
         submit: canInCourse(access, 'content.submit'),
         review: canInCourse(access, 'content.review') && working?.status === 'submitted' && working.submittedByUserId !== user.id,
+        // AP-STUDY-04: the insights per module (teaching staff and administrators, once a pack is approved).
+        insights: canInCourse(access, 'progress.viewAll') && live !== null,
       },
     };
   }
@@ -377,6 +390,9 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
   /** Upserts the caller's progress row: the resume position and, optionally, one section marked read or unread. */
   async function saveProgress(userId: string, activityId: string, sectionId: string, sections: string[], read?: boolean) {
     await db.transaction(async (tx) => {
+      // AP-STUDY-04 fix: create the row first, then lock it, so concurrent first writes (the reader saving its position
+      // while a section is marked read) are serialized instead of one overwriting the other's read sections.
+      await tx.insert(studyPackProgress).values({ userId, activityId, readSections: [], lastSectionId: null }).onConflictDoNothing();
       const [current] = await tx
         .select()
         .from(studyPackProgress)
@@ -391,9 +407,9 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         readSections = sections.filter((id) => set.has(id));
       }
       await tx
-        .insert(studyPackProgress)
-        .values({ userId, activityId, readSections, lastSectionId: sectionId })
-        .onConflictDoUpdate({ target: [studyPackProgress.userId, studyPackProgress.activityId], set: { readSections, lastSectionId: sectionId, updatedAt: new Date() } });
+        .update(studyPackProgress)
+        .set({ readSections, lastSectionId: sectionId, updatedAt: new Date() })
+        .where(and(eq(studyPackProgress.userId, userId), eq(studyPackProgress.activityId, activityId)));
     });
   }
 
@@ -499,16 +515,29 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     { ...authenticated, schema: { params: courseActivityParamsSchema, querystring: studyPackNoteListQuerySchema, response: { 200: studyPackCardStateListSchema } } },
     async (request) => {
       const { row, pack, userId } = await readerContext(request, request.params);
-      const cards = [...practiceIndex(pack).cards].filter(([, moduleId]) => moduleId === request.query.moduleId).map(([cardId]) => cardId);
-      if (!practiceIndex(pack).modules.some((module) => module.id === request.query.moduleId)) throw notFound('Module');
+      const index = practiceIndex(pack);
+      const cards = [...index.cards].filter(([, moduleId]) => moduleId === request.query.moduleId).map(([cardId]) => cardId);
+      if (!index.modules.some((module) => module.id === request.query.moduleId)) throw notFound('Module');
       const rows = cards.length
         ? await db
             .select()
             .from(studyPackCardStates)
             .where(and(eq(studyPackCardStates.userId, userId), eq(studyPackCardStates.activityId, row.activityId), inArray(studyPackCardStates.cardId, cards)))
         : [];
+      // AP-STUDY-04 "My mistakes" also holds cards whose term was answered wrong in a practice test or mock exam (answers
+      // count once final: in a finished attempt, or as soon as they are given with feedback).
+      const attempts = await db
+        .select({ answers: studyPackAttempts.answers, finishedAt: studyPackAttempts.finishedAt, updatedAt: studyPackAttempts.updatedAt })
+        .from(studyPackAttempts)
+        .where(and(eq(studyPackAttempts.userId, userId), eq(studyPackAttempts.activityId, row.activityId), or(isNotNull(studyPackAttempts.finishedAt), eq(studyPackAttempts.mode, 'practice'))));
+      const answered = attempts.flatMap((attempt) =>
+        Object.entries(attempt.answers).flatMap(([questionId, answer]) => (answer.choice === null ? [] : [{ questionId, choice: answer.choice, at: attempt.finishedAt ?? attempt.updatedAt }])),
+      );
+      const reviewed = new Map(rows.map((state) => [state.cardId, { reviewedAt: state.reviewedAt, lastResult: state.lastResult }]));
+      const moduleCards = new Set(cards);
+      const practiceMistakeCardIds = practiceMistakeCards(index, answered, reviewed).filter((cardId) => moduleCards.has(cardId));
       // Cards never reviewed have no state: they are due now, in box 1.
-      return { now: new Date().toISOString(), items: rows.map(presentCard) };
+      return { now: new Date().toISOString(), items: rows.map(presentCard), practiceMistakeCardIds };
     },
   );
 
@@ -534,6 +563,128 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         return result!;
       });
       return presentCard(saved);
+    },
+  );
+
+  // ---- AP-STUDY-04 the caller's own summary of the study packs of a course (home and course home) ----
+
+  /** The course's approved study packs the caller may read, in course order (at most this many). */
+  const COURSE_SUMMARY_LIMIT = 20;
+
+  app.get<{ Params: { id: string } }>(
+    '/courses/:id/study-packs/me',
+    { ...authenticated, schema: { params: courseIdParamsSchema, response: { 200: studyPackCourseSummarySchema } } },
+    async (request) => {
+      const access = await courseAccess(request, request.params.id);
+      const userId = getAuth(request).user.id;
+      const staff = canInCourse(access, 'content.viewUnapproved');
+      const documents = await db
+        .select({
+          id: activities.id,
+          title: activities.title,
+          approvedTitle: activities.approvedTitle,
+          sectionId: activities.sectionId,
+          isVisible: activities.isVisible,
+          config: activities.config,
+          approvedConfig: activities.approvedConfig,
+          sectionVisible: sections.isVisible,
+        })
+        .from(activities)
+        .innerJoin(sections, eq(sections.id, activities.sectionId))
+        .where(and(eq(sections.courseId, access.course.id), eq(activities.type, 'file')))
+        .orderBy(asc(sections.position), asc(activities.position), asc(activities.id));
+      // The same rules as each document's own page: students read approved, visible documents of open sections.
+      const locked = await lockedSectionsFor(db, access);
+      const readable = documents.filter((document) => !locked.has(document.sectionId) && (staff || (document.sectionVisible && document.isVisible && document.approvedConfig !== null)));
+      if (!readable.length) return { items: [] };
+      const live = await db
+        .select()
+        .from(studyPacks)
+        .where(and(inArray(studyPacks.activityId, readable.map((document) => document.id)), eq(studyPacks.status, 'approved')));
+      const byActivity = new Map(live.map((row) => [row.activityId, row]));
+      const packs = readable
+        .flatMap((document) => {
+          const row = byActivity.get(document.id);
+          const pointer = readDocumentConfig(staff ? (document.approvedConfig ?? document.config) : document.approvedConfig);
+          return row?.pack && pointer && row.documentId === pointer.documentId ? [{ document, row, pack: row.pack }] : [];
+        })
+        .slice(0, COURSE_SUMMARY_LIMIT);
+      if (!packs.length) return { items: [] };
+      const ids = packs.map((entry) => entry.document.id);
+      const progressRows = await db.select().from(studyPackProgress).where(and(eq(studyPackProgress.userId, userId), inArray(studyPackProgress.activityId, ids)));
+      const bestRows = await db
+        .select({ activityId: studyPackAttempts.activityId, moduleId: studyPackAttempts.moduleId, best: sql<number>`max(${studyPackAttempts.percent})::int` })
+        .from(studyPackAttempts)
+        .where(and(eq(studyPackAttempts.userId, userId), inArray(studyPackAttempts.activityId, ids), eq(studyPackAttempts.kind, 'practice'), isNotNull(studyPackAttempts.finishedAt)))
+        .groupBy(studyPackAttempts.activityId, studyPackAttempts.moduleId);
+      const cardRows = await db
+        .select({ activityId: studyPackCardStates.activityId, cardId: studyPackCardStates.cardId, dueAt: studyPackCardStates.dueAt })
+        .from(studyPackCardStates)
+        .where(and(eq(studyPackCardStates.userId, userId), inArray(studyPackCardStates.activityId, ids)));
+      const now = new Date();
+      return {
+        items: packs.map(({ document, row, pack }) => {
+          const index = practiceIndex(pack);
+          const known = new Set(index.modules.flatMap((module) => module.sections));
+          const progress = progressRows.find((entry) => entry.activityId === document.id);
+          const read = new Set((progress?.readSections ?? []).filter((id) => known.has(id)));
+          const lastSectionId = progress?.lastSectionId && known.has(progress.lastSectionId) ? progress.lastSectionId : null;
+          const best = new Map(bestRows.filter((entry) => entry.activityId === document.id).map((entry) => [entry.moduleId ?? '', entry.best]));
+          const cardDue = new Map(cardRows.filter((entry) => entry.activityId === document.id).map((entry) => [entry.cardId, entry.dueAt]));
+          return {
+            activityId: document.id,
+            title: staff ? document.title : (document.approvedTitle ?? document.title),
+            language: pack.language,
+            revision: row.revision,
+            ...readerSummary(index, { read, lastSectionId, best, cardDue, now }),
+          };
+        }),
+      };
+    },
+  );
+
+  // ---- AP-STUDY-04 the course team's insights per module (aggregates of active students only) ----
+
+  app.get<{ Params: Params }>(
+    '/courses/:id/activities/:activityId/study-pack/insights',
+    { ...authenticated, schema: { params: courseActivityParamsSchema, response: { 200: studyPackInsightsSchema } } },
+    async (request) => {
+      const access = await courseAccess(request, request.params.id);
+      // Teaching staff and administrators (the student progress permission); never the design team or students.
+      if (!canInCourse(access, 'progress.viewAll')) throw forbidden();
+      const { row, pack } = await readablePack(request, request.params, 'approved');
+      const students = await db
+        .select({ userId: enrollments.userId })
+        .from(enrollments)
+        .where(and(eq(enrollments.courseId, access.course.id), eq(enrollments.role, 'student'), eq(enrollments.status, 'active')));
+      const progress = await db.select({ userId: studyPackProgress.userId, readSections: studyPackProgress.readSections }).from(studyPackProgress).where(eq(studyPackProgress.activityId, row.activityId));
+      const attempts = await db
+        .select({
+          userId: studyPackAttempts.userId,
+          kind: studyPackAttempts.kind,
+          mode: studyPackAttempts.mode,
+          moduleId: studyPackAttempts.moduleId,
+          percent: studyPackAttempts.percent,
+          finishedAt: studyPackAttempts.finishedAt,
+          answers: studyPackAttempts.answers,
+        })
+        .from(studyPackAttempts)
+        .where(eq(studyPackAttempts.activityId, row.activityId));
+      const cards = await db
+        .selectDistinct({ userId: studyPackCardStates.userId, cardId: studyPackCardStates.cardId })
+        .from(studyPackCardStates)
+        .where(eq(studyPackCardStates.activityId, row.activityId));
+      return {
+        activityId: row.activityId,
+        revision: row.revision,
+        language: pack.language,
+        ...moduleInsights(practiceIndex(pack), {
+          students: new Set(students.map((entry) => entry.userId)),
+          progress,
+          attempts: attempts.map((attempt) => ({ ...attempt, kind: attempt.kind as 'practice' | 'mock', mode: attempt.mode as 'exam' | 'practice', finished: attempt.finishedAt !== null })),
+          cards,
+        }),
+      };
     },
   );
 
