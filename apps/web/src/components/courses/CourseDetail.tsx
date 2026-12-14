@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { contentAbilities } from '@/components/content/contentDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { lessonHref, SectionActivities } from '@/components/content/SectionActivities';
@@ -21,11 +21,16 @@ import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { Activity, ActivityProgress, Course, CourseProgress, CurrentUser, ResourceFolder, Section } from '@/lib/api/types';
 import { LocalizedCourseStatusBadge as CourseStatusBadge } from '@/components/courses/LocalizedCourseStatusBadge';
-import { CourseExportButton } from '@/components/courses/CourseExportButton';
+import { CourseArchiveButton, CourseExportButton, menuRowClass, type CourseActionTone } from '@/components/courses/CourseExportButton';
+import { CourseActionsMenu } from '@/components/courses/CourseActionsMenu';
+import { CourseStudyPacks } from '@/components/study/CourseStudyPacks';
 import { CourseHomeAnnouncements } from '@/components/communications/CourseHomeAnnouncements';
 
 /** Upper bound on pages fetched per list (100 items per page). */
 const MAX_PAGES = 10;
+/** AP-STUDY-04: course actions shown on the staff banner before "More". */
+const BANNER_ACTIONS = 3;
+type CourseAction = { key: string; render: (tone: CourseActionTone, first: boolean) => ReactNode };
 
 type ActivitiesBySection = Record<string, Activity[]>;
 type FoldersBySection = Record<string, ResourceFolder[]>;
@@ -179,52 +184,99 @@ function CourseDetailContent({ courseId, user }: { courseId: string; user: Curre
       )
     : [];
 
+  const student = course.viewerRole === 'student';
+  // AP-STUDY-04: staff see at most three course actions on the banner; the rest are under "More".
+  const link = (key: string, href: string, label: string): CourseAction => ({
+    key,
+    render: (tone, first) =>
+      tone === 'menu' ? (
+        <Link href={href} className={menuRowClass}>
+          {label}
+        </Link>
+      ) : (
+        <Link href={href} className={buttonClasses({ variant: first ? 'light' : 'inverse', size: 'sm' })}>
+          {label}
+        </Link>
+      ),
+  });
+  const actions: CourseAction[] = student
+    ? []
+    : [
+        ...(abilities.viewGrades ? [link('grades', `/courses/${course.id}/grades`, t.nav.gradebook)] : []),
+        ...(abilities.viewProgress ? [link('progress', `/courses/${course.id}/progress`, t.progress.studentProgress)] : []),
+        ...(abilities.emailStudents ? [link('email', `/courses/${course.id}/email`, t.courseEmail.action)] : []),
+        ...(abilities.tutor ? [link('tutor', `/courses/${course.id}/tutor`, t.nav.studyAssistant)] : []),
+        ...(abilities.exportContent
+          ? [
+              { key: 'export', render: (tone: CourseActionTone) => <CourseExportButton courseId={course.id} tone={tone} /> },
+              { key: 'archive', render: (tone: CourseActionTone) => <CourseArchiveButton courseId={course.id} tone={tone} /> },
+            ]
+          : []),
+      ];
+  const shown = actions.length > BANNER_ACTIONS ? actions.slice(0, BANNER_ACTIONS) : actions;
+  const more = actions.length > BANNER_ACTIONS ? actions.slice(BANNER_ACTIONS) : [];
+
   return (
     <div className="space-y-8">
       <div>
         <Breadcrumbs label={t.common.breadcrumb} items={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title }]} />
-        <HeritageBanner compact className="mt-4">
-          <div className="flex items-start gap-4 sm:gap-5">
-            <CourseEmblem code={course.code} className="hidden h-20 w-[4.5rem] ring-gold-400/50 sm:block" />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <h1 className="text-[1.75rem] leading-tight font-semibold break-words text-ivory sm:text-[2.1rem]">{course.title}</h1>
-                <CourseStatusBadge status={course.status} />
-              </div>
-              <p className="mt-1 text-sm text-gold-200">
-                {course.code}
-                {course.viewerRole ? ` · ${t.courses.yourRoleLabel(t.roles[course.viewerRole])}` : ''}
-              </p>
-              {course.description ? <p className="mt-3 max-w-3xl text-ivory/90">{course.description}</p> : null}
-              <div className="mt-4 flex flex-wrap gap-3">
-                {abilities.viewGrades || abilities.attempt ? (
-                  <Link href={`/courses/${course.id}/grades`} className={buttonClasses({ variant: 'light', size: 'sm' })}>
-                    {abilities.viewGrades ? t.nav.gradebook : t.nav.myGrades}
-                  </Link>
-                ) : null}
-                {abilities.tutor ? (
-                  <Link href={`/courses/${course.id}/tutor`} className={buttonClasses({ variant: 'inverse', size: 'sm' })}>
-                    {t.nav.tutor}
-                  </Link>
-                ) : null}
-                {abilities.viewProgress ? (
-                  <Link href={`/courses/${course.id}/progress`} className={buttonClasses({ variant: 'inverse', size: 'sm' })}>
-                    {t.progress.studentProgress}
-                  </Link>
-                ) : null}
-                {abilities.emailStudents ? (
-                  <Link href={`/courses/${course.id}/email`} className={buttonClasses({ variant: 'inverse', size: 'sm' })}>
-                    {t.courseEmail.action}
-                  </Link>
-                ) : null}
-                {abilities.exportContent ? <CourseExportButton courseId={course.id} /> : null}
+        {student ? (
+          // AP-STUDY-04: students get a light banner without buttons (grades and the study assistant are in the course
+          // navigation); navy stays for primary buttons.
+          <div className="mt-4 rounded-2xl bg-white px-6 py-6 shadow-sm ring-1 ring-slate-200 sm:px-8" data-course-banner="light">
+            <div className="flex items-start gap-4 sm:gap-5">
+              <CourseEmblem code={course.code} className="hidden h-20 w-[4.5rem] sm:block" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <h1 className="text-[1.75rem] leading-tight font-semibold break-words text-brand-700 sm:text-[2.1rem]">{course.title}</h1>
+                  <CourseStatusBadge status={course.status} />
+                </div>
+                <p className="mt-1 text-sm text-slate-600">
+                  {course.code} · {t.courses.yourRoleLabel(t.roles.student)}
+                </p>
+                {course.description ? <p className="mt-3 max-w-3xl text-slate-700">{course.description}</p> : null}
               </div>
             </div>
           </div>
-        </HeritageBanner>
+        ) : (
+          <HeritageBanner compact className="mt-4">
+            <div className="flex items-start gap-4 sm:gap-5">
+              <CourseEmblem code={course.code} className="hidden h-20 w-[4.5rem] ring-gold-400/50 sm:block" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <h1 className="text-[1.75rem] leading-tight font-semibold break-words text-ivory sm:text-[2.1rem]">{course.title}</h1>
+                  <CourseStatusBadge status={course.status} />
+                </div>
+                <p className="mt-1 text-sm text-gold-200">
+                  {course.code}
+                  {course.viewerRole ? ` · ${t.courses.yourRoleLabel(t.roles[course.viewerRole])}` : ''}
+                </p>
+                {course.description ? <p className="mt-3 max-w-3xl text-ivory/90">{course.description}</p> : null}
+                {actions.length ? (
+                  <div className="mt-4 flex flex-wrap items-start gap-3" data-course-actions>
+                    {shown.map((action) => (
+                      <span key={action.key} className="contents">
+                        {action.render('banner', action === shown[0])}
+                      </span>
+                    ))}
+                    {more.length ? (
+                      <CourseActionsMenu>
+                        {more.map((action) => (
+                          <li key={action.key}>{action.render('menu', false)}</li>
+                        ))}
+                      </CourseActionsMenu>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </HeritageBanner>
+        )}
       </div>
 
       <CourseHomeAnnouncements courseId={course.id} />
+
+      {student ? <CourseStudyPacks courseId={course.id} /> : null}
 
       {progress ? (
         <Card as="section" aria-labelledby="my-progress-heading" className="space-y-3">

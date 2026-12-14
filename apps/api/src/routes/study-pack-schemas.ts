@@ -85,7 +85,7 @@ export const studyPackStaffViewSchema = strict(['activityId', 'documentId', 'wor
   documentId: uuid,
   working: nullable(revision),
   live: nullable(revision),
-  permissions: strict(['edit', 'submit', 'review'], { edit: { type: 'boolean' }, submit: { type: 'boolean' }, review: { type: 'boolean' } }),
+  permissions: strict(['edit', 'submit', 'review', 'insights'], { edit: { type: 'boolean' }, submit: { type: 'boolean' }, review: { type: 'boolean' }, insights: { type: 'boolean' } }),
 });
 
 export const studyPackBuildSchema = {
@@ -115,6 +115,8 @@ export const studyPackEditSchema = strict(['revision', 'edits'], {
       options: { type: 'array', minItems: 4, maxItems: 4, items: text(600) },
       correct: { type: 'integer', minimum: 0, maximum: 3 },
       questionCount: { type: 'integer', minimum: 1, maximum: 100 },
+      timeLimitMinutes: { type: 'integer', minimum: 5, maximum: 240 },
+      passPercent: { type: 'integer', minimum: 1, maximum: 100 },
     }),
   },
 });
@@ -259,7 +261,12 @@ const cardState = strict(['cardId', 'box', 'dueAt', 'wrongCount', 'lastResult', 
   reviewedAt: dateTime,
 });
 export const studyPackCardStateSchema = cardState;
-export const studyPackCardStateListSchema = strict(['now', 'items'], { now: dateTime, items: { type: 'array', items: cardState } });
+export const studyPackCardStateListSchema = strict(['now', 'items', 'practiceMistakeCardIds'], {
+  now: dateTime,
+  items: { type: 'array', items: cardState },
+  // AP-STUDY-04: cards whose term was last answered wrong in a practice test or mock exam (and not known since).
+  practiceMistakeCardIds: { type: 'array', items: { type: 'string' } },
+});
 export const studyPackCardParamsSchema = strict(['id', 'activityId', 'cardId'], { id: uuid, activityId: uuid, cardId: { type: 'string', pattern: '^m[0-9]{1,2}-fc[0-9]{1,3}$' } });
 export const studyPackCardReviewSchema = strict(['known'], { known: { type: 'boolean' } });
 
@@ -330,4 +337,73 @@ export const studyPackAttemptSchema = strict([...attemptCommonKeys, 'now', 'ques
       modules: { type: 'array', items: strict(['moduleId', 'correct', 'total'], { moduleId: { type: 'string' }, correct: { type: 'integer' }, total: { type: 'integer' } }) },
     }),
   ),
+});
+
+// ---- AP-STUDY-04 the reader's summary of a course's study packs, and the course team's insights per module ----
+
+const moduleSummary = strict(['id', 'number', 'title', 'readingMinutes', 'state', 'readCount', 'sectionCount', 'bestPracticePercent'], {
+  id: { type: 'string' },
+  number: { type: 'integer' },
+  title: { type: 'string' },
+  readingMinutes: { type: 'integer' },
+  state: moduleState,
+  readCount: { type: 'integer' },
+  sectionCount: { type: 'integer' },
+  bestPracticePercent: { type: ['integer', 'null'] },
+});
+
+export const studyPackCourseSummarySchema = strict(['items'], {
+  items: {
+    type: 'array',
+    items: strict(
+      ['activityId', 'title', 'language', 'revision', 'moduleCount', 'masteredCount', 'sectionCount', 'readCount', 'cardCount', 'dueCards', 'started', 'continue', 'modules'],
+      {
+        activityId: uuid,
+        title: { type: 'string' },
+        language: { type: 'string', enum: ['en', 'es'] },
+        revision: { type: 'integer' },
+        moduleCount: { type: 'integer' },
+        masteredCount: { type: 'integer' },
+        sectionCount: { type: 'integer' },
+        readCount: { type: 'integer' },
+        cardCount: { type: 'integer' },
+        dueCards: { type: 'integer' },
+        started: { type: 'boolean' },
+        continue: { anyOf: [strict(['moduleId', 'sectionId'], { moduleId: { type: 'string' }, sectionId: { type: 'string' } }), { type: 'null' }] },
+        modules: { type: 'array', items: moduleSummary },
+      },
+    ),
+  },
+});
+
+export const studyPackInsightsSchema = strict(['activityId', 'revision', 'language', 'studentCount', 'modules'], {
+  activityId: uuid,
+  revision: { type: 'integer' },
+  language: { type: 'string', enum: ['en', 'es'] },
+  studentCount: { type: 'integer' },
+  modules: {
+    type: 'array',
+    items: strict(['moduleId', 'number', 'title', 'started', 'mastered', 'practiced', 'averageBestPracticePercent', 'mostMissed'], {
+      moduleId: { type: 'string' },
+      number: { type: 'integer' },
+      title: { type: 'string' },
+      started: { type: 'integer' },
+      mastered: { type: 'integer' },
+      practiced: { type: 'integer' },
+      averageBestPracticePercent: { type: ['integer', 'null'] },
+      mostMissed: {
+        type: 'array',
+        items: strict(['questionId', 'kind', 'prompt', 'options', 'correctIndex', 'answered', 'wrong', 'optionCounts'], {
+          questionId: { type: 'string' },
+          kind: { type: 'string', enum: ['term_for_definition', 'definition_for_term', 'cloze'] },
+          prompt: { type: 'string' },
+          options: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'string' } },
+          correctIndex: { type: 'integer', minimum: 0, maximum: 3 },
+          answered: { type: 'integer' },
+          wrong: { type: 'integer' },
+          optionCounts: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'integer' } },
+        }),
+      },
+    }),
+  },
 });

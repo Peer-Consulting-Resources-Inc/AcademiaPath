@@ -130,7 +130,7 @@ function Practice({
           </Button>
         </div>
         {attempt.status === 'finished' ? (
-          <AttemptResult attempt={attempt} language={language} moduleTitles={moduleTitles} again={p.again} onAgain={() => void start(attempt.testId!, true)} />
+          <AttemptResult courseId={courseId} activityId={activityId} attempt={attempt} language={language} moduleTitles={moduleTitles} again={p.again} onAgain={() => void start(attempt.testId!, true)} />
         ) : (
           <AttemptRunner key={attempt.id} courseId={courseId} activityId={activityId} attempt={attempt} setAttempt={setAttempt} language={language} moduleTitles={moduleTitles} palette={false} />
         )}

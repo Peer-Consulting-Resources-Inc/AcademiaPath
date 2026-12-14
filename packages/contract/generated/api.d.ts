@@ -1879,6 +1879,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}/study-packs/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's summary of the course's study packs (AP-STUDY-04)
+         * @description For each approved study pack of a document the caller may read (students: approved, visible documents of open
+         *     sections), the caller's own module states, sections read, flashcards due now and where to continue. Used by the
+         *     home page and the course home. Nobody else's progress is ever returned.
+         */
+        get: operations["getMyCourseStudyPacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Insights per module of the approved study pack (AP-STUDY-04)
+         * @description Teaching staff and administrators (`progress.viewAll`; never the design team or students). Aggregates of the
+         *     course's active students only, with the most-missed questions and their answer keys.
+         */
+        get: operations["getStudyPackInsights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/flashcards": {
         parameters: {
             query?: never;
@@ -6599,6 +6642,8 @@ export interface components {
                 edit: boolean;
                 submit: boolean;
                 review: boolean;
+                /** @description The caller may read the insights per module (AP-STUDY-04; teaching staff and administrators, once a pack is approved). */
+                insights: boolean;
             };
         };
         StudyPackBuildRequest: {
@@ -6606,7 +6651,7 @@ export interface components {
         };
         StudyPackEdit: {
             /**
-             * @description `mockExam` (id `mockExam`) sets the mock exam's question count (AP-STUDY-03).
+             * @description `mockExam` (id `mockExam`) sets the mock exam's question count (AP-STUDY-03), time limit and pass mark (AP-STUDY-04).
              * @enum {string}
              */
             target: "module" | "section" | "keyPoint" | "term" | "flashcard" | "question" | "mockExam";
@@ -6622,6 +6667,10 @@ export interface components {
             options?: string[];
             correct?: number;
             questionCount?: number;
+            /** @description The mock exam's time limit in exam mode (AP-STUDY-04). */
+            timeLimitMinutes?: number;
+            /** @description The mock exam's pass mark (AP-STUDY-04). */
+            passPercent?: number;
         };
         StudyPackEditRequest: {
             revision: number;
@@ -6789,6 +6838,85 @@ export interface components {
             /** Format: date-time */
             now: string;
             items: components["schemas"]["StudyPackCardState"][];
+            /**
+             * @description AP-STUDY-04: the module's cards whose term the caller last answered wrong in a practice test or mock exam
+             *     (final answers only) and has not marked as known since. "My mistakes" shows these and the cards marked "Again".
+             */
+            practiceMistakeCardIds: string[];
+        };
+        StudyPackModuleSummary: {
+            id: string;
+            number: number;
+            title: string;
+            readingMinutes: number;
+            /** @enum {string} */
+            state: "not_started" | "reading" | "practising" | "mastered";
+            readCount: number;
+            sectionCount: number;
+            bestPracticePercent: number | null;
+        };
+        /**
+         * @description AP-STUDY-04: the caller's own summary of each approved study pack of a course they may read (at most 20, in course
+         *     order): module states, sections read, flashcards due now and where to continue.
+         */
+        StudyPackCourseSummary: {
+            items: {
+                /** Format: uuid */
+                activityId: string;
+                title: string;
+                /** @enum {string} */
+                language: "en" | "es";
+                revision: number;
+                moduleCount: number;
+                masteredCount: number;
+                sectionCount: number;
+                readCount: number;
+                cardCount: number;
+                /** @description Flashcards never reviewed or due by the server's clock. */
+                dueCards: number;
+                started: boolean;
+                /** @description The last section opened, else the first unread section of the first module not yet mastered. */
+                continue: {
+                    moduleId: string;
+                    sectionId: string;
+                } | null;
+                modules: components["schemas"]["StudyPackModuleSummary"][];
+            }[];
+        };
+        /**
+         * @description AP-STUDY-04: the course team's insights per module of the approved study pack, from the course's active students
+         *     only (aggregates; no student is named). `started`: students who read a section, reviewed a card or answered a
+         *     question of the module; `mastered`: every section read and a practice score of at least 80 %;
+         *     `averageBestPracticePercent`: the mean of each practising student's best practice test score; `mostMissed`: up to 5
+         *     questions with the most wrong final answers (practice tests and mock exams) and how often each option was chosen.
+         */
+        StudyPackInsights: {
+            /** Format: uuid */
+            activityId: string;
+            revision: number;
+            /** @enum {string} */
+            language: "en" | "es";
+            studentCount: number;
+            modules: {
+                moduleId: string;
+                number: number;
+                title: string;
+                started: number;
+                mastered: number;
+                /** @description Students with a finished practice test of the module. */
+                practiced: number;
+                averageBestPracticePercent: number | null;
+                mostMissed: {
+                    questionId: string;
+                    kind: components["schemas"]["StudyPackQuestionKind"];
+                    prompt: string;
+                    options: string[];
+                    correctIndex: number;
+                    answered: number;
+                    wrong: number;
+                    optionCounts: number[];
+                }[];
+            }[];
         };
         StudyPackCardReview: {
             known: boolean;
@@ -12795,6 +12923,60 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    getMyCourseStudyPacks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's study pack summaries. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackCourseSummary"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getStudyPackInsights: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The insights. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackInsights"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listStudyPackCardStates: {

@@ -148,7 +148,7 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 3. **Fallback:** if Google Meet is not connected, leave the automatic box unticked. Paste a Meet link into **Enlace del
    aula virtual (opcional)** (Virtual classroom link). Any other link shows **Unirse a la clase** (**Join class**).
 
-## UC5 — Recordings and documents (instructor, design team, student, 6 min)
+## UC5 — Recordings, documents and study packs (instructor, design team, student, 10 min)
 
 1. **Recording import.** Once the session has ended and Google has produced the recording:
    - Opening **Clases en vivo** › **Grabaciones** (**Live classes** › **Recordings**) imports it as "Recording – <date and
@@ -167,6 +167,23 @@ Students have **no Google accounts**, which is why recordings must be shared by 
    - **Preguntar al tutor guiado sobre este documento** answers by quoting the approved document. The tutor is labelled
      "Asistente de estudio guiado — basado en reglas, sin IA generativa"
      (Guided study assistant — rule-based, no generative AI).
+   - Show this before step 6: once the PDF's study pack is approved, students get the study pack instead of the raw text
+     and summary.
+5. (Instructor) The PDF's page › **Paquete de estudio** (Study pack), built automatically at upload:
+   - Show the quality figures, **Eliminado del documento** (removed pages, with **Restaurar página**) and **Vista previa
+     como estudiante**.
+   - **Simulacro de examen**: questions, **Tiempo límite (minutos)** and **Nota mínima (%)** › **Guardar**.
+   - **Enviar a revisión**.
+6. (Design team) The PDF's page › **Paquete de estudio** › **Aprobar**. The label reads "Paquete de estudio — creado a
+   partir del documento con reglas fijas, sin IA generativa · revisado por el equipo del curso".
+7. (Student) Course home › **Paquetes de estudio**: each module with its state (**Sin empezar · Leyendo · Practicando ·
+   Dominado**) and "0 / n módulos dominados". **Empezar a estudiar** opens the reader:
+   - a key term › **Preguntar al asistente de estudio**; a **Comprobación rápida** (it marks the section as read);
+   - the tabs **Tarjetas** (**Lo sé** / **Otra vez**, **Para hoy**, **Mis errores**), **Práctica** (one question at a
+     time, **Ver en el lector**) and **Simulacro** (exam mode with the palette and timer, or practice mode);
+   - **Inicio** › **Lo que sigue**: next live class, next deadline, flashcards due today and **Seguir estudiando**.
+8. (Instructor) The PDF's page › **Estadísticas del paquete de estudio**: students who started and mastered each module,
+   the average best practice score and the most-missed questions.
 
 ## UC6 — Submission, grading, release (student, then instructor, 4 min)
 
@@ -210,20 +227,24 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 - UC5: "**Submit for review**, then a design-team member or administrator **Approve**s each document".
 - UC5: the recording title is "Recording – <date and time>" in both languages.
 - UC5: **Manage recordings (n/10)**.
+- UC5: the study pack has its own review: **Enviar a revisión** and **Aprobar** in the PDF's **Paquete de estudio** panel
+  (steps 5–6) before students can study it.
 
 ## Fallbacks
 
 - **Google Meet not connected or failing:** paste a Meet link (UC4 step 3). If Meet itself fails, any `https://`
   meeting link works with **Unirse a la clase**. Recordings can still be added by hand in **Gestionar grabaciones**.
-- **Summaries, briefs and the tutor are not generative AI.** They select and quote approved material and say so. A
-  scanned document without text has no summary.
+- **Summaries, briefs, study packs and the tutor are not generative AI.** They select and quote approved material and
+  say so. A scanned document without text has no summary and no study pack ("No se pudo crear el paquete de estudio").
+- **A PDF yields few flashcards or questions:** the study pack only uses clear definitions ("X es…", "se define como…").
+  Use a PDF with a glossary or definitions; the pack still offers the reader without them.
 - **A page shows an error:** reload once. If it persists, go on and note the time for Sagar.
 - Do not change data with a cloud console, a database tool or a script during the demo.
 
 ## Say this clearly (honest limitations)
 
-- The guided tutor, document summaries and study briefs are deterministic and quote course material; none is
-  generative AI.
+- The guided tutor, document summaries, study briefs and study packs are deterministic and quote course material; none
+  is generative AI. Flashcards, practice tests and the mock exam are ungraded and never reach the gradebook.
 - Virtual classes are external (Google Meet, Zoom, Teams…). Recordings stay in the organizer's Drive and are linked,
   not hosted.
 - Activation links are handed over by an administrator after confirming identity; there is no e-mail delivery.
@@ -241,13 +262,15 @@ GCP.
 - Today's communication items in `ITIL4-F-2026-2-A`. The seed provides older announcements, events, a forum, groups
   and messages, if the deployed data was created by a seed run that included them.
 - A certificate policy and one issued certificate in `PMF-2026-2-A`: the seed creates none.
-- A PDF and a DOCX on the presenting laptop.
+- A PDF and a DOCX on the presenting laptop. For a rich study pack, the PDF should have headings and definitions or a
+  glossary.
 - The seeded assignments' deadlines have passed, so submit only to the assignment created in UC3.
 
 ## Rehearsal (automated)
 
 `e2e/demo-rehearsal.test.ts` runs ENV and UC1–UC7 in Spanish on a disposable database with the synthetic seed and a
-fake Google. It covers connect → automatic Meet → recording imported → student notified, the audit entries of its own
+fake Google. It covers connect → automatic Meet → recording imported → student notified, the PDF's study pack reviewed,
+approved, started from the course home and shown in **Lo que sigue**, the staff insights, the audit entries of its own
 approvals, publication and grade release, a certificate and its verification page, and the course page at 390 px.
 
 ```bash

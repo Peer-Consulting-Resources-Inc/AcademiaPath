@@ -16,10 +16,13 @@ export function QuickCheck({
   question,
   language,
   check,
+  onAnswered,
 }: {
   question: StudyPackStudentQuestion;
   language: 'en' | 'es';
   check: (choice: number) => Promise<StudyPackAnswerResult>;
+  /** AP-STUDY-04: called once an answer is checked (the reader marks the section as read). */
+  onAnswered?: () => void;
 }) {
   const { t, locale } = useLocale();
   const r = t.studyPacks.reader;
@@ -36,6 +39,7 @@ export function QuickCheck({
     setError(null);
     try {
       setResult(await check(choice));
+      onAnswered?.();
     } catch (failure) {
       setError(failure);
     } finally {

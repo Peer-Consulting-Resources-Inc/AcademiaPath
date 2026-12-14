@@ -19,8 +19,10 @@ export type StudyPackEdit = {
   prompt?: string;
   options?: string[];
   correct?: number;
-  /** AP-STUDY-03: the mock exam's question count (target `mockExam`, id `mockExam`). */
+  /** AP-STUDY-03/04: the mock exam's settings (target `mockExam`, id `mockExam`). */
   questionCount?: number;
+  timeLimitMinutes?: number;
+  passPercent?: number;
 };
 
 export class StudyPackEditError extends Error {}
@@ -32,11 +34,12 @@ const FIELDS: Record<StudyPackEdit['target'], string[]> = {
   term: ['term', 'definition'],
   flashcard: ['front', 'back'],
   question: ['prompt', 'options', 'correct'],
-  mockExam: ['questionCount'],
+  mockExam: ['questionCount', 'timeLimitMinutes', 'passPercent'],
 };
-const ALL_FIELDS = ['title', 'text', 'term', 'definition', 'front', 'back', 'prompt', 'options', 'correct', 'questionCount'] as const;
-/** The mock exam's largest question count. */
-const MOCK_EXAM_MAX = 100;
+const ALL_FIELDS = ['title', 'text', 'term', 'definition', 'front', 'back', 'prompt', 'options', 'correct', 'questionCount', 'timeLimitMinutes', 'passPercent'] as const;
+/** The mock exam's settings and their bounds: questions, minutes, pass mark (%). */
+const MOCK_EXAM_BOUNDS = { questionCount: [1, 100], timeLimitMinutes: [5, 240], passPercent: [1, 100] } as const;
+const MOCK_EXAM_FIELDS = Object.keys(MOCK_EXAM_BOUNDS) as Array<keyof typeof MOCK_EXAM_BOUNDS>;
 
 type Editable = Module | Section | TextItem | KeyTerm | Flashcard | Question;
 
@@ -67,15 +70,20 @@ export function applyEdits(pack: StudyPack, edits: StudyPackEdit[]): { pack: Stu
   const items = index(next);
   const summary: Array<{ target: string; id: string; fields: string[]; excluded?: boolean }> = [];
   for (const edit of edits) {
-    // AP-STUDY-03: the mock exam's question count (a setting, not document text: never marked edited or excluded).
+    // AP-STUDY-03/04: the mock exam's settings (not document text: never marked edited or excluded).
     if (edit.target === 'mockExam') {
       if (edit.id !== 'mockExam') throw new StudyPackEditError(`Unknown mockExam "${edit.id}".`);
-      const extra = ALL_FIELDS.filter((field) => field !== 'questionCount' && edit[field] !== undefined);
-      if (extra.length || edit.excluded !== undefined) throw new StudyPackEditError(`The mock exam has only a questionCount.`);
-      const count = edit.questionCount;
-      if (count === undefined || !Number.isInteger(count) || count < 1 || count > MOCK_EXAM_MAX) throw new StudyPackEditError(`The mock exam needs 1 to ${MOCK_EXAM_MAX} questions.`);
-      next.mockExam.questionCount = count;
-      summary.push({ target: 'mockExam', id: 'mockExam', fields: ['questionCount'] });
+      const extra = ALL_FIELDS.filter((field) => !(MOCK_EXAM_FIELDS as readonly string[]).includes(field) && edit[field] !== undefined);
+      if (extra.length || edit.excluded !== undefined) throw new StudyPackEditError('The mock exam has only questionCount, timeLimitMinutes and passPercent.');
+      const given = MOCK_EXAM_FIELDS.filter((field) => edit[field] !== undefined);
+      if (!given.length) throw new StudyPackEditError('An edit must change something.');
+      for (const field of given) {
+        const value = edit[field]!;
+        const [min, max] = MOCK_EXAM_BOUNDS[field];
+        if (!Number.isInteger(value) || value < min || value > max) throw new StudyPackEditError(`The mock exam's ${field} must be ${min} to ${max}.`);
+        next.mockExam[field] = value;
+      }
+      summary.push({ target: 'mockExam', id: 'mockExam', fields: given });
       continue;
     }
     const found = items.get(`${edit.target}:${edit.id}`);

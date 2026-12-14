@@ -332,9 +332,17 @@ export function useTutorConversation({
     }
   };
 
+  /** AP-STUDY-04: asks a question given by the page (a key term's "Ask the study assistant"), not typed in the form. */
+  const askText = async (text: string) => {
+    const trimmed = text.trim().slice(0, QUESTION_LIMIT);
+    if (!trimmed) return;
+    const response = await send('ask', { question: trimmed });
+    if (response) append(trimmed, response, true);
+  };
+
   const last = turns.at(-1);
   const followUps = last ? (last.check?.response.followUps ?? last.response.followUps) : [];
-  return { materials, turns, pending, error, followUps, question, setQuestion, questionError, choose, ask, checkAnswer, restart };
+  return { materials, turns, pending, error, followUps, question, setQuestion, questionError, choose, ask, askText, checkAnswer, restart };
 }
 
 export type TutorConversationState = ReturnType<typeof useTutorConversation>;

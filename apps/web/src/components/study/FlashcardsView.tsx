@@ -37,6 +37,8 @@ function Deck({ base, courseId, activityId, initialModule, onReviewed }: { base:
   const [moduleId, setModuleId] = useState(modules.some((module) => module.id === initialModule) ? initialModule! : (modules[0]?.id ?? ''));
   const [cards, setCards] = useState<Card[] | null>(null);
   const [states, setStates] = useState<Map<string, StudyPackCardState>>(new Map());
+  // AP-STUDY-04: cards whose term was answered wrong in a practice test or mock exam (from the server).
+  const [practiceMistakes, setPracticeMistakes] = useState<Set<string>>(new Set());
   const [offset, setOffset] = useState(0);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
@@ -57,6 +59,7 @@ function Deck({ base, courseId, activityId, initialModule, onReviewed }: { base:
         if (!active) return;
         setCards(detail.module.flashcards);
         setStates(new Map(list.items.map((item) => [item.cardId, item])));
+        setPracticeMistakes(new Set(list.practiceMistakeCardIds));
         // Due dates follow the server's clock, not the device's.
         setOffset(Date.parse(list.now) - Date.now());
         setIndex(0);
@@ -80,7 +83,7 @@ function Deck({ base, courseId, activityId, initialModule, onReviewed }: { base:
     const state = states.get(card.id);
     return !state || Date.parse(state.dueAt) <= Date.now() + offset;
   }, [states, offset]);
-  const isMistake = useCallback((card: Card) => states.get(card.id)?.lastResult === 'unknown', [states]);
+  const isMistake = useCallback((card: Card) => states.get(card.id)?.lastResult === 'unknown' || practiceMistakes.has(card.id), [states, practiceMistakes]);
 
   const deck = useMemo(() => {
     if (!cards) return [];
@@ -105,6 +108,8 @@ function Deck({ base, courseId, activityId, initialModule, onReviewed }: { base:
     try {
       const next = await api.reviewStudyPackCard(courseId, activityId, card.id, known, await getCsrfToken());
       setStates((all) => new Map(all).set(card.id, next));
+      // Knowing a card takes it out of My mistakes, also when it got there from a practice answer.
+      if (known) setPracticeMistakes((all) => new Set([...all].filter((id) => id !== card.id)));
       setFlipped(false);
       // In Due today and My mistakes, a reviewed card may leave the list: the next card takes its place.
       if (filter === 'all' || !known) setIndex(position + 1);

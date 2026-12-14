@@ -25,6 +25,9 @@ async function open(locale: Locale, role: Role, width = 1440): Promise<Page> {
   const page = await ctx.newPage();
   await page.goto(`${BASE}/courses/${courseId}`);
   await settle(page);
+  // AP-STUDY-04: past three actions, the course banner keeps the rest under "More".
+  const more = page.locator('[data-course-more]');
+  if (await more.count()) await more.click();
   return page;
 }
 

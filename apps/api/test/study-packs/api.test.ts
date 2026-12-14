@@ -149,7 +149,7 @@ describe('study packs API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
     assert.equal(view.working.stats.modules, 4);
     assert.ok(view.working.buildMs >= 0 && view.working.packBytes > 0);
     assert.equal(view.live, null);
-    assert.deepEqual(view.permissions, { edit: true, submit: true, review: false });
+    assert.deepEqual(view.permissions, { edit: true, submit: true, review: false, insights: false });
     // The upload gave the build at most its configured time, less than the upload budget.
     assert.ok(timeouts[0]! > 0 && timeouts[0]! <= 20_000, String(timeouts[0]));
     const [built] = await audits('study_pack.built');
@@ -163,7 +163,7 @@ describe('study packs API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
     expectProblem(await call('student', 'GET', pack()), 403, 'FORBIDDEN');
     expectProblem(await call('outsider', 'GET', pack()), 404, 'NOT_FOUND');
     const assistant = expectStatus(await call('assistant', 'GET', pack()), 200);
-    assert.deepEqual(assistant.permissions, { edit: false, submit: false, review: false });
+    assert.deepEqual(assistant.permissions, { edit: false, submit: false, review: false, insights: false });
     assert.ok(assistant.working.pack.modules[0].questions[0].explanations, 'staff see answers and explanations');
     assert.ok(expectStatus(await call('reviewer', 'GET', pack()), 200).working);
     assert.ok(expectStatus(await call('admin', 'GET', pack()), 200).working);

@@ -17,7 +17,7 @@ import type { Activity, Course, CurrentUser, StudyPackProgress, StudyPackStudent
 import { QuickCheck } from './QuickCheck';
 import { SectionNotes } from './SectionNotes';
 import { SectionsBar, studyHref, StudyTopBar } from './chrome';
-import { BlockView, linkTerms, renderPieces, RevealCard, sourceLabel, type ReaderTerm } from './shared';
+import { AskAssistantContext, BlockView, linkTerms, renderPieces, RevealCard, sourceLabel, type ReaderTerm } from './shared';
 
 type Version = 'approved' | 'working';
 type ReaderProps = { courseId: string; activityId: string; version: Version; initialSection: string | null; initialSegment: number | null };
@@ -54,6 +54,8 @@ function Reader({ courseId, activityId, version, initialSection, initialSegment,
   const [contentsOpen, setContentsOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantStarted, setAssistantStarted] = useState(false);
+  // AP-STUDY-04: a question a key term's popover asked the study assistant (the panel asks it once).
+  const [assistantQuestion, setAssistantQuestion] = useState<{ text: string; key: number } | null>(null);
   const [readError, setReadError] = useState(false);
   const focusSection = useRef(false);
   const saving = version === 'approved';
@@ -149,6 +151,12 @@ function Reader({ courseId, activityId, version, initialSection, initialSegment,
   // Stable, so the dialog and panel move focus only when they open and close.
   const closeContents = useCallback(() => setContentsOpen(false), []);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+  const askAssistant = useCallback((text: string) => {
+    setAssistantStarted(true);
+    setAssistantOpen(true);
+    setAssistantQuestion((current) => ({ text, key: (current?.key ?? 0) + 1 }));
+  }, []);
+  const askedAssistant = useCallback(() => setAssistantQuestion(null), []);
 
   const open = (id: string | null) => {
     focusSection.current = true;
@@ -227,96 +235,100 @@ function Reader({ courseId, activityId, version, initialSection, initialSegment,
   };
 
   return (
-    <div className="space-y-6" data-testid="study-reader">
-      <StudyTopBar
-        courseId={courseId}
-        activityId={activityId}
-        title={activity.title}
-        read={readCount}
-        total={total}
-        current="read"
-        actions={
-          <>
-            <Button size="sm" variant="secondary" className="shrink-0 lg:hidden" aria-expanded={contentsOpen} aria-controls="reader-contents-dialog" onClick={() => setContentsOpen(true)}>
-              {r.contents}
-            </Button>
-            {tutorAllowed ? (
-              <Button size="sm" variant={assistantOpen ? 'primary' : 'secondary'} className="shrink-0" aria-expanded={assistantOpen} aria-controls="reader-assistant" onClick={toggleAssistant}>
-                {r.assistant}
-              </Button>
-            ) : null}
-          </>
-        }
-      />
-
-      {version === 'working' ? <Alert tone="info">{r.preview}</Alert> : null}
-
-      {current ? (
-        <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)] xl:grid-cols-[14rem_minmax(0,760px)_18rem] xl:justify-center">
-          <nav aria-label={r.contents} className="hidden lg:row-span-2 lg:block lg:self-start lg:sticky lg:top-40 lg:max-h-[calc(100vh-11rem)] lg:overflow-y-auto">
-            <Outline outline={outline} current={current.id} readIds={readIds} onOpen={open} onOverview={() => open(null)} />
-          </nav>
-          <SectionView
-            key={current.id}
-            courseId={courseId}
-            activityId={activityId}
-            version={version}
-            outline={outline}
-            section={current}
-            module={modules[current.moduleId] ?? { status: 'loading' }}
-            read={readIds.has(current.id)}
-            readError={readError}
-            resumed={resumed === current.id}
-            previous={index > 0 ? flat[index - 1]! : null}
-            next={index < flat.length - 1 ? flat[index + 1]! : null}
-            onToggleRead={(read) => void toggleRead(current.id, read)}
-            onOpen={open}
-          />
-          <aside className="space-y-3 lg:col-start-2 xl:col-start-3 xl:row-start-1 xl:self-start xl:sticky xl:top-40">
-            {saving ? (
-              notes[current.moduleId]?.status === 'ready' ? (
-                <SectionNotes
-                  key={current.id}
-                  courseId={courseId}
-                  activityId={activityId}
-                  sectionId={current.id}
-                  sectionTitle={current.title ?? r.untitledSection}
-                  initial={(notes[current.moduleId] as { value: Record<string, string> }).value[current.id] ?? ''}
-                  onSaved={noteSaved}
-                />
-              ) : notes[current.moduleId]?.status === 'error' ? (
-                <Alert tone="error">{r.loadError}</Alert>
-              ) : null
-            ) : (
-              <p className="rounded-2xl bg-white p-4 text-sm text-slate-600 ring-1 ring-slate-200">{r.notesPreview}</p>
-            )}
-          </aside>
-        </div>
-      ) : (
-        <Overview
-          course={course}
-          activity={activity}
-          outline={outline}
-          readIds={readIds}
-          readCount={readCount}
-          total={total}
-          percent={percent}
-          lastId={lastId && flat.some((section) => section.id === lastId) ? lastId : null}
-          firstId={flat[0]?.id ?? null}
-          states={version === 'approved' ? moduleStates : null}
+    <AskAssistantContext.Provider value={tutorAllowed ? askAssistant : null}>
+      <div className="space-y-6" data-testid="study-reader">
+        <StudyTopBar
           courseId={courseId}
           activityId={activityId}
-          onOpen={open}
+          title={activity.title}
+          read={readCount}
+          total={total}
+          current="read"
+          actions={
+            <>
+              <Button size="sm" variant="secondary" className="shrink-0 lg:hidden" aria-expanded={contentsOpen} aria-controls="reader-contents-dialog" onClick={() => setContentsOpen(true)}>
+                {r.contents}
+              </Button>
+              {tutorAllowed ? (
+                <Button size="sm" variant={assistantOpen ? 'primary' : 'secondary'} className="shrink-0" aria-expanded={assistantOpen} aria-controls="reader-assistant" onClick={toggleAssistant}>
+                  {r.assistant}
+                </Button>
+              ) : null}
+            </>
+          }
         />
-      )}
 
-      {contentsOpen ? (
-        <ContentsDialog onClose={closeContents}>
-          <Outline outline={outline} current={current?.id ?? null} readIds={readIds} onOpen={open} onOverview={() => open(null)} />
-        </ContentsDialog>
-      ) : null}
-      {tutorAllowed && assistantStarted ? <AssistantPanel courseId={courseId} activityId={activityId} open={assistantOpen} onClose={closeAssistant} /> : null}
-    </div>
+        {version === 'working' ? <Alert tone="info">{r.preview}</Alert> : null}
+
+        {current ? (
+          <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)] xl:grid-cols-[14rem_minmax(0,760px)_18rem] xl:justify-center">
+            <nav aria-label={r.contents} className="hidden lg:row-span-2 lg:block lg:self-start lg:sticky lg:top-40 lg:max-h-[calc(100vh-11rem)] lg:overflow-y-auto">
+              <Outline outline={outline} current={current.id} readIds={readIds} onOpen={open} onOverview={() => open(null)} />
+            </nav>
+            <SectionView
+              key={current.id}
+              courseId={courseId}
+              activityId={activityId}
+              version={version}
+              outline={outline}
+              section={current}
+              module={modules[current.moduleId] ?? { status: 'loading' }}
+              read={readIds.has(current.id)}
+              readError={readError}
+              resumed={resumed === current.id}
+              previous={index > 0 ? flat[index - 1]! : null}
+              next={index < flat.length - 1 ? flat[index + 1]! : null}
+              onToggleRead={(read) => void toggleRead(current.id, read)}
+              onOpen={open}
+            />
+            <aside className="space-y-3 lg:col-start-2 xl:col-start-3 xl:row-start-1 xl:self-start xl:sticky xl:top-40">
+              {saving ? (
+                notes[current.moduleId]?.status === 'ready' ? (
+                  <SectionNotes
+                    key={current.id}
+                    courseId={courseId}
+                    activityId={activityId}
+                    sectionId={current.id}
+                    sectionTitle={current.title ?? r.untitledSection}
+                    initial={(notes[current.moduleId] as { value: Record<string, string> }).value[current.id] ?? ''}
+                    onSaved={noteSaved}
+                  />
+                ) : notes[current.moduleId]?.status === 'error' ? (
+                  <Alert tone="error">{r.loadError}</Alert>
+                ) : null
+              ) : (
+                <p className="rounded-2xl bg-white p-4 text-sm text-slate-600 ring-1 ring-slate-200">{r.notesPreview}</p>
+              )}
+            </aside>
+          </div>
+        ) : (
+          <Overview
+            course={course}
+            activity={activity}
+            outline={outline}
+            readIds={readIds}
+            readCount={readCount}
+            total={total}
+            percent={percent}
+            lastId={lastId && flat.some((section) => section.id === lastId) ? lastId : null}
+            firstId={flat[0]?.id ?? null}
+            states={version === 'approved' ? moduleStates : null}
+            courseId={courseId}
+            activityId={activityId}
+            onOpen={open}
+          />
+        )}
+
+        {contentsOpen ? (
+          <ContentsDialog onClose={closeContents}>
+            <Outline outline={outline} current={current?.id ?? null} readIds={readIds} onOpen={open} onOverview={() => open(null)} />
+          </ContentsDialog>
+        ) : null}
+        {tutorAllowed && assistantStarted ? (
+          <AssistantPanel courseId={courseId} activityId={activityId} open={assistantOpen} onClose={closeAssistant} question={assistantQuestion} onAsked={askedAssistant} />
+        ) : null}
+      </div>
+    </AskAssistantContext.Provider>
   );
 }
 
@@ -646,6 +658,9 @@ function SectionView({
             <QuickCheck
               question={content.quickCheck}
               language={language}
+              onAnswered={() => {
+                if (!read) onToggleRead(true);
+              }}
               check={async (choice) => api.checkStudyPackAnswer(courseId, activityId, content.quickCheck!.id, choice, version, await getCsrfToken())}
             />
           ) : null}
@@ -711,11 +726,34 @@ function ContentsDialog({ onClose, children }: { onClose: () => void; children: 
 }
 
 /** The guided study assistant (rule-based, no generative AI) for this document, in a side panel. */
-function AssistantPanel({ courseId, activityId, open, onClose }: { courseId: string; activityId: string; open: boolean; onClose: () => void }) {
+function AssistantPanel({
+  courseId,
+  activityId,
+  open,
+  onClose,
+  question,
+  onAsked,
+}: {
+  courseId: string;
+  activityId: string;
+  open: boolean;
+  onClose: () => void;
+  question: { text: string; key: number } | null;
+  onAsked: () => void;
+}) {
   const { t } = useLocale();
   const r = t.studyPacks.reader;
   const noop = useCallback(() => undefined, []);
   const conversation = useTutorConversation({ courseId, allowed: true, lessonId: activityId, onLessonUnavailable: noop });
+  const { askText } = conversation;
+  // A key term's "Ask the study assistant": asked once, then cleared.
+  const asked = useRef(0);
+  useEffect(() => {
+    if (!question || asked.current === question.key) return;
+    asked.current = question.key;
+    void askText(question.text);
+    onAsked();
+  }, [question, askText, onAsked]);
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;

@@ -104,11 +104,22 @@ export function practiceIndex(pack: StudyPack) {
   const questions = new Map<string, { question: Question; moduleId: string }>();
   const tests = new Map<string, { moduleId: string; questionIds: string[] }>();
   const cards = new Map<string, string>();
+  const cardTerms = new Map<string, string>();
   for (const module of visibleModules(pack)) {
     const shown = visible(module);
     for (const question of shown.questions) questions.set(question.id, { question, moduleId: module.id });
     for (const test of shown.practiceTests) tests.set(test.id, { moduleId: module.id, questionIds: test.questionIds });
-    for (const card of shown.flashcards) cards.set(card.id, module.id);
+    for (const card of shown.flashcards) {
+      cards.set(card.id, module.id);
+      cardTerms.set(card.id, card.termId);
+    }
   }
-  return { questions, tests, cards, modules: visibleModules(pack).map((module) => ({ id: module.id, sections: visible(module).sections.map((section) => section.id) })) };
+  const modules = visibleModules(pack).map((module) => ({
+    id: module.id,
+    number: module.number,
+    title: module.title,
+    readingMinutes: module.readingMinutes,
+    sections: visible(module).sections.map((section) => section.id),
+  }));
+  return { questions, tests, cards, cardTerms, modules };
 }
