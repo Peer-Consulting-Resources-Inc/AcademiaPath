@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { contentAbilities } from '@/components/content/contentDisplay';
 import { segmentLabel } from '@/components/documents/documentDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
@@ -52,30 +52,13 @@ export function TutorView({ courseId, initialActivityId }: { courseId: string; i
 }
 
 function TutorContent({ courseId, initialActivityId, user }: { courseId: string; initialActivityId: string | null; user: CurrentUser }) {
-  const { handleUnauthorized, getCsrfToken } = useSession();
-  const { t: messages, locale } = useLocale();
+  const { handleUnauthorized } = useSession();
+  const { t: messages } = useLocale();
   const t = messages.tutor;
   const [course, setCourse] = useState<{ status: 'loading' | 'missing' | 'error' } | { status: 'ready'; data: Course }>({ status: 'loading' });
   const [lessonId, setLessonId] = useState<string | null>(initialActivityId);
-  const [materials, setMaterials] = useState<Material[]>([]);
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [pending, setPending] = useState(false);
-  // Interface messages follow the EN/ES switch; the conversation itself stays as it was asked (AP-I18N-01).
-  const [error, setError] = useLocalizedState<string | null>(null);
   // Shown (in the current language) when the requested lesson is not available to this person.
   const [lessonUnavailable, setLessonUnavailable] = useState(false);
-  const [question, setQuestion] = useState('');
-  const [questionError, setQuestionError] = useLocalizedState<string | null>(null);
-  const nextId = useRef(1);
-  const variants = useRef(new Map<string, number>());
-  const focusTarget = useRef<string | null>(null);
-  // Read when a request is sent, so changing the language never restarts the conversation.
-  const localeRef = useRef<TutorLanguage>(locale);
-  localeRef.current = locale;
-  const turnCount = useRef(0);
-  turnCount.current = turns.length;
-  const materialsRef = useRef(materials);
-  materialsRef.current = materials;
 
   useEffect(() => {
     api
@@ -88,6 +71,151 @@ function TutorContent({ courseId, initialActivityId, user }: { courseId: string;
   }, [courseId, handleUnauthorized]);
 
   const allowed = course.status === 'ready' && contentAbilities(user, course.data.viewerRole).tutor;
+  const onLessonUnavailable = useCallback(() => {
+    setLessonUnavailable(true);
+    setLessonId(null);
+  }, []);
+  const conversation = useTutorConversation({ courseId, allowed, lessonId, onLessonUnavailable });
+  const { materials, pending } = conversation;
+
+  const backLink = (
+    <Link href={`/courses/${courseId}`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+      {messages.content.view.backToCourse}
+    </Link>
+  );
+  if (course.status === 'loading') {
+    return (
+      <p role="status" className="text-sm text-slate-600">
+        {t.loading}
+      </p>
+    );
+  }
+  if (course.status !== 'ready' || !allowed) {
+    return <EmptyState titleAs="h1" title={t.heading} description={t.unavailable} action={backLink} />;
+  }
+
+  const lesson = materials.find((material) => material.activityId === lessonId) ?? null;
+  const sections = materials.reduce<Array<{ title: string; items: Material[] }>>((groups, material) => {
+    const group = groups.at(-1);
+    if (group && group.title === material.sectionTitle) group.items.push(material);
+    else groups.push({ title: material.sectionTitle, items: [material] });
+    return groups;
+  }, []);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Breadcrumbs
+          label={messages.common.breadcrumb}
+          items={[{ label: messages.nav.myCourses, href: '/courses' }, { label: course.data.title, href: `/courses/${course.data.id}` }, { label: t.heading }]}
+        />
+        <p className="mt-4 text-sm text-slate-500">{course.data.code}</p>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-[1.75rem] leading-tight font-semibold text-brand-600 sm:text-[2.1rem]">{t.heading}</h1>
+          <Badge tone="warning" wrap>
+            {t.badge}
+          </Badge>
+        </div>
+        <p className="mt-2 max-w-3xl text-sm text-slate-600">{t.note}</p>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start">
+        <Card as="section" aria-labelledby="tutor-context-heading" className="space-y-4 lg:sticky lg:top-6">
+          <h2 id="tutor-context-heading" className="text-lg font-semibold text-brand-600">
+            {t.contextHeading}
+          </h2>
+          <p className="text-sm font-medium break-words text-slate-900">{course.data.title}</p>
+          <div>
+            <label htmlFor="tutor-lesson" className="block text-sm font-medium text-slate-800">
+              {t.lesson}
+            </label>
+            <select
+              id="tutor-lesson"
+              value={lesson ? lesson.activityId : ''}
+              disabled={pending || materials.length === 0}
+              aria-describedby="tutor-lesson-hint"
+              onChange={(event) => {
+                setLessonUnavailable(false);
+                setLessonId(event.target.value || null);
+              }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm"
+            >
+              <option value="">{t.wholeCourse}</option>
+              {sections.map((section) => (
+                <optgroup key={section.title} label={section.title}>
+                  {section.items.map((material) => (
+                    <option key={material.activityId} value={material.activityId}>
+                      {material.title}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <p id="tutor-lesson-hint" className="mt-1 text-xs text-slate-500">
+              {t.lessonHint}
+            </p>
+          </div>
+          {lesson ? (
+            <Link href={`/courses/${courseId}/activities/${lesson.activityId}`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+              {t.openLesson}
+            </Link>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setLessonUnavailable(false);
+              void conversation.restart();
+            }}
+            disabled={pending}
+          >
+            {t.restart}
+          </Button>
+        </Card>
+
+        <TutorConversation courseId={courseId} conversation={conversation} notice={lessonUnavailable ? <Alert tone="info">{t.lessonUnavailable}</Alert> : null} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The guided conversation's state and actions (AP-030D), shared by the tutor page and, for one document, the study pack
+ * reader's assistant panel (AP-STUDY-02). Every response comes from the API; nothing is generated or stored.
+ */
+export function useTutorConversation({
+  courseId,
+  allowed,
+  lessonId,
+  onLessonUnavailable,
+}: {
+  courseId: string;
+  allowed: boolean;
+  lessonId: string | null;
+  onLessonUnavailable: () => void;
+}) {
+  const { handleUnauthorized, getCsrfToken } = useSession();
+  const { t: messages, locale } = useLocale();
+  const t = messages.tutor;
+  const [materials, setMaterials] = useState<Material[]>([]);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [pending, setPending] = useState(false);
+  // Interface messages follow the EN/ES switch; the conversation itself stays as it was asked (AP-I18N-01).
+  const [error, setError] = useLocalizedState<string | null>(null);
+  const [question, setQuestion] = useState('');
+  const [questionError, setQuestionError] = useLocalizedState<string | null>(null);
+  const nextId = useRef(1);
+  const variants = useRef(new Map<string, number>());
+  const focusTarget = useRef<string | null>(null);
+  // Read when a request is sent, so changing the language never restarts the conversation.
+  const localeRef = useRef<TutorLanguage>(locale);
+  localeRef.current = locale;
+  const turnCount = useRef(0);
+  turnCount.current = turns.length;
+  const materialsRef = useRef(materials);
+  materialsRef.current = materials;
+  const unavailableRef = useRef(onLessonUnavailable);
+  unavailableRef.current = onLessonUnavailable;
 
   /** Sends one guided request. A lesson that is no longer available switches the context to the whole course. */
   const send = useCallback(
@@ -103,10 +231,8 @@ function TutorContent({ courseId, initialActivityId, user }: { courseId: string;
         return response;
       } catch (failure) {
         if (isApiError(failure, 401)) handleUnauthorized();
-        else if (lessonId && isApiError(failure, 404)) {
-          setLessonUnavailable(true);
-          setLessonId(null);
-        } else setError((_m, ml) => describeApiError(failure, ml));
+        else if (lessonId && isApiError(failure, 404)) unavailableRef.current();
+        else setError((_m, ml) => describeApiError(failure, ml));
         return null;
       } finally {
         setPending(false);
@@ -199,7 +325,6 @@ function TutorContent({ courseId, initialActivityId, user }: { courseId: string;
 
   const restart = async () => {
     variants.current.clear();
-    setLessonUnavailable(false);
     const response = await send('start');
     if (response) {
       setTurns([]);
@@ -207,174 +332,96 @@ function TutorContent({ courseId, initialActivityId, user }: { courseId: string;
     }
   };
 
-  const backLink = (
-    <Link href={`/courses/${courseId}`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
-      {messages.content.view.backToCourse}
-    </Link>
-  );
-  if (course.status === 'loading') {
-    return (
-      <p role="status" className="text-sm text-slate-600">
-        {t.loading}
-      </p>
-    );
-  }
-  if (course.status !== 'ready' || !allowed) {
-    return <EmptyState titleAs="h1" title={t.heading} description={t.unavailable} action={backLink} />;
-  }
-
   const last = turns.at(-1);
   const followUps = last ? (last.check?.response.followUps ?? last.response.followUps) : [];
-  const lesson = materials.find((material) => material.activityId === lessonId) ?? null;
-  const sections = materials.reduce<Array<{ title: string; items: Material[] }>>((groups, material) => {
-    const group = groups.at(-1);
-    if (group && group.title === material.sectionTitle) group.items.push(material);
-    else groups.push({ title: material.sectionTitle, items: [material] });
-    return groups;
-  }, []);
+  return { materials, turns, pending, error, followUps, question, setQuestion, questionError, choose, ask, checkAnswer, restart };
+}
 
+export type TutorConversationState = ReturnType<typeof useTutorConversation>;
+
+/** The conversation: responses, suggested next steps and the question form. */
+export function TutorConversation({ courseId, conversation, notice }: { courseId: string; conversation: TutorConversationState; notice?: ReactNode }) {
+  const { t: messages, locale } = useLocale();
+  const t = messages.tutor;
+  const { turns, pending, error, followUps, question, setQuestion, questionError, choose, ask, checkAnswer } = conversation;
   return (
-    <div className="space-y-6">
-      <div>
-        <Breadcrumbs
-          label={messages.common.breadcrumb}
-          items={[{ label: messages.nav.myCourses, href: '/courses' }, { label: course.data.title, href: `/courses/${course.data.id}` }, { label: t.heading }]}
-        />
-        <p className="mt-4 text-sm text-slate-500">{course.data.code}</p>
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-[1.75rem] leading-tight font-semibold text-brand-600 sm:text-[2.1rem]">{t.heading}</h1>
-          <Badge tone="warning" wrap>
-            {t.badge}
-          </Badge>
-        </div>
-        <p className="mt-2 max-w-3xl text-sm text-slate-600">{t.note}</p>
+    <section aria-labelledby="tutor-conversation-heading" className="min-w-0 space-y-4">
+      <h2 id="tutor-conversation-heading" className="sr-only">
+        {t.conversation}
+      </h2>
+      {notice}
+      <div role="log" aria-labelledby="tutor-conversation-heading" className="space-y-4">
+        {turns.map((turn) => (
+          <TurnView
+            key={turn.id}
+            turn={turn}
+            courseId={courseId}
+            locale={locale}
+            pending={pending}
+            t={t}
+            onCheck={(questionId, optionId) => void checkAnswer(turn.id, questionId, optionId)}
+          />
+        ))}
       </div>
+      {pending ? (
+        <p role="status" className="text-sm text-slate-600">
+          {t.thinking}
+        </p>
+      ) : null}
+      {error ? <Alert tone="error">{error}</Alert> : null}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start">
-        <Card as="section" aria-labelledby="tutor-context-heading" className="space-y-4 lg:sticky lg:top-6">
-          <h2 id="tutor-context-heading" className="text-lg font-semibold text-brand-600">
-            {t.contextHeading}
-          </h2>
-          <p className="text-sm font-medium break-words text-slate-900">{course.data.title}</p>
-          <div>
-            <label htmlFor="tutor-lesson" className="block text-sm font-medium text-slate-800">
-              {t.lesson}
-            </label>
-            <select
-              id="tutor-lesson"
-              value={lesson ? lesson.activityId : ''}
-              disabled={pending || materials.length === 0}
-              aria-describedby="tutor-lesson-hint"
-              onChange={(event) => {
-                setLessonUnavailable(false);
-                setLessonId(event.target.value || null);
-              }}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm"
-            >
-              <option value="">{t.wholeCourse}</option>
-              {sections.map((section) => (
-                <optgroup key={section.title} label={section.title}>
-                  {section.items.map((material) => (
-                    <option key={material.activityId} value={material.activityId}>
-                      {material.title}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-            <p id="tutor-lesson-hint" className="mt-1 text-xs text-slate-500">
-              {t.lessonHint}
-            </p>
-          </div>
-          {lesson ? (
-            <Link href={`/courses/${courseId}/activities/${lesson.activityId}`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
-              {t.openLesson}
-            </Link>
-          ) : null}
-          <Button variant="ghost" size="sm" onClick={() => void restart()} disabled={pending}>
-            {t.restart}
-          </Button>
-        </Card>
-
-        <section aria-labelledby="tutor-conversation-heading" className="min-w-0 space-y-4">
-          <h2 id="tutor-conversation-heading" className="sr-only">
-            {t.conversation}
-          </h2>
-          {lessonUnavailable ? <Alert tone="info">{t.lessonUnavailable}</Alert> : null}
-          <div role="log" aria-labelledby="tutor-conversation-heading" className="space-y-4">
-            {turns.map((turn) => (
-              <TurnView
-                key={turn.id}
-                turn={turn}
-                courseId={courseId}
-                locale={locale}
-                pending={pending}
-                t={t}
-                onCheck={(questionId, optionId) => void checkAnswer(turn.id, questionId, optionId)}
-              />
+      {followUps.length ? (
+        <div role="group" aria-labelledby="tutor-suggestions-heading" className="space-y-2">
+          <h3 id="tutor-suggestions-heading" className="text-sm font-semibold text-slate-800">
+            {t.suggestions}
+          </h3>
+          <ul className="flex flex-wrap gap-2">
+            {followUps.map((action) => (
+              <li key={action}>
+                <Button variant="secondary" size="sm" disabled={pending} onClick={() => void choose(action)}>
+                  {t.actions[action]}
+                </Button>
+              </li>
             ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <form noValidate onSubmit={ask} className="space-y-2 border-t border-slate-200 pt-4" aria-labelledby="tutor-ask-heading">
+        <h3 id="tutor-ask-heading" className="text-sm font-semibold text-slate-800">
+          {t.askHeading}
+        </h3>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+          <div className="min-w-0 flex-1">
+            <label htmlFor="tutor-question" className="sr-only">
+              {t.question}
+            </label>
+            <input
+              id="tutor-question"
+              type="text"
+              value={question}
+              maxLength={QUESTION_LIMIT}
+              autoComplete="off"
+              onChange={(event) => setQuestion(event.target.value)}
+              aria-invalid={questionError ? true : undefined}
+              aria-describedby={`tutor-question-hint${questionError ? ' tutor-question-error' : ''}`}
+              className={`block w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 shadow-sm ${questionError ? 'border-red-500' : 'border-slate-300'}`}
+            />
           </div>
-          {pending ? (
-            <p role="status" className="text-sm text-slate-600">
-              {t.thinking}
-            </p>
-          ) : null}
-          {error ? <Alert tone="error">{error}</Alert> : null}
-
-          {followUps.length ? (
-            <div role="group" aria-labelledby="tutor-suggestions-heading" className="space-y-2">
-              <h3 id="tutor-suggestions-heading" className="text-sm font-semibold text-slate-800">
-                {t.suggestions}
-              </h3>
-              <ul className="flex flex-wrap gap-2">
-                {followUps.map((action) => (
-                  <li key={action}>
-                    <Button variant="secondary" size="sm" disabled={pending} onClick={() => void choose(action)}>
-                      {t.actions[action]}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          <form noValidate onSubmit={ask} className="space-y-2 border-t border-slate-200 pt-4" aria-labelledby="tutor-ask-heading">
-            <h3 id="tutor-ask-heading" className="text-sm font-semibold text-slate-800">
-              {t.askHeading}
-            </h3>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-              <div className="min-w-0 flex-1">
-                <label htmlFor="tutor-question" className="sr-only">
-                  {t.question}
-                </label>
-                <input
-                  id="tutor-question"
-                  type="text"
-                  value={question}
-                  maxLength={QUESTION_LIMIT}
-                  autoComplete="off"
-                  onChange={(event) => setQuestion(event.target.value)}
-                  aria-invalid={questionError ? true : undefined}
-                  aria-describedby={`tutor-question-hint${questionError ? ' tutor-question-error' : ''}`}
-                  className={`block w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 shadow-sm ${questionError ? 'border-red-500' : 'border-slate-300'}`}
-                />
-              </div>
-              <Button type="submit" disabled={pending}>
-                {t.ask}
-              </Button>
-            </div>
-            <p id="tutor-question-hint" className="text-xs text-slate-500">
-              {t.questionHint(QUESTION_LIMIT)}
-            </p>
-            {questionError ? (
-              <p id="tutor-question-error" className="text-sm text-red-700">
-                {questionError}
-              </p>
-            ) : null}
-          </form>
-        </section>
-      </div>
-    </div>
+          <Button type="submit" disabled={pending}>
+            {t.ask}
+          </Button>
+        </div>
+        <p id="tutor-question-hint" className="text-xs text-slate-500">
+          {t.questionHint(QUESTION_LIMIT)}
+        </p>
+        {questionError ? (
+          <p id="tutor-question-error" className="text-sm text-red-700">
+            {questionError}
+          </p>
+        ) : null}
+      </form>
+    </section>
   );
 }
 

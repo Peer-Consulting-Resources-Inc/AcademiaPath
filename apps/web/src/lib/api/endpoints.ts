@@ -1,5 +1,9 @@
 import { API_BASE, ApiError, apiRequest, apiUpload } from './client';
 import type {
+  StudyPackAnswerResult,
+  StudyPackNote,
+  StudyPackNoteList,
+  StudyPackProgress,
   StudyPackEdit,
   StudyPackStaffView,
   StudyPackStudentModule,
@@ -666,6 +670,22 @@ export const api = {
     apiRequest<StudyPackStudentOutline>('GET', `${activity(courseId, activityId)}/study-pack/student?version=${version}`),
   getStudyPackModule: (courseId: string, activityId: string, moduleId: string, version: 'approved' | 'working' = 'approved') =>
     apiRequest<StudyPackStudentModule>('GET', `${activity(courseId, activityId)}/study-pack/student/modules/${encodeURIComponent(moduleId)}?version=${version}`),
+  /** The server checks an answer and returns correctness and every option's explanation (nothing is stored). */
+  checkStudyPackAnswer: (courseId: string, activityId: string, questionId: string, choice: number, version: 'approved' | 'working', csrfToken: string) =>
+    apiRequest<StudyPackAnswerResult>('POST', `${activity(courseId, activityId)}/study-pack/student/questions/${encodeURIComponent(questionId)}/check?version=${version}`, {
+      csrfToken,
+      body: { choice },
+    }),
+  /** AP-STUDY-02: the caller's own reading progress and private notes (never anyone else's). */
+  getStudyPackProgress: (courseId: string, activityId: string) => apiRequest<StudyPackProgress>('GET', `${activity(courseId, activityId)}/study-pack/student/me`),
+  markStudyPackSection: (courseId: string, activityId: string, sectionId: string, read: boolean, csrfToken: string) =>
+    apiRequest<StudyPackProgress>('PUT', `${activity(courseId, activityId)}/study-pack/student/me/sections/${encodeURIComponent(sectionId)}`, { csrfToken, body: { read } }),
+  setStudyPackPosition: (courseId: string, activityId: string, sectionId: string, csrfToken: string) =>
+    apiRequest<void>('PUT', `${activity(courseId, activityId)}/study-pack/student/me/position`, { csrfToken, body: { sectionId } }),
+  listStudyPackNotes: (courseId: string, activityId: string, moduleId: string) =>
+    apiRequest<StudyPackNoteList>('GET', `${activity(courseId, activityId)}/study-pack/student/me/notes?moduleId=${encodeURIComponent(moduleId)}`),
+  saveStudyPackNote: (courseId: string, activityId: string, sectionId: string, body: string, csrfToken: string) =>
+    apiRequest<StudyPackNote>('PUT', `${activity(courseId, activityId)}/study-pack/student/me/notes/${encodeURIComponent(sectionId)}`, { csrfToken, body: { body } }),
   documentFileHref: (courseId: string, activityId: string) => `${API_BASE}${activity(courseId, activityId)}/document/file`,
   /**
    * AP-040B: the original file as a Blob, so a failed download (missing or corrupt stored file, storage unavailable)

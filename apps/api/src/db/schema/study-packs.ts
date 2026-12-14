@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { StudyPack } from '../../study-packs/types.js';
 import { primaryId } from './columns.js';
 import { activities } from './content.js';
@@ -58,5 +58,55 @@ export const studyPacks = pgTable(
     check('study_packs_pack_object_check', sql`${t.pack} IS NULL OR jsonb_typeof(${t.pack}) = 'object'`),
     check('study_packs_restored_pages_check', sql`jsonb_typeof(${t.restoredPages}) = 'array'`),
     check('study_packs_failure_check', sql`(${t.failureCode} IS NULL) = (${t.pack} IS NOT NULL)`),
+  ],
+);
+
+/**
+ * AP-STUDY-02 a reader's own progress in a document's study pack: the sections marked read and the section to resume
+ * at. Section ids are the pack's (`m1s2`); they are kept across pack revisions, so a section that still exists stays
+ * ticked. Only the reader themself can read or change it.
+ */
+export const studyPackProgress = pgTable(
+  'study_pack_progress',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    activityId: uuid('activity_id')
+      .notNull()
+      .references(() => activities.id, { onDelete: 'cascade' }),
+    readSections: jsonb('read_sections').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    lastSectionId: text('last_section_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'study_pack_progress_pkey', columns: [t.userId, t.activityId] }),
+    index('study_pack_progress_activity_id_idx').on(t.activityId),
+    check('study_pack_progress_read_sections_check', sql`jsonb_typeof(${t.readSections}) = 'array' AND jsonb_array_length(${t.readSections}) <= 400`),
+    check('study_pack_progress_last_section_check', sql`${t.lastSectionId} IS NULL OR char_length(${t.lastSectionId}) <= 40`),
+  ],
+);
+
+/** AP-STUDY-02 private notes: one per reader and section, visible only to their author (never to staff). */
+export const studyPackNotes = pgTable(
+  'study_pack_notes',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    activityId: uuid('activity_id')
+      .notNull()
+      .references(() => activities.id, { onDelete: 'cascade' }),
+    sectionId: text('section_id').notNull(),
+    body: text('body').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'study_pack_notes_pkey', columns: [t.userId, t.activityId, t.sectionId] }),
+    index('study_pack_notes_activity_id_idx').on(t.activityId),
+    check('study_pack_notes_section_check', sql`char_length(${t.sectionId}) BETWEEN 1 AND 40`),
+    check('study_pack_notes_body_check', sql`char_length(${t.body}) BETWEEN 1 AND 5000`),
   ],
 );

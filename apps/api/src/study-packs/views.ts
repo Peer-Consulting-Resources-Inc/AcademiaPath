@@ -34,7 +34,7 @@ export function studentOutline(pack: StudyPack) {
       title: module.title,
       readingMinutes: module.readingMinutes,
       edited: edited(module),
-      sections: shown.sections.map((section) => ({ id: section.id, title: section.title, readingMinutes: section.readingMinutes, edited: section.edited })),
+      sections: shown.sections.map((section) => ({ id: section.id, title: section.title, readingMinutes: section.readingMinutes, edited: section.edited, segmentIndex: section.source.segmentIndex })),
       keyTermCount: shown.terms.length,
       flashcardCount: shown.flashcards.length,
       questionCount: shown.questions.length,
@@ -90,4 +90,11 @@ export function checkAnswer(pack: StudyPack, questionId: string, choice: number)
     if (question) return { questionId, correct: choice === question.correct, correctIndex: question.correct, explanations: question.explanations };
   }
   return null;
+}
+
+/** AP-STUDY-02: the sections students can read, in reading order (optionally of one module). */
+export function visibleSectionIds(pack: StudyPack, moduleId?: string): string[] {
+  return visibleModules(pack)
+    .filter((module) => !moduleId || module.id === moduleId)
+    .flatMap((module) => module.sections.filter((section) => !section.excluded).map((section) => section.id));
 }

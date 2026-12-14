@@ -93,6 +93,17 @@ Table `study_packs` (migration 0048): one row per revision; statuses `draft`, `s
 Audit actions: `study_pack.built`, `.regenerated`, `.edited`, `.submitted`, `.approved`, `.returned` (ids, counts and
 field names only; never document text).
 
+**Reader (Phase 2).** Route `/courses/{id}/activities/{activityId}/study` (`?section=m1s2`, `?segment=N` opens the
+section holding that page, staff `?version=working` previews the draft; notes and progress are not saved in a preview).
+Migration 0049 adds `study_pack_progress` (sections read, resume section; one row per reader and activity) and
+`study_pack_notes` (private, 1–5,000 characters, one per reader and section; never audited, never shown to anyone else,
+staff included). Endpoints under `…/study-pack/student/me`: `GET` (own progress), `PUT sections/{sectionId}`
+(`{read}`), `PUT position` (`{sectionId}`), `GET notes?moduleId=`, `PUT notes/{sectionId}` (blank removes); writes are
+limited to 120 per minute per person. Outline sections carry `segmentIndex`. `GET …/document` has `studyPack`
+(`{revision}` of the approved pack, or null): with it, students get no segments and no summary (the reader replaces
+them; the file stays downloadable, tutor and brief links to `#segment-N` open the reader); staff keep both. The font
+(Plus Jakarta Sans, variable) comes from `next/font/google` at build time and is served by the app, reader only.
+
 ## Quality gates (every phase)
 
 typecheck · validate:openapi · contract:types (no diff) · db:check · build · full API suite · e2e. Tests: unit rules

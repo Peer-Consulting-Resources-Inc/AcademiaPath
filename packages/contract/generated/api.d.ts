@@ -1775,6 +1775,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's own progress in the study pack (AP-STUDY-02)
+         * @description The sections the caller marked read, the section to resume at and the sections that have a private note, for
+         *     the approved pack (same access rules as the student view). Only the caller's own data: nobody, staff included,
+         *     can read another person's progress or notes here. Ids that are no longer in the pack are left out.
+         */
+        get: operations["getStudyPackProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/sections/{sectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a section read or unread
+         * @description Marks one section of the approved pack read (`read: true`) or unread for the caller, and makes it the section to
+         *     resume at. Unknown sections are `404`. Rate limited per person like the answer check (`429`).
+         */
+        put: operations["markStudyPackSection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Remember the section to resume at
+         * @description Stores the section the caller is reading, to resume there next time. Unknown sections are `404`; rate limited per person (`429`).
+         */
+        put: operations["setStudyPackPosition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's private notes for one module
+         * @description The caller's own notes on the sections of one module of the approved pack, in reading order. Notes are visible only to their author.
+         */
+        get: operations["listStudyPackNotes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/notes/{sectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save (autosave) the caller's private note on a section
+         * @description Replaces the caller's note on one section (at most 5,000 characters); an empty or blank note is removed
+         *     (`updatedAt: null`). Private: never shown to anyone else, never logged or audited. Rate limited per person (`429`).
+         */
+        put: operations["saveStudyPackNote"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/activities/{activityId}/questions": {
         parameters: {
             query?: never;
@@ -6067,12 +6171,18 @@ export interface components {
         /**
          * @description Staff: the working document and summary revision, plus the approved summary as `liveSummary`
          *     (null until approved). Students: the approved document and summary; `liveSummary` is null.
+         *     AP-STUDY-02: `studyPack` is the approved study pack of the approved document (null when there is none). When
+         *     it is set, students read the pack in the reader instead: their `document.segments` is empty and `summary` is
+         *     null (the original file stays downloadable). Staff always get the text and summaries.
          */
         DocumentDetail: {
             /** Format: uuid */
             activityId: string;
             /** Format: uuid */
             courseId: string;
+            studyPack: {
+                revision: number;
+            } | null;
             document: components["schemas"]["DocumentInfo"];
             summary: components["schemas"]["DocumentSummary"] | null;
             liveSummary: components["schemas"]["DocumentSummary"] | null;
@@ -6418,6 +6528,8 @@ export interface components {
                     title: string | null;
                     readingMinutes: number;
                     edited: boolean;
+                    /** @description The extracted page, slide or paragraph (segment index) where the section starts, so a link to a page of the document can open its section. */
+                    segmentIndex: number;
                 }[];
                 keyTermCount: number;
                 flashcardCount: number;
@@ -6484,6 +6596,31 @@ export interface components {
             correct: boolean;
             correctIndex: number;
             explanations: components["schemas"]["StudyPackOptionExplanation"][];
+        };
+        StudyPackProgress: {
+            /** @description The approved pack revision the ids refer to. */
+            revision: number;
+            readSectionIds: string[];
+            lastSectionId: string | null;
+            noteSectionIds: string[];
+        };
+        StudyPackReadRequest: {
+            read: boolean;
+        };
+        StudyPackPositionRequest: {
+            sectionId: string;
+        };
+        StudyPackNote: {
+            sectionId: string;
+            body: string;
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
+        StudyPackNoteList: {
+            items: components["schemas"]["StudyPackNote"][];
+        };
+        StudyPackNoteRequest: {
+            body: string;
         };
         DocumentStudyBrief: {
             /** Format: uuid */
@@ -9572,6 +9709,7 @@ export interface components {
         /** @description `approved` (default): the live pack. `working`: staff preview of the working revision. */
         StudyPackVersion: "approved" | "working";
         StudyPackModuleId: string;
+        StudyPackSectionId: string;
         StudyPackQuestionId: string;
         /** @description Page size. */
         Limit: number;
@@ -12246,6 +12384,161 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StudyPackAnswerResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getStudyPackProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's progress. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackProgress"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    markStudyPackSection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+                sectionId: components["parameters"]["StudyPackSectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackReadRequest"];
+            };
+        };
+        responses: {
+            /** @description The caller's progress after the change. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackProgress"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    setStudyPackPosition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackPositionRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listStudyPackNotes: {
+        parameters: {
+            query: {
+                moduleId: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackNoteList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    saveStudyPackNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+                sectionId: components["parameters"]["StudyPackSectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description The saved note. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackNote"];
                 };
             };
             400: components["responses"]["ValidationError"];

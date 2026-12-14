@@ -6,7 +6,7 @@ import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
 import type { Database } from '../db/client.js';
-import { activities, courseDocuments, documentSummaries, sections } from '../db/schema/index.js';
+import { activities, courseDocuments, documentSummaries, sections, studyPacks } from '../db/schema/index.js';
 import { ExtractionAborted, extractInWorker } from '../documents/extraction.js';
 import {
   DOCUMENT_MEDIA_TYPES,
@@ -113,10 +113,18 @@ function presentSummary(row: SummaryRow | null) {
   };
 }
 
-function toDetail(courseId: string, activityId: string, document: DocumentRow, summary: SummaryRow | null, liveSummary: SummaryRow | null) {
+function toDetail(
+  courseId: string,
+  activityId: string,
+  document: DocumentRow,
+  summary: SummaryRow | null,
+  liveSummary: SummaryRow | null,
+  studyPack: { revision: number } | null = null,
+) {
   return {
     activityId,
     courseId,
+    studyPack,
     document: {
       id: document.id,
       fileName: document.fileName,
@@ -240,6 +248,18 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
     const pointer = readDocumentConfig(staffView ? activity.config : activity.approvedConfig);
     if (!pointer) throw notFound('Document');
     return { access, activity, staffView, pointer };
+  }
+
+  /** AP-STUDY-02: the approved study pack revision of the activity's approved document, if any. */
+  async function livePackRevision(activity: Pick<typeof activities.$inferSelect, 'id' | 'approvedConfig'>) {
+    const approved = readDocumentConfig(activity.approvedConfig);
+    if (!approved) return null;
+    const [row] = await db
+      .select({ revision: studyPacks.revision })
+      .from(studyPacks)
+      .where(and(eq(studyPacks.activityId, activity.id), eq(studyPacks.status, 'approved'), eq(studyPacks.documentId, approved.documentId)))
+      .limit(1);
+    return row ? { revision: row.revision } : null;
   }
 
   /**
@@ -553,7 +573,12 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
     { ...authenticated, schema: { params: courseActivityParamsSchema, response: { 200: documentDetailSchema } } },
     async (request) => {
       const { access, activity, document, summary, liveSummary } = await readableDocument(request, request.params);
-      return toDetail(access.course.id, activity.id, document, summary, liveSummary);
+      const studyPack = await livePackRevision(activity);
+      const detail = toDetail(access.course.id, activity.id, document, summary, liveSummary, studyPack);
+      // AP-STUDY-02: with an approved study pack, students read the pack (its reader) instead of the raw extracted text
+      // and the old summary; staff still see both. The original file stays downloadable.
+      if (studyPack && !canInCourse(access, 'content.viewUnapproved')) return { ...detail, document: { ...detail.document, segments: [] }, summary: null, liveSummary: null };
+      return detail;
     },
   );
 
@@ -617,7 +642,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
         });
         const live = readDocumentConfig(updated.approvedConfig);
         const liveSummary = live ? await loadSummary(tx, live.documentId, live.summaryId) : null;
-        return toDetail(access.course.id, current.id, document, summaryRow, liveSummary);
+        return toDetail(access.course.id, current.id, document, summaryRow, liveSummary, await livePackRevision(updated));
       });
       return reply.code(201).send(detail);
     },

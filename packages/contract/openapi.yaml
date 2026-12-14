@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.52.0
+  version: 0.53.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -3577,6 +3577,189 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StudyPackAnswerResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me:
+    get:
+      operationId: getStudyPackProgress
+      summary: The caller's own progress in the study pack (AP-STUDY-02)
+      description: |
+        The sections the caller marked read, the section to resume at and the sections that have a private note, for
+        the approved pack (same access rules as the student view). Only the caller's own data: nobody, staff included,
+        can read another person's progress or notes here. Ids that are no longer in the pack are left out.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200":
+          description: The caller's progress.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackProgress"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/sections/{sectionId}:
+    put:
+      operationId: markStudyPackSection
+      summary: Mark a section read or unread
+      description: |
+        Marks one section of the approved pack read (`read: true`) or unread for the caller, and makes it the section to
+        resume at. Unknown sections are `404`. Rate limited per person like the answer check (`429`).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - $ref: "#/components/parameters/StudyPackSectionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackReadRequest"
+      responses:
+        "200":
+          description: The caller's progress after the change.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackProgress"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/position:
+    put:
+      operationId: setStudyPackPosition
+      summary: Remember the section to resume at
+      description: Stores the section the caller is reading, to resume there next time. Unknown sections are `404`; rate limited per person (`429`).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackPositionRequest"
+      responses:
+        "204":
+          description: Stored.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/notes:
+    get:
+      operationId: listStudyPackNotes
+      summary: The caller's private notes for one module
+      description: The caller's own notes on the sections of one module of the approved pack, in reading order. Notes are visible only to their author.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - name: moduleId
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^m[0-9]{1,2}$"
+      responses:
+        "200":
+          description: The notes.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackNoteList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/notes/{sectionId}:
+    put:
+      operationId: saveStudyPackNote
+      summary: Save (autosave) the caller's private note on a section
+      description: |
+        Replaces the caller's note on one section (at most 5,000 characters); an empty or blank note is removed
+        (`updatedAt: null`). Private: never shown to anyone else, never logged or audited. Rate limited per person (`429`).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - $ref: "#/components/parameters/StudyPackSectionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackNoteRequest"
+      responses:
+        "200":
+          description: The saved note.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackNote"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -8408,6 +8591,13 @@ components:
       schema:
         type: string
         pattern: "^m[0-9]{1,2}$"
+    StudyPackSectionId:
+      name: sectionId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^m[0-9]{1,2}s[0-9]{1,2}$"
     StudyPackQuestionId:
       name: questionId
       in: path
@@ -11818,7 +12008,10 @@ components:
       description: |
         Staff: the working document and summary revision, plus the approved summary as `liveSummary`
         (null until approved). Students: the approved document and summary; `liveSummary` is null.
-      required: [activityId, courseId, document, summary, liveSummary]
+        AP-STUDY-02: `studyPack` is the approved study pack of the approved document (null when there is none). When
+        it is set, students read the pack in the reader instead: their `document.segments` is empty and `summary` is
+        null (the original file stays downloadable). Staff always get the text and summaries.
+      required: [activityId, courseId, studyPack, document, summary, liveSummary]
       additionalProperties: false
       properties:
         activityId:
@@ -11827,6 +12020,15 @@ components:
         courseId:
           type: string
           format: uuid
+        studyPack:
+          oneOf:
+            - type: object
+              required: [revision]
+              additionalProperties: false
+              properties:
+                revision:
+                  type: integer
+            - type: "null"
         document:
           $ref: "#/components/schemas/DocumentInfo"
         summary:
@@ -12595,7 +12797,7 @@ components:
                 type: array
                 items:
                   type: object
-                  required: [id, title, readingMinutes, edited]
+                  required: [id, title, readingMinutes, edited, segmentIndex]
                   additionalProperties: false
                   properties:
                     id:
@@ -12606,6 +12808,9 @@ components:
                       type: integer
                     edited:
                       type: boolean
+                    segmentIndex:
+                      type: integer
+                      description: The extracted page, slide or paragraph (segment index) where the section starts, so a link to a page of the document can open its section.
               keyTermCount:
                 type: integer
               flashcardCount:
@@ -12773,6 +12978,68 @@ components:
           maxItems: 4
           items:
             $ref: "#/components/schemas/StudyPackOptionExplanation"
+    StudyPackProgress:
+      type: object
+      required: [revision, readSectionIds, lastSectionId, noteSectionIds]
+      additionalProperties: false
+      properties:
+        revision:
+          type: integer
+          description: The approved pack revision the ids refer to.
+        readSectionIds:
+          type: array
+          items:
+            type: string
+        lastSectionId:
+          type: [string, "null"]
+        noteSectionIds:
+          type: array
+          items:
+            type: string
+    StudyPackReadRequest:
+      type: object
+      required: [read]
+      additionalProperties: false
+      properties:
+        read:
+          type: boolean
+    StudyPackPositionRequest:
+      type: object
+      required: [sectionId]
+      additionalProperties: false
+      properties:
+        sectionId:
+          type: string
+          pattern: "^m[0-9]{1,2}s[0-9]{1,2}$"
+    StudyPackNote:
+      type: object
+      required: [sectionId, body, updatedAt]
+      additionalProperties: false
+      properties:
+        sectionId:
+          type: string
+        body:
+          type: string
+        updatedAt:
+          type: [string, "null"]
+          format: date-time
+    StudyPackNoteList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackNote"
+    StudyPackNoteRequest:
+      type: object
+      required: [body]
+      additionalProperties: false
+      properties:
+        body:
+          type: string
+          maxLength: 5000
     DocumentStudyBrief:
       type: object
       required: [activityId, courseId, title, version, generator, document, brief]

@@ -44,11 +44,14 @@ const nullableSummary = { anyOf: [summarySchema, { type: 'null' }] } as const;
 
 export const documentDetailSchema = {
   type: 'object',
-  required: ['activityId', 'courseId', 'document', 'summary', 'liveSummary'],
+  required: ['activityId', 'courseId', 'studyPack', 'document', 'summary', 'liveSummary'],
   additionalProperties: false,
   properties: {
     activityId: uuid,
     courseId: uuid,
+    studyPack: {
+      anyOf: [{ type: 'object', required: ['revision'], additionalProperties: false, properties: { revision: { type: 'integer' } } }, { type: 'null' }],
+    },
     document: {
       type: 'object',
       required: ['id', 'fileName', 'format', 'byteSize', 'uploadedAt', 'extraction', 'malwareScan', 'segments'],
