@@ -16,6 +16,7 @@ import { api } from '@/lib/api/endpoints';
 import type { Activity, Course, CurrentUser, StudyPackProgress, StudyPackStudentModule, StudyPackStudentOutline } from '@/lib/api/types';
 import { QuickCheck } from './QuickCheck';
 import { SectionNotes } from './SectionNotes';
+import { SectionsBar, studyHref, StudyTopBar } from './chrome';
 import { BlockView, linkTerms, renderPieces, RevealCard, sourceLabel, type ReaderTerm } from './shared';
 
 type Version = 'approved' | 'working';
@@ -24,6 +25,8 @@ type Loaded = { course: Course; activity: Activity; outline: StudyPackStudentOut
 type ModuleDetail = StudyPackStudentModule['module'];
 type FlatSection = StudyPackStudentOutline['modules'][number]['sections'][number] & { moduleId: string; moduleIndex: number; first: boolean };
 type Loadable<T> = { status: 'loading' } | { status: 'error' } | { status: 'ready'; value: T };
+type ModuleProgress = StudyPackProgress['modules'][number];
+const STATE_TONES = { not_started: 'neutral', reading: 'gold', practising: 'warning', mastered: 'success' } as const;
 
 /**
  * AP-STUDY-02 study pack reader. Students read the approved pack of a document (staff can preview the working revision
@@ -44,6 +47,8 @@ function Reader({ courseId, activityId, version, initialSection, initialSegment,
   const [sectionId, setSectionId] = useState<string | null>(null);
   const [resumed, setResumed] = useState<string | null>(null);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
+  // AP-STUDY-03: Not started · Reading · Practising · Mastered, as the API computes them.
+  const [moduleStates, setModuleStates] = useState<Record<string, ModuleProgress>>({});
   const [modules, setModules] = useState<Record<string, Loadable<ModuleDetail>>>({});
   const [notes, setNotes] = useState<Record<string, Loadable<Record<string, string>>>>({});
   const [contentsOpen, setContentsOpen] = useState(false);
@@ -70,6 +75,7 @@ function Reader({ courseId, activityId, version, initialSection, initialSegment,
         setResumed(start);
       }
       setReadIds(new Set(progress?.readSectionIds ?? []));
+      setModuleStates(Object.fromEntries((progress?.modules ?? []).map((module) => [module.moduleId, module])));
       setSectionId(start);
       setState({ status: 'ready', data: { course, activity, outline, progress } });
     } catch (failure) {
@@ -166,6 +172,7 @@ function Reader({ courseId, activityId, version, initialSection, initialSegment,
     try {
       const progress = await api.markStudyPackSection(courseId, activityId, id, read, await getCsrfToken());
       setReadIds(new Set(progress.readSectionIds));
+      setModuleStates(Object.fromEntries(progress.modules.map((module) => [module.moduleId, module])));
     } catch (failure) {
       if (isApiError(failure, 401)) handleUnauthorized();
       setReadError(true);
@@ -221,30 +228,26 @@ function Reader({ courseId, activityId, version, initialSection, initialSegment,
 
   return (
     <div className="space-y-6" data-testid="study-reader">
-      {/* On phones the buttons wrap below the title, so the title and progress keep their room. */}
-      <div
-        className="sticky top-[4.75rem] z-30 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl bg-white/95 px-3 py-2 shadow-lg ring-1 ring-slate-200 backdrop-blur"
-        data-testid="reader-top-bar"
-      >
-        <Link href={backHref} className={buttonClasses({ variant: 'ghost', size: 'sm', className: 'shrink-0' })}>
-          <span aria-hidden="true">←</span>
-          <span className="sr-only sm:not-sr-only sm:ml-1">{r.backToDocument}</span>
-        </Link>
-        <div className="min-w-0 flex-1 basis-40">
-          <p className="truncate text-sm font-semibold text-slate-900">{activity.title}</p>
-          <SectionsBar read={readCount} total={total} percent={percent} />
-        </div>
-        <div className="flex w-full justify-end gap-2 sm:w-auto">
-          <Button size="sm" variant="secondary" className="shrink-0 lg:hidden" aria-expanded={contentsOpen} aria-controls="reader-contents-dialog" onClick={() => setContentsOpen(true)}>
-            {r.contents}
-          </Button>
-          {tutorAllowed ? (
-            <Button size="sm" variant={assistantOpen ? 'primary' : 'secondary'} className="shrink-0" aria-expanded={assistantOpen} aria-controls="reader-assistant" onClick={toggleAssistant}>
-              {r.assistant}
+      <StudyTopBar
+        courseId={courseId}
+        activityId={activityId}
+        title={activity.title}
+        read={readCount}
+        total={total}
+        current="read"
+        actions={
+          <>
+            <Button size="sm" variant="secondary" className="shrink-0 lg:hidden" aria-expanded={contentsOpen} aria-controls="reader-contents-dialog" onClick={() => setContentsOpen(true)}>
+              {r.contents}
             </Button>
-          ) : null}
-        </div>
-      </div>
+            {tutorAllowed ? (
+              <Button size="sm" variant={assistantOpen ? 'primary' : 'secondary'} className="shrink-0" aria-expanded={assistantOpen} aria-controls="reader-assistant" onClick={toggleAssistant}>
+                {r.assistant}
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
       {version === 'working' ? <Alert tone="info">{r.preview}</Alert> : null}
 
@@ -300,6 +303,9 @@ function Reader({ courseId, activityId, version, initialSection, initialSegment,
           percent={percent}
           lastId={lastId && flat.some((section) => section.id === lastId) ? lastId : null}
           firstId={flat[0]?.id ?? null}
+          states={version === 'approved' ? moduleStates : null}
+          courseId={courseId}
+          activityId={activityId}
           onOpen={open}
         />
       )}
@@ -314,27 +320,6 @@ function Reader({ courseId, activityId, version, initialSection, initialSegment,
   );
 }
 
-function SectionsBar({ read, total, percent }: { read: number; total: number; percent: number }) {
-  const { t } = useLocale();
-  const r = t.studyPacks.reader;
-  return (
-    <div className="flex items-center gap-2">
-      <div
-        role="progressbar"
-        aria-label={r.progressHeading}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-        aria-valuetext={`${r.sectionsRead(read, total)} (${r.percentRead(percent)})`}
-        className="h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-slate-100 ring-1 ring-slate-200/70 ring-inset"
-      >
-        <div className={`h-full rounded-full ${percent === 100 ? 'bg-emerald-600' : 'bg-brand-600'}`} style={{ width: `${percent}%` }} />
-      </div>
-      <span className="text-xs whitespace-nowrap text-slate-500">{r.percentRead(percent)}</span>
-    </div>
-  );
-}
-
 function Overview({
   course,
   activity,
@@ -345,8 +330,14 @@ function Overview({
   percent,
   lastId,
   firstId,
+  states,
+  courseId,
+  activityId,
   onOpen,
 }: {
+  states: Record<string, ModuleProgress> | null;
+  courseId: string;
+  activityId: string;
   course: Course;
   activity: Activity;
   outline: StudyPackStudentOutline;
@@ -383,6 +374,16 @@ function Overview({
           ) : null}
         </div>
       </div>
+      {states ? (
+        <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200" data-testid="reader-mock-exam">
+          <h2 className="text-base font-semibold text-slate-900">{t.studyPacks.exam.heading}</h2>
+          <p className="mt-1 text-sm text-slate-600">{t.studyPacks.exam.intro(outline.mockExam.questionCount, outline.mockExam.timeLimitMinutes, outline.mockExam.passPercent)}</p>
+          <p className="mt-1 text-xs text-slate-500">{t.studyPacks.masteryHint}</p>
+          <Link href={studyHref(courseId, activityId, 'exam')} className={buttonClasses({ variant: 'secondary', size: 'sm', className: 'mt-3' })}>
+            {t.studyPacks.exam.start}
+          </Link>
+        </div>
+      ) : null}
       <div>
         <h2 className="text-lg font-semibold text-slate-900">{r.modulesHeading}</h2>
         <ol className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -407,12 +408,34 @@ function Overview({
                   </p>
                 </div>
                 <SectionsBar read={read} total={module.sections.length} percent={modulePercent} />
-                {next ? (
-                  <Button size="sm" variant="secondary" className="self-start" onClick={() => onOpen(next.id)}>
-                    {read ? r.continue : r.start}
-                    <span className="sr-only">: {module.title}</span>
-                  </Button>
+                {states?.[module.id] ? (
+                  <p className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                    <Badge tone={STATE_TONES[states[module.id]!.state]} wrap>
+                      {t.studyPacks.states[states[module.id]!.state]}
+                    </Badge>
+                    {states[module.id]!.bestPracticePercent !== null ? <span>{t.studyPacks.practice.best(states[module.id]!.bestPracticePercent!)}</span> : null}
+                  </p>
                 ) : null}
+                <div className="flex flex-wrap gap-2">
+                  {next ? (
+                    <Button size="sm" variant="secondary" onClick={() => onOpen(next.id)}>
+                      {read ? r.continue : r.start}
+                      <span className="sr-only">: {module.title}</span>
+                    </Button>
+                  ) : null}
+                  {states ? (
+                    <>
+                      <Link href={studyHref(courseId, activityId, 'flashcards', `?module=${module.id}`)} className={buttonClasses({ variant: 'ghost', size: 'sm' })}>
+                        {t.studyPacks.tabs.flashcards}
+                        <span className="sr-only">: {module.title}</span>
+                      </Link>
+                      <Link href={studyHref(courseId, activityId, 'practice', `?module=${module.id}`)} className={buttonClasses({ variant: 'ghost', size: 'sm' })}>
+                        {t.studyPacks.tabs.practice}
+                        <span className="sr-only">: {module.title}</span>
+                      </Link>
+                    </>
+                  ) : null}
+                </div>
               </li>
             );
           })}

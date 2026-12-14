@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.53.0
+  version: 0.54.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -3762,6 +3762,298 @@ paths:
                 $ref: "#/components/schemas/StudyPackNote"
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/flashcards:
+    get:
+      operationId: listStudyPackCardStates
+      summary: The caller's flashcard (Leitner) states for one module (AP-STUDY-03)
+      description: |
+        The caller's own Leitner state of each reviewed flashcard of a module: box 1–5, when it is due, how often it was
+        missed. Cards never reviewed have no state (box 1, due now). `now` is the server time to compare `dueAt` with.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - name: moduleId
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^m[0-9]{1,2}$"
+      responses:
+        "200":
+          description: The card states.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackCardStateList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/flashcards/{cardId}:
+    put:
+      operationId: reviewStudyPackCard
+      summary: Record one flashcard review (Knew it / Not yet)
+      description: |
+        `known: true` moves the card up one Leitner box (at most 5), due again after 0, 1, 3, 7 or 14 days for boxes 1–5;
+        `known: false` puts it back in box 1, due now, and counts a mistake. Rate limited per person (`429`).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - name: cardId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^m[0-9]{1,2}-fc[0-9]{1,3}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackCardReview"
+      responses:
+        "200":
+          description: The card's new state.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackCardState"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/attempts:
+    post:
+      operationId: startStudyPackAttempt
+      summary: Start (or resume) a practice test or a mock exam
+      description: |
+        Ungraded: nothing reaches the gradebook. `kind: practice` with a `testId` starts that practice test (feedback after
+        each answer). `kind: mock` with `mode: exam` (timed by the pack's limit, default 60 minutes; no feedback until it is
+        finished; pass mark default 65 %) or `mode: practice` (untimed, feedback after each answer) draws the pack's mock
+        exam count (staff set it; default min(40, bank)) from every module's questions. An unfinished attempt of the same
+        test or mode is resumed (`200`) unless `restart` (the old one is finished as it is) or its time ran out. Questions
+        never carry the correct option or explanations before they are revealed. Rate limited per person (`429`).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackAttemptStart"
+      responses:
+        "200":
+          description: The unfinished attempt, resumed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackAttempt"
+        "201":
+          description: A new attempt.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackAttempt"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    get:
+      operationId: listStudyPackAttempts
+      summary: The caller's practice and mock exam attempts
+      description: The caller's own attempts on this document (newest first, at most 50), optionally of one kind.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [practice, mock]
+      responses:
+        "200":
+          description: The attempts.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackAttemptSummaryList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/attempts/{attemptId}:
+    get:
+      operationId: getStudyPackAttempt
+      summary: One of the caller's attempts
+      description: |
+        The caller's own attempt (anyone else's is `404`). Feedback appears only for answers already revealed (practice
+        and mock practice mode) or once the attempt is finished. An exam whose time ran out is finished when read.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - $ref: "#/components/parameters/StudyPackAttemptId"
+      responses:
+        "200":
+          description: The attempt.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackAttempt"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/attempts/{attemptId}/answers/{questionId}:
+    put:
+      operationId: answerStudyPackAttempt
+      summary: Answer (or flag) one question of an attempt
+      description: |
+        With feedback (practice test, mock practice mode) the answer is final and the response reveals correctness and
+        every option's explanation (`409 ANSWER_LOCKED` when already answered). In exam mode the answer can change until
+        the exam is finished, `flagged` marks it for review, and nothing is revealed (`feedback: null`); after the time
+        limit the exam is finished (`409 ATTEMPT_FINISHED`). Rate limited per person (`429`).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - $ref: "#/components/parameters/StudyPackAttemptId"
+        - $ref: "#/components/parameters/StudyPackQuestionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackAnswerSave"
+      responses:
+        "200":
+          description: The saved answer (and its feedback when revealed).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackAnswerOutcome"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/attempts/{attemptId}/finish:
+    post:
+      operationId: finishStudyPackAttempt
+      summary: Finish an attempt and see the result
+      description: |
+        Scores the attempt on the server (unanswered questions count as wrong) and reveals every answer and explanation.
+        A mock exam also says whether the pass mark was reached. Ungraded. Finishing twice returns the same result.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - $ref: "#/components/parameters/StudyPackAttemptId"
+      responses:
+        "200":
+          description: The finished attempt.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackAttempt"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -8598,6 +8890,13 @@ components:
       schema:
         type: string
         pattern: "^m[0-9]{1,2}s[0-9]{1,2}$"
+    StudyPackAttemptId:
+      name: attemptId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     StudyPackQuestionId:
       name: questionId
       in: path
@@ -12650,7 +12949,8 @@ components:
       properties:
         target:
           type: string
-          enum: [module, section, keyPoint, term, flashcard, question]
+          description: "`mockExam` (id `mockExam`) sets the mock exam's question count (AP-STUDY-03)."
+          enum: [module, section, keyPoint, term, flashcard, question, mockExam]
         id:
           type: string
           maxLength: 40
@@ -12696,6 +12996,10 @@ components:
           type: integer
           minimum: 0
           maximum: 3
+        questionCount:
+          type: integer
+          minimum: 1
+          maximum: 100
     StudyPackEditRequest:
       type: object
       required: [revision, edits]
@@ -12980,9 +13284,30 @@ components:
             $ref: "#/components/schemas/StudyPackOptionExplanation"
     StudyPackProgress:
       type: object
-      required: [revision, readSectionIds, lastSectionId, noteSectionIds]
+      required: [revision, readSectionIds, lastSectionId, noteSectionIds, modules]
       additionalProperties: false
       properties:
+        modules:
+          type: array
+          description: |
+            AP-STUDY-03 module states. Not started; Reading (sections read, no practice test finished); Practising (a
+            practice test finished, not yet mastered); Mastered (every section read and a practice score of at least 80 %).
+          items:
+            type: object
+            required: [moduleId, state, readCount, sectionCount, bestPracticePercent]
+            additionalProperties: false
+            properties:
+              moduleId:
+                type: string
+              state:
+                type: string
+                enum: [not_started, reading, practising, mastered]
+              readCount:
+                type: integer
+              sectionCount:
+                type: integer
+              bestPracticePercent:
+                type: [integer, "null"]
         revision:
           type: integer
           description: The approved pack revision the ids refer to.
@@ -13040,6 +13365,214 @@ components:
         body:
           type: string
           maxLength: 5000
+    StudyPackCardState:
+      type: object
+      required: [cardId, box, dueAt, wrongCount, lastResult, reviewedAt]
+      additionalProperties: false
+      properties:
+        cardId:
+          type: string
+        box:
+          type: integer
+          minimum: 1
+          maximum: 5
+        dueAt:
+          type: string
+          format: date-time
+        wrongCount:
+          type: integer
+        lastResult:
+          type: string
+          enum: [known, unknown]
+        reviewedAt:
+          type: string
+          format: date-time
+    StudyPackCardStateList:
+      type: object
+      required: [now, items]
+      additionalProperties: false
+      properties:
+        now:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackCardState"
+    StudyPackCardReview:
+      type: object
+      required: [known]
+      additionalProperties: false
+      properties:
+        known:
+          type: boolean
+    StudyPackAttemptStart:
+      type: object
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [practice, mock]
+        testId:
+          type: string
+          pattern: "^m[0-9]{1,2}-pt[0-9]{1,2}$"
+        mode:
+          type: string
+          enum: [exam, practice]
+        restart:
+          type: boolean
+    StudyPackAttemptSummary:
+      type: object
+      required: [id, kind, mode, testId, moduleId, revision, status, startedAt, deadlineAt, finishedAt, timedOut, timeLimitMinutes, passPercent, total, answered, percent, passed]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [practice, mock]
+        mode:
+          type: string
+          enum: [exam, practice]
+        testId:
+          type: [string, "null"]
+        moduleId:
+          type: [string, "null"]
+        revision:
+          type: integer
+        status:
+          type: string
+          enum: [in_progress, finished]
+        startedAt:
+          type: string
+          format: date-time
+        deadlineAt:
+          type: [string, "null"]
+          format: date-time
+        finishedAt:
+          type: [string, "null"]
+          format: date-time
+        timedOut:
+          type: boolean
+        timeLimitMinutes:
+          type: [integer, "null"]
+        passPercent:
+          type: [integer, "null"]
+        total:
+          type: integer
+        answered:
+          type: integer
+        percent:
+          type: [integer, "null"]
+        passed:
+          type: [boolean, "null"]
+    StudyPackAttemptSummaryList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackAttemptSummary"
+    StudyPackAttemptQuestion:
+      type: object
+      description: A question without its answer key, with its module.
+      required: [id, kind, prompt, options, sectionId, edited, moduleId]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          $ref: "#/components/schemas/StudyPackQuestionKind"
+        prompt:
+          type: string
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            type: string
+        sectionId:
+          type: string
+        edited:
+          type: boolean
+        moduleId:
+          type: string
+    StudyPackAnswerSave:
+      type: object
+      required: [choice]
+      additionalProperties: false
+      properties:
+        choice:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 3
+        flagged:
+          type: boolean
+    StudyPackAnswerOutcome:
+      type: object
+      required: [questionId, choice, flagged, feedback]
+      additionalProperties: false
+      properties:
+        questionId:
+          type: string
+        choice:
+          type: [integer, "null"]
+        flagged:
+          type: boolean
+        feedback:
+          oneOf:
+            - $ref: "#/components/schemas/StudyPackAnswerResult"
+            - type: "null"
+    StudyPackAttempt:
+      allOf:
+        - $ref: "#/components/schemas/StudyPackAttemptSummary"
+        - type: object
+          required: [now, questions, answers, result]
+          properties:
+            now:
+              type: string
+              format: date-time
+              description: Server time, for the exam timer.
+            questions:
+              type: array
+              items:
+                $ref: "#/components/schemas/StudyPackAttemptQuestion"
+            answers:
+              type: array
+              items:
+                $ref: "#/components/schemas/StudyPackAnswerOutcome"
+            result:
+              oneOf:
+                - type: object
+                  required: [correctCount, total, percent, passed, modules]
+                  additionalProperties: false
+                  properties:
+                    correctCount:
+                      type: integer
+                    total:
+                      type: integer
+                    percent:
+                      type: integer
+                    passed:
+                      type: [boolean, "null"]
+                    modules:
+                      type: array
+                      items:
+                        type: object
+                        required: [moduleId, correct, total]
+                        additionalProperties: false
+                        properties:
+                          moduleId:
+                            type: string
+                          correct:
+                            type: integer
+                          total:
+                            type: integer
+                - type: "null"
     DocumentStudyBrief:
       type: object
       required: [activityId, courseId, title, version, generator, document, brief]

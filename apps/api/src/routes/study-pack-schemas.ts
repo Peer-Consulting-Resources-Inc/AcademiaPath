@@ -102,7 +102,7 @@ export const studyPackEditSchema = strict(['revision', 'edits'], {
     minItems: 1,
     maxItems: 200,
     items: strict(['target', 'id'], {
-      target: { type: 'string', enum: ['module', 'section', 'keyPoint', 'term', 'flashcard', 'question'] },
+      target: { type: 'string', enum: ['module', 'section', 'keyPoint', 'term', 'flashcard', 'question', 'mockExam'] },
       id: { type: 'string', maxLength: 40 },
       excluded: { type: 'boolean' },
       title: text(200),
@@ -114,6 +114,7 @@ export const studyPackEditSchema = strict(['revision', 'edits'], {
       prompt: text(1000),
       options: { type: 'array', minItems: 4, maxItems: 4, items: text(600) },
       correct: { type: 'integer', minimum: 0, maximum: 3 },
+      questionCount: { type: 'integer', minimum: 1, maximum: 100 },
     }),
   },
 });
@@ -228,3 +229,105 @@ export const studyPackNoteSchema = note;
 export const studyPackNoteListSchema = strict(['items'], { items: { type: 'array', items: note } });
 export const studyPackNoteListQuerySchema = strict(['moduleId'], { moduleId: { type: 'string', pattern: '^m[0-9]{1,2}$' } });
 export const studyPackNoteRequestSchema = strict(['body'], { body: { type: 'string', maxLength: 5000 } });
+
+// ---- AP-STUDY-03 flashcards (Leitner), practice tests and the mock exam (ungraded) ----
+
+const moduleState = { type: 'string', enum: ['not_started', 'reading', 'practising', 'mastered'] } as const;
+export const studyPackProgressWithModulesSchema = strict(['revision', 'readSectionIds', 'lastSectionId', 'noteSectionIds', 'modules'], {
+  revision: { type: 'integer' },
+  readSectionIds: { type: 'array', items: { type: 'string' } },
+  lastSectionId: { type: ['string', 'null'] },
+  noteSectionIds: { type: 'array', items: { type: 'string' } },
+  modules: {
+    type: 'array',
+    items: strict(['moduleId', 'state', 'readCount', 'sectionCount', 'bestPracticePercent'], {
+      moduleId: { type: 'string' },
+      state: moduleState,
+      readCount: { type: 'integer' },
+      sectionCount: { type: 'integer' },
+      bestPracticePercent: { type: ['integer', 'null'] },
+    }),
+  },
+});
+
+const cardState = strict(['cardId', 'box', 'dueAt', 'wrongCount', 'lastResult', 'reviewedAt'], {
+  cardId: { type: 'string' },
+  box: { type: 'integer', minimum: 1, maximum: 5 },
+  dueAt: dateTime,
+  wrongCount: { type: 'integer' },
+  lastResult: { type: 'string', enum: ['known', 'unknown'] },
+  reviewedAt: dateTime,
+});
+export const studyPackCardStateSchema = cardState;
+export const studyPackCardStateListSchema = strict(['now', 'items'], { now: dateTime, items: { type: 'array', items: cardState } });
+export const studyPackCardParamsSchema = strict(['id', 'activityId', 'cardId'], { id: uuid, activityId: uuid, cardId: { type: 'string', pattern: '^m[0-9]{1,2}-fc[0-9]{1,3}$' } });
+export const studyPackCardReviewSchema = strict(['known'], { known: { type: 'boolean' } });
+
+export const studyPackAttemptStartSchema = strict(['kind'], {
+  kind: { type: 'string', enum: ['practice', 'mock'] },
+  testId: { type: 'string', pattern: '^m[0-9]{1,2}-pt[0-9]{1,2}$' },
+  mode: { type: 'string', enum: ['exam', 'practice'] },
+  restart: { type: 'boolean' },
+});
+export const studyPackAttemptParamsSchema = strict(['id', 'activityId', 'attemptId'], { id: uuid, activityId: uuid, attemptId: uuid });
+export const studyPackAttemptAnswerParamsSchema = strict(['id', 'activityId', 'attemptId', 'questionId'], {
+  id: uuid,
+  activityId: uuid,
+  attemptId: uuid,
+  questionId: { type: 'string', pattern: '^m[0-9]{1,2}-q[0-9]{1,3}$' },
+});
+export const studyPackAttemptListQuerySchema = { type: 'object', additionalProperties: false, properties: { kind: { type: 'string', enum: ['practice', 'mock'] } } } as const;
+export const studyPackAnswerSaveSchema = strict(['choice'], { choice: { type: ['integer', 'null'], minimum: 0, maximum: 3 }, flagged: { type: 'boolean' } });
+
+const feedback = nullable(studyPackAnswerResultSchema);
+const attemptQuestion = strict(['id', 'kind', 'prompt', 'options', 'sectionId', 'edited', 'moduleId'], {
+  id: { type: 'string' },
+  kind: questionKind,
+  prompt: { type: 'string' },
+  options: fourStrings,
+  sectionId: { type: 'string' },
+  edited: { type: 'boolean' },
+  moduleId: { type: 'string' },
+});
+export const studyPackAnswerOutcomeSchema = strict(['questionId', 'choice', 'flagged', 'feedback'], {
+  questionId: { type: 'string' },
+  choice: { type: ['integer', 'null'] },
+  flagged: { type: 'boolean' },
+  feedback,
+});
+const attemptCommon = {
+  id: uuid,
+  kind: { type: 'string', enum: ['practice', 'mock'] },
+  mode: { type: 'string', enum: ['exam', 'practice'] },
+  testId: { type: ['string', 'null'] },
+  moduleId: { type: ['string', 'null'] },
+  revision: { type: 'integer' },
+  status: { type: 'string', enum: ['in_progress', 'finished'] },
+  startedAt: dateTime,
+  deadlineAt: { type: ['string', 'null'], format: 'date-time' },
+  finishedAt: { type: ['string', 'null'], format: 'date-time' },
+  timedOut: { type: 'boolean' },
+  timeLimitMinutes: { type: ['integer', 'null'] },
+  passPercent: { type: ['integer', 'null'] },
+  total: { type: 'integer' },
+  answered: { type: 'integer' },
+  percent: { type: ['integer', 'null'] },
+  passed: { type: ['boolean', 'null'] },
+} as const;
+const attemptCommonKeys = Object.keys(attemptCommon) as Array<keyof typeof attemptCommon>;
+export const studyPackAttemptSummaryListSchema = strict(['items'], { items: { type: 'array', items: strict(attemptCommonKeys, attemptCommon) } });
+export const studyPackAttemptSchema = strict([...attemptCommonKeys, 'now', 'questions', 'answers', 'result'], {
+  ...attemptCommon,
+  now: dateTime,
+  questions: { type: 'array', items: attemptQuestion },
+  answers: { type: 'array', items: studyPackAnswerOutcomeSchema },
+  result: nullable(
+    strict(['correctCount', 'total', 'percent', 'passed', 'modules'], {
+      correctCount: { type: 'integer' },
+      total: { type: 'integer' },
+      percent: { type: 'integer' },
+      passed: { type: ['boolean', 'null'] },
+      modules: { type: 'array', items: strict(['moduleId', 'correct', 'total'], { moduleId: { type: 'string' }, correct: { type: 'integer' }, total: { type: 'integer' } }) },
+    }),
+  ),
+});

@@ -351,6 +351,13 @@
       "when": 1797257915883,
       "tag": "0049_study_02_reader",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797262441740,
+      "tag": "0050_study_03_practice",
+      "breakpoints": true
     }
   ]
 }

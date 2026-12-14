@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { StudyPack } from '../../study-packs/types.js';
 import { primaryId } from './columns.js';
 import { activities } from './content.js';
@@ -108,5 +108,89 @@ export const studyPackNotes = pgTable(
     index('study_pack_notes_activity_id_idx').on(t.activityId),
     check('study_pack_notes_section_check', sql`char_length(${t.sectionId}) BETWEEN 1 AND 40`),
     check('study_pack_notes_body_check', sql`char_length(${t.body}) BETWEEN 1 AND 5000`),
+  ],
+);
+
+/**
+ * AP-STUDY-03 a reader's Leitner state of one flashcard: box 1–5 (Knew it moves a card up a box, Not yet back to box 1),
+ * when it is due again, and how often it was missed ("My mistakes"). Only the reader themself can read or change it.
+ */
+export const studyPackCardStates = pgTable(
+  'study_pack_card_states',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    activityId: uuid('activity_id')
+      .notNull()
+      .references(() => activities.id, { onDelete: 'cascade' }),
+    cardId: text('card_id').notNull(),
+    box: integer('box').notNull(),
+    dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+    wrongCount: integer('wrong_count').notNull().default(0),
+    lastResult: text('last_result').$type<'known' | 'unknown'>().notNull(),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'study_pack_card_states_pkey', columns: [t.userId, t.activityId, t.cardId] }),
+    index('study_pack_card_states_activity_id_idx').on(t.activityId),
+    check('study_pack_card_states_box_check', sql`${t.box} BETWEEN 1 AND 5`),
+    check('study_pack_card_states_wrong_count_check', sql`${t.wrongCount} >= 0`),
+    check('study_pack_card_states_last_result_check', sql`${t.lastResult} IN ('known', 'unknown')`),
+    check('study_pack_card_states_card_check', sql`char_length(${t.cardId}) BETWEEN 1 AND 40`),
+  ],
+);
+
+export type StudyPackAttemptAnswers = Record<string, { choice: number | null; flagged: boolean }>;
+
+/**
+ * AP-STUDY-03 practice test and mock exam attempts (ungraded; never in the gradebook). The questions are fixed when the
+ * attempt starts, against the pack revision it started on. A practice test and a mock exam in practice mode reveal each
+ * answer once given (and lock it); a mock exam in exam mode reveals nothing until it is finished, and has a deadline.
+ * At most one unfinished attempt per reader, activity and test (or mock exam mode).
+ */
+export const studyPackAttempts = pgTable(
+  'study_pack_attempts',
+  {
+    id: primaryId(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    activityId: uuid('activity_id')
+      .notNull()
+      .references(() => activities.id, { onDelete: 'cascade' }),
+    packId: uuid('pack_id')
+      .notNull()
+      .references(() => studyPacks.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'practice' | 'mock'>().notNull(),
+    mode: text('mode').$type<'exam' | 'practice'>().notNull(),
+    testId: text('test_id'),
+    moduleId: text('module_id'),
+    questionIds: jsonb('question_ids').$type<string[]>().notNull(),
+    answers: jsonb('answers').$type<StudyPackAttemptAnswers>().notNull().default(sql`'{}'::jsonb`),
+    timeLimitMinutes: integer('time_limit_minutes'),
+    passPercent: integer('pass_percent'),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    deadlineAt: timestamp('deadline_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    timedOut: boolean('timed_out').notNull().default(false),
+    total: integer('total').notNull(),
+    correctCount: integer('correct_count'),
+    percent: integer('percent'),
+    passed: boolean('passed'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('study_pack_attempts_user_activity_idx').on(t.userId, t.activityId, t.kind),
+    index('study_pack_attempts_activity_id_idx').on(t.activityId),
+    index('study_pack_attempts_pack_id_idx').on(t.packId),
+    uniqueIndex('study_pack_attempts_one_open_idx').on(t.userId, t.activityId, t.kind, t.mode, sql`coalesce(${t.testId}, '')`).where(sql`${t.finishedAt} IS NULL`),
+    check('study_pack_attempts_kind_check', sql`${t.kind} IN ('practice', 'mock')`),
+    check('study_pack_attempts_mode_check', sql`${t.mode} IN ('exam', 'practice')`),
+    check('study_pack_attempts_test_check', sql`(${t.kind} = 'practice') = (${t.testId} IS NOT NULL) AND (${t.kind} = 'mock' OR ${t.mode} = 'practice')`),
+    check('study_pack_attempts_deadline_check', sql`(${t.deadlineAt} IS NOT NULL) = (${t.kind} = 'mock' AND ${t.mode} = 'exam')`),
+    check('study_pack_attempts_total_check', sql`${t.total} BETWEEN 1 AND 200 AND jsonb_typeof(${t.questionIds}) = 'array' AND jsonb_array_length(${t.questionIds}) = ${t.total}`),
+    check('study_pack_attempts_answers_check', sql`jsonb_typeof(${t.answers}) = 'object'`),
+    check('study_pack_attempts_result_check', sql`(${t.finishedAt} IS NULL) = (${t.percent} IS NULL) AND (${t.percent} IS NULL) = (${t.correctCount} IS NULL) AND (${t.percent} IS NULL OR ${t.percent} BETWEEN 0 AND 100)`),
   ],
 );

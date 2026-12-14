@@ -98,3 +98,17 @@ export function visibleSectionIds(pack: StudyPack, moduleId?: string): string[] 
     .filter((module) => !moduleId || module.id === moduleId)
     .flatMap((module) => module.sections.filter((section) => !section.excluded).map((section) => section.id));
 }
+
+/** AP-STUDY-03: what students can practise in a pack: visible questions (with their module), practice tests, flashcards. */
+export function practiceIndex(pack: StudyPack) {
+  const questions = new Map<string, { question: Question; moduleId: string }>();
+  const tests = new Map<string, { moduleId: string; questionIds: string[] }>();
+  const cards = new Map<string, string>();
+  for (const module of visibleModules(pack)) {
+    const shown = visible(module);
+    for (const question of shown.questions) questions.set(question.id, { question, moduleId: module.id });
+    for (const test of shown.practiceTests) tests.set(test.id, { moduleId: module.id, questionIds: test.questionIds });
+    for (const card of shown.flashcards) cards.set(card.id, module.id);
+  }
+  return { questions, tests, cards, modules: visibleModules(pack).map((module) => ({ id: module.id, sections: visible(module).sections.map((section) => section.id) })) };
+}

@@ -2,12 +2,12 @@
  * AP-STUDY-01 study packs: the staff view and review flow, and the student views (no answer keys). See
  * docs/study-packs.md and packages/contract/openapi.yaml (tag "Study packs").
  */
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
-import { courseDocuments, studyPackNotes, studyPackProgress, studyPacks } from '../db/schema/index.js';
+import { courseDocuments, studyPackAttempts, studyPackCardStates, studyPackNotes, studyPackProgress, studyPacks } from '../db/schema/index.js';
 import { readDocumentConfig } from '../documents/model.js';
 import { ApiProblem } from '../http/errors.js';
 import { clientAddress } from '../http/client-address.js';
@@ -15,7 +15,8 @@ import { buildInWorker, studyPackInput } from '../study-packs/build.js';
 import { applyEdits, StudyPackEditError, type StudyPackEdit } from '../study-packs/edits.js';
 import { buildAudit, insertRevision, packRevisions, type StudyPackRow } from '../study-packs/store.js';
 import { PACK_LIMITS, type StudyPack } from '../study-packs/types.js';
-import { checkAnswer, studentModule, studentOutline, visibleSectionIds } from '../study-packs/views.js';
+import { checkAnswer, practiceIndex, studentModule, studentOutline, studentQuestion, visibleSectionIds } from '../study-packs/views.js';
+import { moduleState, reviewCard, scoreAttempt, selectMockQuestions } from '../study-packs/practice.js';
 import { courseActivityParamsSchema } from './activity-schemas.js';
 import { findActivity } from './activities.js';
 import {
@@ -35,9 +36,21 @@ import {
   studyPackNoteRequestSchema,
   studyPackNoteSchema,
   studyPackPositionSchema,
-  studyPackProgressSchema,
   studyPackReadSchema,
   studyPackSectionParamsSchema,
+  studyPackAnswerOutcomeSchema,
+  studyPackAnswerSaveSchema,
+  studyPackAttemptAnswerParamsSchema,
+  studyPackAttemptListQuerySchema,
+  studyPackAttemptParamsSchema,
+  studyPackAttemptSchema,
+  studyPackAttemptStartSchema,
+  studyPackAttemptSummaryListSchema,
+  studyPackCardParamsSchema,
+  studyPackCardReviewSchema,
+  studyPackCardStateListSchema,
+  studyPackCardStateSchema,
+  studyPackProgressWithModulesSchema,
 } from './study-pack-schemas.js';
 
 type Params = { id: string; activityId: string };
@@ -49,6 +62,10 @@ export const STUDY_PACK_BUILD_RATE_LIMIT = { max: 10, timeWindow: 10 * 60_000 };
 export const STUDY_PACK_CHECK_RATE_LIMIT = { max: 120, timeWindow: 60_000 };
 /** AP-STUDY-02: Mark read, resume position and note autosave, per person (the same limit as the practice check). */
 export const STUDY_PACK_READER_RATE_LIMIT = { max: 120, timeWindow: 60_000 };
+/** AP-STUDY-03: starting practice tests and mock exams, per person. */
+export const STUDY_PACK_ATTEMPT_START_RATE_LIMIT = { max: 30, timeWindow: 10 * 60_000 };
+/** A mock exam answer saved within this long after the deadline still counts (network delays). */
+const DEADLINE_GRACE_MS = 30_000;
 /** Longest private note, in characters. */
 export const NOTE_MAX_CHARS = 5000;
 
@@ -316,7 +333,18 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     if (!sections.includes(sectionId)) throw notFound('Section');
   };
 
-  async function progressView(userId: string, activityId: string, revision: number, sections: string[]) {
+  /** Best finished practice test score per module (all pack revisions): the mastery rule's second half. */
+  async function bestPracticeScores(userId: string, activityId: string) {
+    const rows = await db
+      .select({ moduleId: studyPackAttempts.moduleId, best: sql<number>`max(${studyPackAttempts.percent})::int` })
+      .from(studyPackAttempts)
+      .where(and(eq(studyPackAttempts.userId, userId), eq(studyPackAttempts.activityId, activityId), eq(studyPackAttempts.kind, 'practice'), isNotNull(studyPackAttempts.finishedAt)))
+      .groupBy(studyPackAttempts.moduleId);
+    return new Map(rows.map((row) => [row.moduleId ?? '', row.best]));
+  }
+
+  async function progressView(userId: string, activityId: string, revision: number, pack: StudyPack) {
+    const sections = visibleSectionIds(pack);
     const [progress] = await db
       .select()
       .from(studyPackProgress)
@@ -328,12 +356,21 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     const known = new Set(sections);
     const read = new Set(progress?.readSections ?? []);
     const noted = new Set(notes.map((entry) => entry.sectionId));
+    const best = await bestPracticeScores(userId, activityId);
     return {
       revision,
       // Only sections of the current pack, in reading order.
       readSectionIds: sections.filter((id) => read.has(id)),
       lastSectionId: progress?.lastSectionId && known.has(progress.lastSectionId) ? progress.lastSectionId : null,
       noteSectionIds: sections.filter((id) => noted.has(id)),
+      // AP-STUDY-03: mastery = every section read and a practice test score of at least 80 %.
+      modules: practiceIndex(pack).modules.map((module) => ({
+        moduleId: module.id,
+        state: moduleState(module.sections, read, best.get(module.id) ?? null),
+        readCount: module.sections.filter((id) => read.has(id)).length,
+        sectionCount: module.sections.length,
+        bestPracticePercent: best.get(module.id) ?? null,
+      })),
     };
   }
 
@@ -362,10 +399,10 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
 
   app.get<{ Params: Params }>(
     '/courses/:id/activities/:activityId/study-pack/student/me',
-    { ...authenticated, schema: { params: courseActivityParamsSchema, response: { 200: studyPackProgressSchema } } },
+    { ...authenticated, schema: { params: courseActivityParamsSchema, response: { 200: studyPackProgressWithModulesSchema } } },
     async (request) => {
-      const { row, sections, userId } = await readerContext(request, request.params);
-      return progressView(userId, row.activityId, row.revision, sections);
+      const { row, pack, userId } = await readerContext(request, request.params);
+      return progressView(userId, row.activityId, row.revision, pack);
     },
   );
 
@@ -374,13 +411,13 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     {
       ...authenticatedWrite,
       config: perPerson(STUDY_PACK_READER_RATE_LIMIT, 'study-pack-progress'),
-      schema: { params: studyPackSectionParamsSchema, body: studyPackReadSchema, response: { 200: studyPackProgressSchema } },
+      schema: { params: studyPackSectionParamsSchema, body: studyPackReadSchema, response: { 200: studyPackProgressWithModulesSchema } },
     },
     async (request) => {
-      const { row, sections, userId } = await readerContext(request, request.params);
+      const { row, pack, sections, userId } = await readerContext(request, request.params);
       requireSection(sections, request.params.sectionId);
       await saveProgress(userId, row.activityId, request.params.sectionId, sections, request.body.read);
-      return progressView(userId, row.activityId, row.revision, sections);
+      return progressView(userId, row.activityId, row.revision, pack);
     },
   );
 
@@ -443,6 +480,322 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         .onConflictDoUpdate({ target: [studyPackNotes.userId, studyPackNotes.activityId, studyPackNotes.sectionId], set: { body: request.body.body, updatedAt: sql`now()` } })
         .returning();
       return { sectionId, body: saved!.body, updatedAt: saved!.updatedAt.toISOString() };
+    },
+  );
+
+  // ---- AP-STUDY-03 flashcards (Leitner boxes), practice tests and the mock exam: ungraded, the caller's own only ----
+
+  const presentCard = (row: typeof studyPackCardStates.$inferSelect) => ({
+    cardId: row.cardId,
+    box: row.box,
+    dueAt: row.dueAt.toISOString(),
+    wrongCount: row.wrongCount,
+    lastResult: row.lastResult,
+    reviewedAt: row.reviewedAt.toISOString(),
+  });
+
+  app.get<{ Params: Params; Querystring: { moduleId: string } }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me/flashcards',
+    { ...authenticated, schema: { params: courseActivityParamsSchema, querystring: studyPackNoteListQuerySchema, response: { 200: studyPackCardStateListSchema } } },
+    async (request) => {
+      const { row, pack, userId } = await readerContext(request, request.params);
+      const cards = [...practiceIndex(pack).cards].filter(([, moduleId]) => moduleId === request.query.moduleId).map(([cardId]) => cardId);
+      if (!practiceIndex(pack).modules.some((module) => module.id === request.query.moduleId)) throw notFound('Module');
+      const rows = cards.length
+        ? await db
+            .select()
+            .from(studyPackCardStates)
+            .where(and(eq(studyPackCardStates.userId, userId), eq(studyPackCardStates.activityId, row.activityId), inArray(studyPackCardStates.cardId, cards)))
+        : [];
+      // Cards never reviewed have no state: they are due now, in box 1.
+      return { now: new Date().toISOString(), items: rows.map(presentCard) };
+    },
+  );
+
+  app.put<{ Params: Params & { cardId: string }; Body: { known: boolean } }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me/flashcards/:cardId',
+    {
+      ...authenticatedWrite,
+      config: perPerson(STUDY_PACK_READER_RATE_LIMIT, 'study-pack-cards'),
+      schema: { params: studyPackCardParamsSchema, body: studyPackCardReviewSchema, response: { 200: studyPackCardStateSchema } },
+    },
+    async (request) => {
+      const { row, pack, userId } = await readerContext(request, request.params);
+      if (!practiceIndex(pack).cards.has(request.params.cardId)) throw notFound('Flashcard');
+      const saved = await db.transaction(async (tx) => {
+        const key = and(eq(studyPackCardStates.userId, userId), eq(studyPackCardStates.activityId, row.activityId), eq(studyPackCardStates.cardId, request.params.cardId));
+        const [current] = await tx.select().from(studyPackCardStates).where(key).for('update');
+        const next = reviewCard(current ?? null, request.body.known, new Date());
+        const [result] = await tx
+          .insert(studyPackCardStates)
+          .values({ userId, activityId: row.activityId, cardId: request.params.cardId, ...next })
+          .onConflictDoUpdate({ target: [studyPackCardStates.userId, studyPackCardStates.activityId, studyPackCardStates.cardId], set: next })
+          .returning();
+        return result!;
+      });
+      return presentCard(saved);
+    },
+  );
+
+  type AttemptRow = typeof studyPackAttempts.$inferSelect;
+  /** Every question of a pack revision by id (an attempt keeps its questions even if staff exclude one later). */
+  const questionLookup = (pack: StudyPack) =>
+    new Map(pack.modules.flatMap((module) => module.questions.map((question) => [question.id, { question, moduleId: module.id }] as const)));
+
+  async function packOf(attempt: AttemptRow) {
+    const [row] = await db.select().from(studyPacks).where(eq(studyPacks.id, attempt.packId));
+    if (!row?.pack) throw notFound('Attempt');
+    return { revision: row.revision, pack: row.pack };
+  }
+
+  /** An attempt as its owner sees it: feedback only for answers already revealed (practice) or once finished. */
+  function presentAttempt(attempt: AttemptRow, revision: number, pack: StudyPack) {
+    const lookup = questionLookup(pack);
+    const finished = attempt.finishedAt !== null;
+    const reveal = (questionId: string) => finished || (attempt.mode === 'practice' && attempt.answers[questionId]?.choice != null);
+    const feedbackFor = (questionId: string) => {
+      const entry = lookup.get(questionId);
+      if (!entry || !reveal(questionId)) return null;
+      const choice = attempt.answers[questionId]?.choice ?? null;
+      return { questionId, correct: choice === entry.question.correct, correctIndex: entry.question.correct, explanations: entry.question.explanations };
+    };
+    const score = finished ? scoreAttempt(attempt.questionIds, attempt.answers, (id) => lookup.get(id)) : null;
+    return {
+      ...summarizeAttempt(attempt, revision),
+      now: new Date().toISOString(),
+      questions: attempt.questionIds.flatMap((id) => {
+        const entry = lookup.get(id);
+        return entry ? [{ ...studentQuestion(entry.question), moduleId: entry.moduleId }] : [];
+      }),
+      answers: attempt.questionIds.map((questionId) => ({
+        questionId,
+        choice: attempt.answers[questionId]?.choice ?? null,
+        flagged: attempt.answers[questionId]?.flagged ?? false,
+        feedback: feedbackFor(questionId),
+      })),
+      result: score ? { correctCount: score.correctCount, total: score.total, percent: score.percent, passed: attempt.passed, modules: score.modules } : null,
+    };
+  }
+
+  function summarizeAttempt(attempt: AttemptRow, revision: number) {
+    return {
+      id: attempt.id,
+      kind: attempt.kind,
+      mode: attempt.mode,
+      testId: attempt.testId,
+      moduleId: attempt.moduleId,
+      revision,
+      status: attempt.finishedAt ? ('finished' as const) : ('in_progress' as const),
+      startedAt: attempt.startedAt.toISOString(),
+      deadlineAt: attempt.deadlineAt?.toISOString() ?? null,
+      finishedAt: attempt.finishedAt?.toISOString() ?? null,
+      timedOut: attempt.timedOut,
+      timeLimitMinutes: attempt.timeLimitMinutes,
+      passPercent: attempt.passPercent,
+      total: attempt.total,
+      answered: Object.values(attempt.answers).filter((answer) => answer.choice !== null).length,
+      percent: attempt.percent,
+      passed: attempt.passed,
+    };
+  }
+
+  type Writer = Parameters<Parameters<typeof db.transaction>[0]>[0];
+  /** Scores and closes an attempt (unanswered questions count as wrong). */
+  async function finishAttempt(tx: Writer, attempt: AttemptRow, pack: StudyPack, timedOut: boolean) {
+    const lookup = questionLookup(pack);
+    const score = scoreAttempt(attempt.questionIds, attempt.answers, (id) => lookup.get(id));
+    const [finished] = await tx
+      .update(studyPackAttempts)
+      .set({
+        finishedAt: new Date(),
+        timedOut,
+        correctCount: score.correctCount,
+        percent: score.percent,
+        passed: attempt.kind === 'mock' ? score.percent >= (attempt.passPercent ?? 0) : null,
+        updatedAt: new Date(),
+      })
+      .where(eq(studyPackAttempts.id, attempt.id))
+      .returning();
+    return finished!;
+  }
+
+  const timeIsUp = (attempt: AttemptRow) => attempt.finishedAt === null && attempt.deadlineAt !== null && Date.now() > attempt.deadlineAt.getTime() + DEADLINE_GRACE_MS;
+
+  /** The caller's own attempt on this activity (locked when `lock`); a timed-out exam is finished on the way. */
+  async function ownAttempt(tx: Writer, userId: string, activityId: string, attemptId: string, pack: StudyPack | null) {
+    const [attempt] = await tx
+      .select()
+      .from(studyPackAttempts)
+      .where(and(eq(studyPackAttempts.id, attemptId), eq(studyPackAttempts.userId, userId), eq(studyPackAttempts.activityId, activityId)))
+      .for('update');
+    if (!attempt) throw notFound('Attempt');
+    if (timeIsUp(attempt)) return finishAttempt(tx, attempt, pack ?? (await packOf(attempt)).pack, true);
+    return attempt;
+  }
+
+  app.post<{ Params: Params; Body: { kind: 'practice' | 'mock'; testId?: string; mode?: 'exam' | 'practice'; restart?: boolean } }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me/attempts',
+    {
+      ...authenticatedWrite,
+      config: perPerson(STUDY_PACK_ATTEMPT_START_RATE_LIMIT, 'study-pack-attempt-start'),
+      schema: { params: courseActivityParamsSchema, body: studyPackAttemptStartSchema, response: { 200: studyPackAttemptSchema, 201: studyPackAttemptSchema } },
+    },
+    async (request, reply) => {
+      const { row, pack, userId } = await readerContext(request, request.params);
+      const { kind, restart = false } = request.body;
+      const index = practiceIndex(pack);
+      let questionIds: string[];
+      let mode: 'exam' | 'practice';
+      let testId: string | null = null;
+      let moduleId: string | null = null;
+      if (kind === 'practice') {
+        const test = request.body.testId ? index.tests.get(request.body.testId) : undefined;
+        if (!test) throw notFound('Practice test');
+        ({ questionIds, moduleId } = test);
+        testId = request.body.testId!;
+        mode = 'practice';
+      } else {
+        if (!request.body.mode) throw new ApiProblem(422, 'MODE_REQUIRED', 'Choose exam mode or practice mode for the mock exam.');
+        mode = request.body.mode;
+        const bank = [...index.questions.values()];
+        const count = Math.min(pack.mockExam.questionCount || PACK_LIMITS.mockExamMax, bank.length);
+        if (!count) throw new ApiProblem(409, 'NO_QUESTIONS', 'This study pack has no questions for a mock exam.');
+        questionIds = selectMockQuestions(bank, count, Math.random);
+      }
+      const result = await db.transaction(async (tx) => {
+        const [open] = await tx
+          .select()
+          .from(studyPackAttempts)
+          .where(
+            and(
+              eq(studyPackAttempts.userId, userId),
+              eq(studyPackAttempts.activityId, row.activityId),
+              eq(studyPackAttempts.kind, kind),
+              eq(studyPackAttempts.mode, mode),
+              testId ? eq(studyPackAttempts.testId, testId) : isNull(studyPackAttempts.testId),
+              isNull(studyPackAttempts.finishedAt),
+            ),
+          )
+          .for('update');
+        if (open) {
+          // An unfinished attempt is resumed, unless the reader starts over or its time ran out.
+          const expired = timeIsUp(open);
+          if (!restart && !expired) return { status: 200, attempt: open };
+          await finishAttempt(tx, open, open.packId === row.id ? pack : (await packOf(open)).pack, expired);
+        }
+        const now = new Date();
+        const timeLimit = kind === 'mock' && mode === 'exam' ? pack.mockExam.timeLimitMinutes : null;
+        const [created] = await tx
+          .insert(studyPackAttempts)
+          .values({
+            userId,
+            activityId: row.activityId,
+            packId: row.id,
+            kind,
+            mode,
+            testId,
+            moduleId,
+            questionIds,
+            answers: {},
+            timeLimitMinutes: timeLimit,
+            passPercent: kind === 'mock' ? pack.mockExam.passPercent : null,
+            startedAt: now,
+            deadlineAt: timeLimit ? new Date(now.getTime() + timeLimit * 60_000) : null,
+            total: questionIds.length,
+          })
+          .returning();
+        return { status: 201, attempt: created! };
+      });
+      const source = result.attempt.packId === row.id ? { revision: row.revision, pack } : await packOf(result.attempt);
+      return reply.code(result.status).send(presentAttempt(result.attempt, source.revision, source.pack));
+    },
+  );
+
+  app.get<{ Params: Params; Querystring: { kind?: 'practice' | 'mock' } }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me/attempts',
+    { ...authenticated, schema: { params: courseActivityParamsSchema, querystring: studyPackAttemptListQuerySchema, response: { 200: studyPackAttemptSummaryListSchema } } },
+    async (request) => {
+      const { row, userId } = await readerContext(request, request.params);
+      const rows = await db
+        .select({ attempt: studyPackAttempts, revision: studyPacks.revision })
+        .from(studyPackAttempts)
+        .innerJoin(studyPacks, eq(studyPacks.id, studyPackAttempts.packId))
+        .where(
+          and(
+            eq(studyPackAttempts.userId, userId),
+            eq(studyPackAttempts.activityId, row.activityId),
+            request.query.kind ? eq(studyPackAttempts.kind, request.query.kind) : undefined,
+          ),
+        )
+        .orderBy(desc(studyPackAttempts.startedAt))
+        .limit(50);
+      return { items: rows.map((entry) => summarizeAttempt(entry.attempt, entry.revision)) };
+    },
+  );
+
+  app.get<{ Params: Params & { attemptId: string } }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me/attempts/:attemptId',
+    { ...authenticated, schema: { params: studyPackAttemptParamsSchema, response: { 200: studyPackAttemptSchema } } },
+    async (request) => {
+      const { row, userId } = await readerContext(request, request.params);
+      const attempt = await db.transaction((tx) => ownAttempt(tx, userId, row.activityId, request.params.attemptId, null));
+      const source = await packOf(attempt);
+      return presentAttempt(attempt, source.revision, source.pack);
+    },
+  );
+
+  app.put<{ Params: Params & { attemptId: string; questionId: string }; Body: { choice: number | null; flagged?: boolean } }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me/attempts/:attemptId/answers/:questionId',
+    {
+      ...authenticatedWrite,
+      config: perPerson(STUDY_PACK_CHECK_RATE_LIMIT, 'study-pack-answers'),
+      schema: { params: studyPackAttemptAnswerParamsSchema, body: studyPackAnswerSaveSchema, response: { 200: studyPackAnswerOutcomeSchema } },
+    },
+    async (request) => {
+      const { row, userId } = await readerContext(request, request.params);
+      const { questionId } = request.params;
+      const { choice } = request.body;
+      const outcome = await db.transaction(async (tx) => {
+        const attempt = await ownAttempt(tx, userId, row.activityId, request.params.attemptId, null);
+        if (attempt.finishedAt) throw new ApiProblem(409, 'ATTEMPT_FINISHED', attempt.timedOut ? 'Time is up: the exam was finished.' : 'This attempt is finished.');
+        if (!attempt.questionIds.includes(questionId)) throw notFound('Question');
+        const current = attempt.answers[questionId];
+        const reveals = attempt.mode === 'practice';
+        // With feedback, an answer is final once given (the correct option has been shown).
+        if (reveals && current?.choice != null) throw new ApiProblem(409, 'ANSWER_LOCKED', 'This question was already answered.');
+        if (reveals && choice === null) throw new ApiProblem(422, 'ANSWER_REQUIRED', 'Choose an answer.');
+        const saved = { choice, flagged: request.body.flagged ?? current?.flagged ?? false };
+        await tx
+          .update(studyPackAttempts)
+          .set({ answers: { ...attempt.answers, [questionId]: saved }, updatedAt: new Date() })
+          .where(eq(studyPackAttempts.id, attempt.id));
+        if (!reveals) return { questionId, ...saved, feedback: null };
+        const { pack } = await packOf(attempt);
+        const entry = questionLookup(pack).get(questionId)!;
+        return { questionId, ...saved, feedback: { questionId, correct: choice === entry.question.correct, correctIndex: entry.question.correct, explanations: entry.question.explanations } };
+      });
+      return outcome;
+    },
+  );
+
+  app.post<{ Params: Params & { attemptId: string } }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me/attempts/:attemptId/finish',
+    {
+      ...authenticatedWrite,
+      config: perPerson(STUDY_PACK_CHECK_RATE_LIMIT, 'study-pack-answers'),
+      schema: { params: studyPackAttemptParamsSchema, response: { 200: studyPackAttemptSchema } },
+    },
+    async (request) => {
+      const { row, userId } = await readerContext(request, request.params);
+      const finished = await db.transaction(async (tx) => {
+        const attempt = await ownAttempt(tx, userId, row.activityId, request.params.attemptId, null);
+        if (attempt.finishedAt) return attempt;
+        // The exam page finishes the attempt itself when its timer reaches zero: that still counts as time up.
+        const late = attempt.deadlineAt !== null && Date.now() >= attempt.deadlineAt.getTime();
+        return finishAttempt(tx, attempt, (await packOf(attempt)).pack, late);
+      });
+      const source = await packOf(finished);
+      return presentAttempt(finished, source.revision, source.pack);
     },
   );
 };

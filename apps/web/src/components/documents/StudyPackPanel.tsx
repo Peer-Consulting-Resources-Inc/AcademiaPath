@@ -245,6 +245,7 @@ export function StudyPackPanel({ courseId, activityId }: { courseId: string; act
               {s.editor.heading}
             </h3>
             {!editable ? <p className="text-xs text-slate-500">{s.editor.readOnly}</p> : null}
+            <MockExamEditor mockExam={shown.pack.mockExam} editable={editable} onEdit={edit} />
             {shown.pack.modules.map((module) => (
               <ModuleEditor key={module.id} module={module} editable={editable} onEdit={edit} />
             ))}
@@ -415,6 +416,48 @@ function ModuleEditor({ module, editable, onEdit }: { module: StudyPackModule; e
         </ItemGroup>
       </div>
     </details>
+  );
+}
+
+/** AP-STUDY-03: how many questions each mock exam draws. Saved on the draft like any edit, so it is reviewed before students see it. */
+function MockExamEditor({ mockExam, editable, onEdit }: { mockExam: StudyPack['mockExam']; editable: boolean; onEdit: Edit }) {
+  const { t } = useLocale();
+  const e = t.studyPacks.editor;
+  const id = useId();
+  const [value, setValue] = useState(String(mockExam.questionCount));
+  useEffect(() => setValue(String(mockExam.questionCount)), [mockExam.questionCount]);
+  const count = Number(value);
+  const valid = /^\d{1,3}$/.test(value) && count >= 1 && count <= 100;
+  return (
+    <div className="space-y-1 rounded-md border border-slate-200 p-3" data-testid="mock-exam-editor">
+      <label htmlFor={id} className="block text-sm font-medium text-slate-800">
+        {e.mockExamCount}
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          id={id}
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={100}
+          step={1}
+          value={value}
+          disabled={!editable}
+          aria-describedby={`${id}-hint`}
+          aria-invalid={editable && !valid ? true : undefined}
+          onChange={(event) => setValue(event.target.value)}
+          className="w-24 rounded-md border border-slate-300 px-3 py-1.5 text-sm disabled:bg-slate-50"
+        />
+        {editable ? (
+          <Button size="sm" variant="secondary" disabled={!valid || count === mockExam.questionCount} onClick={() => void onEdit({ target: 'mockExam', id: 'mockExam', questionCount: count })}>
+            {e.save}
+          </Button>
+        ) : null}
+      </div>
+      <p id={`${id}-hint`} className="text-xs text-slate-500">
+        {e.mockExamCountHint(mockExam.bankSize)} {t.studyPacks.exam.intro(Math.min(mockExam.questionCount || 100, mockExam.bankSize), mockExam.timeLimitMinutes, mockExam.passPercent)}
+      </p>
+    </div>
   );
 }
 

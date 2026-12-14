@@ -1,5 +1,10 @@
 import { API_BASE, ApiError, apiRequest, apiUpload } from './client';
 import type {
+  StudyPackAnswerOutcome,
+  StudyPackAttempt,
+  StudyPackAttemptSummary,
+  StudyPackCardState,
+  StudyPackCardStateList,
   StudyPackAnswerResult,
   StudyPackNote,
   StudyPackNoteList,
@@ -686,6 +691,28 @@ export const api = {
     apiRequest<StudyPackNoteList>('GET', `${activity(courseId, activityId)}/study-pack/student/me/notes?moduleId=${encodeURIComponent(moduleId)}`),
   saveStudyPackNote: (courseId: string, activityId: string, sectionId: string, body: string, csrfToken: string) =>
     apiRequest<StudyPackNote>('PUT', `${activity(courseId, activityId)}/study-pack/student/me/notes/${encodeURIComponent(sectionId)}`, { csrfToken, body: { body } }),
+  /** AP-STUDY-03: flashcards (Leitner), practice tests and the mock exam; ungraded, the caller's own only. */
+  listStudyPackCards: (courseId: string, activityId: string, moduleId: string) =>
+    apiRequest<StudyPackCardStateList>('GET', `${activity(courseId, activityId)}/study-pack/student/me/flashcards?moduleId=${encodeURIComponent(moduleId)}`),
+  reviewStudyPackCard: (courseId: string, activityId: string, cardId: string, known: boolean, csrfToken: string) =>
+    apiRequest<StudyPackCardState>('PUT', `${activity(courseId, activityId)}/study-pack/student/me/flashcards/${encodeURIComponent(cardId)}`, { csrfToken, body: { known } }),
+  startStudyPackAttempt: (
+    courseId: string,
+    activityId: string,
+    body: { kind: 'practice'; testId: string; restart?: boolean } | { kind: 'mock'; mode: 'exam' | 'practice'; restart?: boolean },
+    csrfToken: string,
+  ) => apiRequest<StudyPackAttempt>('POST', `${activity(courseId, activityId)}/study-pack/student/me/attempts`, { csrfToken, body }),
+  listStudyPackAttempts: (courseId: string, activityId: string, kind?: 'practice' | 'mock') =>
+    apiRequest<{ items: StudyPackAttemptSummary[] }>('GET', `${activity(courseId, activityId)}/study-pack/student/me/attempts${kind ? `?kind=${kind}` : ''}`),
+  getStudyPackAttempt: (courseId: string, activityId: string, attemptId: string) =>
+    apiRequest<StudyPackAttempt>('GET', `${activity(courseId, activityId)}/study-pack/student/me/attempts/${encodeURIComponent(attemptId)}`),
+  answerStudyPackAttempt: (courseId: string, activityId: string, attemptId: string, questionId: string, body: { choice: number | null; flagged?: boolean }, csrfToken: string) =>
+    apiRequest<StudyPackAnswerOutcome>('PUT', `${activity(courseId, activityId)}/study-pack/student/me/attempts/${encodeURIComponent(attemptId)}/answers/${encodeURIComponent(questionId)}`, {
+      csrfToken,
+      body,
+    }),
+  finishStudyPackAttempt: (courseId: string, activityId: string, attemptId: string, csrfToken: string) =>
+    apiRequest<StudyPackAttempt>('POST', `${activity(courseId, activityId)}/study-pack/student/me/attempts/${encodeURIComponent(attemptId)}/finish`, { csrfToken }),
   documentFileHref: (courseId: string, activityId: string) => `${API_BASE}${activity(courseId, activityId)}/document/file`,
   /**
    * AP-040B: the original file as a Blob, so a failed download (missing or corrupt stored file, storage unavailable)

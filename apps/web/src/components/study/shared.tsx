@@ -3,8 +3,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { segmentLabel } from '@/components/documents/documentDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
+import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/cn';
-import type { StudyPackBlock } from '@/lib/api/types';
+import type { StudyPackAnswerResult, StudyPackBlock } from '@/lib/api/types';
 import type { Messages } from '@/lib/i18n/messages';
 
 /** The extraction's English source label ("Page 3", "Slide 2", "Paragraph 5") in the interface language. */
@@ -229,5 +230,42 @@ export function RevealCard({ children, className }: { children: ReactNode; class
     >
       {children}
     </div>
+  );
+}
+
+export const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
+
+/** The server's verdict on an answer: every option with its quoted explanation and source, the right one and the chosen one marked. */
+export function ExplanationList({
+  options,
+  result,
+  choice,
+  language,
+}: {
+  options: string[];
+  result: StudyPackAnswerResult;
+  choice: number | null;
+  language: 'en' | 'es';
+}) {
+  const { t } = useLocale();
+  const r = t.studyPacks.reader;
+  return (
+    <ol className="space-y-2">
+      {result.explanations.map((explanation, index) => (
+        <li key={index} className="rounded-xl bg-white p-3 text-sm ring-1 ring-slate-200">
+          <p className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">
+              {OPTION_LETTERS[index]}. <span lang={language}>{options[index]}</span>
+            </span>
+            {index === result.correctIndex ? <Badge tone="success">{r.correctAnswer}</Badge> : null}
+            {index === choice ? <Badge tone={index === result.correctIndex ? 'success' : 'warning'}>{r.yourAnswer}</Badge> : null}
+          </p>
+          <p lang={language} className="mt-1 break-words text-slate-700">
+            {explanation.quote}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">{t.studyPacks.source(sourceLabel(t, explanation.source.label))}</p>
+        </li>
+      ))}
+    </ol>
   );
 }
