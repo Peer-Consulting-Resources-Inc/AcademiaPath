@@ -46,6 +46,12 @@ function expectStatus(res: LightMyRequestResponse, status: number) {
   assert.equal(res.statusCode, status, res.body);
   return status === 204 ? null : res.json();
 }
+/** Progress without the module states (AP-STUDY-03 adds them; they are tested with practice). */
+function reading(res: LightMyRequestResponse) {
+  const { modules, ...rest } = expectStatus(res, 200);
+  assert.ok(Array.isArray(modules));
+  return rest;
+}
 
 describe('study pack reader API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_DATABASE_URL not set' }, () => {
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -142,12 +148,12 @@ describe('study pack reader API (PostgreSQL)', { skip: testServerUrl ? false : '
   });
 
   it('Mark read and the resume position are the reader’s own, for sections of the approved pack only', async () => {
-    assert.deepEqual(expectStatus(await call('student', 'GET', me()), 200), { revision: 1, readSectionIds: [], lastSectionId: null, noteSectionIds: [] });
-    const marked = expectStatus(await call('student', 'PUT', `${me()}/sections/m1s1`, { payload: { read: true } }), 200);
+    assert.deepEqual(reading(await call('student', 'GET', me())), { revision: 1, readSectionIds: [], lastSectionId: null, noteSectionIds: [] });
+    const marked = reading(await call('student', 'PUT', `${me()}/sections/m1s1`, { payload: { read: true } }));
     assert.deepEqual(marked, { revision: 1, readSectionIds: ['m1s1'], lastSectionId: 'm1s1', noteSectionIds: [] });
     expectStatus(await call('student', 'PUT', `${me()}/sections/m2s1`, { payload: { read: true } }), 200);
     expectStatus(await call('student', 'PUT', `${me()}/position`, { payload: { sectionId: 'm1s2' } }), 204);
-    assert.deepEqual(expectStatus(await call('student', 'GET', me()), 200), { revision: 1, readSectionIds: ['m1s1', 'm2s1'], lastSectionId: 'm1s2', noteSectionIds: [] });
+    assert.deepEqual(reading(await call('student', 'GET', me())), { revision: 1, readSectionIds: ['m1s1', 'm2s1'], lastSectionId: 'm1s2', noteSectionIds: [] });
     assert.deepEqual(expectStatus(await call('student', 'PUT', `${me()}/sections/m2s1`, { payload: { read: false } }), 200).readSectionIds, ['m1s1']);
     expectProblem(await call('student', 'PUT', `${me()}/sections/m9s9`, { payload: { read: true } }), 404, 'NOT_FOUND');
     expectProblem(await call('student', 'PUT', `${me()}/position`, { payload: { sectionId: 'm9s1' } }), 404, 'NOT_FOUND');
@@ -156,7 +162,7 @@ describe('study pack reader API (PostgreSQL)', { skip: testServerUrl ? false : '
     expectProblem(await call(null, 'GET', me()), 401, 'UNAUTHENTICATED');
     expectProblem(await call('outsider', 'GET', me()), 404, 'NOT_FOUND');
     // Another student starts from nothing: progress is per person.
-    assert.deepEqual(expectStatus(await call('classmate', 'GET', me()), 200), { revision: 1, readSectionIds: [], lastSectionId: null, noteSectionIds: [] });
+    assert.deepEqual(reading(await call('classmate', 'GET', me())), { revision: 1, readSectionIds: [], lastSectionId: null, noteSectionIds: [] });
   });
 
   it('private notes: autosaved per section, removed when emptied, never visible to anyone else (staff included)', async () => {

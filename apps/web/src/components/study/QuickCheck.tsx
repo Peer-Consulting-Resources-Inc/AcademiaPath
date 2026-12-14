@@ -4,12 +4,9 @@ import { useId, useState } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { describeApiError } from '@/components/session/useCsrfAction';
 import { Alert } from '@/components/ui/Alert';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import type { StudyPackAnswerResult, StudyPackStudentQuestion } from '@/lib/api/types';
-import { sourceLabel } from './shared';
-
-const LETTERS = ['A', 'B', 'C', 'D'];
+import { ExplanationList, OPTION_LETTERS as LETTERS } from './shared';
 
 /**
  * AP-STUDY-02 quick check: one question from the section. The answer key is never sent to the browser: the server
@@ -111,23 +108,7 @@ export function QuickCheck({
         {result ? (
           <div className="mt-3 space-y-2">
             <p className={result.correct ? 'font-semibold text-emerald-800' : 'font-semibold text-amber-800'}>{result.correct ? r.correct : r.incorrect}</p>
-            <ol className="space-y-2">
-              {result.explanations.map((explanation, index) => (
-                <li key={index} className="rounded-xl bg-white p-3 text-sm ring-1 ring-slate-200">
-                  <p className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">
-                      {LETTERS[index]}. <span lang={language}>{question.options[index]}</span>
-                    </span>
-                    {index === result.correctIndex ? <Badge tone="success">{r.correctAnswer}</Badge> : null}
-                    {index === choice ? <Badge tone={index === result.correctIndex ? 'success' : 'warning'}>{r.yourAnswer}</Badge> : null}
-                  </p>
-                  <p lang={language} className="mt-1 break-words text-slate-700">
-                    {explanation.quote}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">{t.studyPacks.source(sourceLabel(t, explanation.source.label))}</p>
-                </li>
-              ))}
-            </ol>
+            <ExplanationList options={question.options} result={result} choice={choice} language={language} />
           </div>
         ) : null}
       </div>

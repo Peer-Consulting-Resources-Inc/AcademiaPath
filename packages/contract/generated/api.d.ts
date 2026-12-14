@@ -1879,6 +1879,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/flashcards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's flashcard (Leitner) states for one module (AP-STUDY-03)
+         * @description The caller's own Leitner state of each reviewed flashcard of a module: box 1–5, when it is due, how often it was
+         *     missed. Cards never reviewed have no state (box 1, due now). `now` is the server time to compare `dueAt` with.
+         */
+        get: operations["listStudyPackCardStates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/flashcards/{cardId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Record one flashcard review (Knew it / Not yet)
+         * @description `known: true` moves the card up one Leitner box (at most 5), due again after 0, 1, 3, 7 or 14 days for boxes 1–5;
+         *     `known: false` puts it back in box 1, due now, and counts a mistake. Rate limited per person (`429`).
+         */
+        put: operations["reviewStudyPackCard"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's practice and mock exam attempts
+         * @description The caller's own attempts on this document (newest first, at most 50), optionally of one kind.
+         */
+        get: operations["listStudyPackAttempts"];
+        put?: never;
+        /**
+         * Start (or resume) a practice test or a mock exam
+         * @description Ungraded: nothing reaches the gradebook. `kind: practice` with a `testId` starts that practice test (feedback after
+         *     each answer). `kind: mock` with `mode: exam` (timed by the pack's limit, default 60 minutes; no feedback until it is
+         *     finished; pass mark default 65 %) or `mode: practice` (untimed, feedback after each answer) draws the pack's mock
+         *     exam count (staff set it; default min(40, bank)) from every module's questions. An unfinished attempt of the same
+         *     test or mode is resumed (`200`) unless `restart` (the old one is finished as it is) or its time ran out. Questions
+         *     never carry the correct option or explanations before they are revealed. Rate limited per person (`429`).
+         */
+        post: operations["startStudyPackAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/attempts/{attemptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One of the caller's attempts
+         * @description The caller's own attempt (anyone else's is `404`). Feedback appears only for answers already revealed (practice
+         *     and mock practice mode) or once the attempt is finished. An exam whose time ran out is finished when read.
+         */
+        get: operations["getStudyPackAttempt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/attempts/{attemptId}/answers/{questionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Answer (or flag) one question of an attempt
+         * @description With feedback (practice test, mock practice mode) the answer is final and the response reveals correctness and
+         *     every option's explanation (`409 ANSWER_LOCKED` when already answered). In exam mode the answer can change until
+         *     the exam is finished, `flagged` marks it for review, and nothing is revealed (`feedback: null`); after the time
+         *     limit the exam is finished (`409 ATTEMPT_FINISHED`). Rate limited per person (`429`).
+         */
+        put: operations["answerStudyPackAttempt"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/student/me/attempts/{attemptId}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish an attempt and see the result
+         * @description Scores the attempt on the server (unanswered questions count as wrong) and reveals every answer and explanation.
+         *     A mock exam also says whether the pass mark was reached. Ungraded. Finishing twice returns the same result.
+         */
+        post: operations["finishStudyPackAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/activities/{activityId}/questions": {
         parameters: {
             query?: never;
@@ -6469,8 +6605,11 @@ export interface components {
             restoredPages?: number[];
         };
         StudyPackEdit: {
-            /** @enum {string} */
-            target: "module" | "section" | "keyPoint" | "term" | "flashcard" | "question";
+            /**
+             * @description `mockExam` (id `mockExam`) sets the mock exam's question count (AP-STUDY-03).
+             * @enum {string}
+             */
+            target: "module" | "section" | "keyPoint" | "term" | "flashcard" | "question" | "mockExam";
             id: string;
             excluded?: boolean;
             title?: string;
@@ -6482,6 +6621,7 @@ export interface components {
             prompt?: string;
             options?: string[];
             correct?: number;
+            questionCount?: number;
         };
         StudyPackEditRequest: {
             revision: number;
@@ -6598,6 +6738,18 @@ export interface components {
             explanations: components["schemas"]["StudyPackOptionExplanation"][];
         };
         StudyPackProgress: {
+            /**
+             * @description AP-STUDY-03 module states. Not started; Reading (sections read, no practice test finished); Practising (a
+             *     practice test finished, not yet mastered); Mastered (every section read and a practice score of at least 80 %).
+             */
+            modules: {
+                moduleId: string;
+                /** @enum {string} */
+                state: "not_started" | "reading" | "practising" | "mastered";
+                readCount: number;
+                sectionCount: number;
+                bestPracticePercent: number | null;
+            }[];
             /** @description The approved pack revision the ids refer to. */
             revision: number;
             readSectionIds: string[];
@@ -6621,6 +6773,102 @@ export interface components {
         };
         StudyPackNoteRequest: {
             body: string;
+        };
+        StudyPackCardState: {
+            cardId: string;
+            box: number;
+            /** Format: date-time */
+            dueAt: string;
+            wrongCount: number;
+            /** @enum {string} */
+            lastResult: "known" | "unknown";
+            /** Format: date-time */
+            reviewedAt: string;
+        };
+        StudyPackCardStateList: {
+            /** Format: date-time */
+            now: string;
+            items: components["schemas"]["StudyPackCardState"][];
+        };
+        StudyPackCardReview: {
+            known: boolean;
+        };
+        StudyPackAttemptStart: {
+            /** @enum {string} */
+            kind: "practice" | "mock";
+            testId?: string;
+            /** @enum {string} */
+            mode?: "exam" | "practice";
+            restart?: boolean;
+        };
+        StudyPackAttemptSummary: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "practice" | "mock";
+            /** @enum {string} */
+            mode: "exam" | "practice";
+            testId: string | null;
+            moduleId: string | null;
+            revision: number;
+            /** @enum {string} */
+            status: "in_progress" | "finished";
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            deadlineAt: string | null;
+            /** Format: date-time */
+            finishedAt: string | null;
+            timedOut: boolean;
+            timeLimitMinutes: number | null;
+            passPercent: number | null;
+            total: number;
+            answered: number;
+            percent: number | null;
+            passed: boolean | null;
+        };
+        StudyPackAttemptSummaryList: {
+            items: components["schemas"]["StudyPackAttemptSummary"][];
+        };
+        /** @description A question without its answer key, with its module. */
+        StudyPackAttemptQuestion: {
+            id: string;
+            kind: components["schemas"]["StudyPackQuestionKind"];
+            prompt: string;
+            options: string[];
+            sectionId: string;
+            edited: boolean;
+            moduleId: string;
+        };
+        StudyPackAnswerSave: {
+            choice: number | null;
+            flagged?: boolean;
+        };
+        StudyPackAnswerOutcome: {
+            questionId: string;
+            choice: number | null;
+            flagged: boolean;
+            feedback: components["schemas"]["StudyPackAnswerResult"] | null;
+        };
+        StudyPackAttempt: components["schemas"]["StudyPackAttemptSummary"] & {
+            /**
+             * Format: date-time
+             * @description Server time, for the exam timer.
+             */
+            now: string;
+            questions: components["schemas"]["StudyPackAttemptQuestion"][];
+            answers: components["schemas"]["StudyPackAnswerOutcome"][];
+            result: {
+                correctCount: number;
+                total: number;
+                percent: number;
+                passed: boolean | null;
+                modules: {
+                    moduleId: string;
+                    correct: number;
+                    total: number;
+                }[];
+            } | null;
         };
         DocumentStudyBrief: {
             /** Format: uuid */
@@ -9710,6 +9958,7 @@ export interface components {
         StudyPackVersion: "approved" | "working";
         StudyPackModuleId: string;
         StudyPackSectionId: string;
+        StudyPackAttemptId: string;
         StudyPackQuestionId: string;
         /** @description Page size. */
         Limit: number;
@@ -12542,6 +12791,239 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listStudyPackCardStates: {
+        parameters: {
+            query: {
+                moduleId: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The card states. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackCardStateList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    reviewStudyPackCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackCardReview"];
+            };
+        };
+        responses: {
+            /** @description The card's new state. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackCardState"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listStudyPackAttempts: {
+        parameters: {
+            query?: {
+                kind?: "practice" | "mock";
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The attempts. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackAttemptSummaryList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    startStudyPackAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackAttemptStart"];
+            };
+        };
+        responses: {
+            /** @description The unfinished attempt, resumed. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackAttempt"];
+                };
+            };
+            /** @description A new attempt. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackAttempt"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getStudyPackAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+                attemptId: components["parameters"]["StudyPackAttemptId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The attempt. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackAttempt"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    answerStudyPackAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+                attemptId: components["parameters"]["StudyPackAttemptId"];
+                questionId: components["parameters"]["StudyPackQuestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackAnswerSave"];
+            };
+        };
+        responses: {
+            /** @description The saved answer (and its feedback when revealed). */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackAnswerOutcome"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    finishStudyPackAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+                attemptId: components["parameters"]["StudyPackAttemptId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The finished attempt. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackAttempt"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

@@ -102,7 +102,27 @@ staff included). Endpoints under `…/study-pack/student/me`: `GET` (own progres
 limited to 120 per minute per person. Outline sections carry `segmentIndex`. `GET …/document` has `studyPack`
 (`{revision}` of the approved pack, or null): with it, students get no segments and no summary (the reader replaces
 them; the file stays downloadable, tutor and brief links to `#segment-N` open the reader); staff keep both. The font
-(Plus Jakarta Sans, variable) comes from `next/font/google` at build time and is served by the app, reader only.
+(Plus Jakarta Sans, variable) comes from `next/font/google` at build time and is served by the app, study pages only.
+
+**Practice (Phase 3).** Routes `…/study/flashcards?module=m1`, `…/study/practice?module=m1&test=m1-pt1`,
+`…/study/exam`, reached by the Read · Flashcards · Practice · Mock exam tabs of the top bar. All ungraded. Migration 0050
+adds `study_pack_card_states` (box 1–5, due date, mistakes, last result; one row per reader, activity and card) and
+`study_pack_attempts` (question ids, answers `{choice, flagged}`, deadline, score; at most one unfinished attempt per
+reader, activity, kind, mode and test). Rules (`practice.ts`): a new card counts as box 1; "I knew it" moves it up a box
+(max 5), "Not yet" back to box 1 with a mistake; due again after 0, 1, 3, 7, 14 days; Due today = no state or due by
+the server's clock; My mistakes = last answer "Not yet". Practice tests and the mock exam's practice mode check each
+answer when given (then it is final); exam mode reveals nothing until the end, answers change and can be flagged, and
+the server keeps the 60-minute deadline (30 s grace; an attempt read or answered later is finished as timed out; the
+page finishes it at zero). Mock questions: modules take turns, each term once before any repeats, a fresh draw per
+attempt; the count is a staff edit on the draft (target `mockExam`, `questionCount` 1–100, reviewed like any edit;
+default min(40, bank)). Scores come from the server; unanswered = wrong; pass mark for the mock only. Module states in
+`GET …/me` `modules`: Not started · Reading · Practising (a practice test finished) · Mastered (every section read and
+a practice score ≥80 %). Endpoints under `…/study-pack/student/me`: `GET flashcards?moduleId=`, `PUT
+flashcards/{cardId}` (`{known}`), `POST attempts` (`{kind: practice, testId}` or `{kind: mock, mode}`, `restart`;
+resumes an open attempt; 30 per 10 min), `GET attempts?kind=`, `GET attempts/{attemptId}`, `PUT
+attempts/{attemptId}/answers/{questionId}` (`{choice, flagged}`), `POST attempts/{attemptId}/finish`; reviews, answers
+and finishing 120 per minute per person. Card states and attempts are the reader's own: never audited, never shown to
+anyone else.
 
 ## Quality gates (every phase)
 

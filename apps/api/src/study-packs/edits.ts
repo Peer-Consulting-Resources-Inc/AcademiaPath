@@ -7,7 +7,7 @@ import { fold } from './text.js';
 import type { Flashcard, KeyTerm, Module, Question, Section, StudyPack, TextItem } from './types.js';
 
 export type StudyPackEdit = {
-  target: 'module' | 'section' | 'keyPoint' | 'term' | 'flashcard' | 'question';
+  target: 'module' | 'section' | 'keyPoint' | 'term' | 'flashcard' | 'question' | 'mockExam';
   id: string;
   excluded?: boolean;
   title?: string;
@@ -19,6 +19,8 @@ export type StudyPackEdit = {
   prompt?: string;
   options?: string[];
   correct?: number;
+  /** AP-STUDY-03: the mock exam's question count (target `mockExam`, id `mockExam`). */
+  questionCount?: number;
 };
 
 export class StudyPackEditError extends Error {}
@@ -30,8 +32,11 @@ const FIELDS: Record<StudyPackEdit['target'], string[]> = {
   term: ['term', 'definition'],
   flashcard: ['front', 'back'],
   question: ['prompt', 'options', 'correct'],
+  mockExam: ['questionCount'],
 };
-const ALL_FIELDS = ['title', 'text', 'term', 'definition', 'front', 'back', 'prompt', 'options', 'correct'] as const;
+const ALL_FIELDS = ['title', 'text', 'term', 'definition', 'front', 'back', 'prompt', 'options', 'correct', 'questionCount'] as const;
+/** The mock exam's largest question count. */
+const MOCK_EXAM_MAX = 100;
 
 type Editable = Module | Section | TextItem | KeyTerm | Flashcard | Question;
 
@@ -62,6 +67,17 @@ export function applyEdits(pack: StudyPack, edits: StudyPackEdit[]): { pack: Stu
   const items = index(next);
   const summary: Array<{ target: string; id: string; fields: string[]; excluded?: boolean }> = [];
   for (const edit of edits) {
+    // AP-STUDY-03: the mock exam's question count (a setting, not document text: never marked edited or excluded).
+    if (edit.target === 'mockExam') {
+      if (edit.id !== 'mockExam') throw new StudyPackEditError(`Unknown mockExam "${edit.id}".`);
+      const extra = ALL_FIELDS.filter((field) => field !== 'questionCount' && edit[field] !== undefined);
+      if (extra.length || edit.excluded !== undefined) throw new StudyPackEditError(`The mock exam has only a questionCount.`);
+      const count = edit.questionCount;
+      if (count === undefined || !Number.isInteger(count) || count < 1 || count > MOCK_EXAM_MAX) throw new StudyPackEditError(`The mock exam needs 1 to ${MOCK_EXAM_MAX} questions.`);
+      next.mockExam.questionCount = count;
+      summary.push({ target: 'mockExam', id: 'mockExam', fields: ['questionCount'] });
+      continue;
+    }
     const found = items.get(`${edit.target}:${edit.id}`);
     if (!found) throw new StudyPackEditError(`Unknown ${edit.target} "${edit.id}".`);
     const given = ALL_FIELDS.filter((field) => edit[field] !== undefined);
