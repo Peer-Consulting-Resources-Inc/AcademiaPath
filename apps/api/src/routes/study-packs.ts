@@ -2,12 +2,12 @@
  * AP-STUDY-01 study packs: the staff view and review flow, and the student views (no answer keys). See
  * docs/study-packs.md and packages/contract/openapi.yaml (tag "Study packs").
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
-import { courseDocuments, studyPacks } from '../db/schema/index.js';
+import { courseDocuments, studyPackNotes, studyPackProgress, studyPacks } from '../db/schema/index.js';
 import { readDocumentConfig } from '../documents/model.js';
 import { ApiProblem } from '../http/errors.js';
 import { clientAddress } from '../http/client-address.js';
@@ -15,7 +15,7 @@ import { buildInWorker, studyPackInput } from '../study-packs/build.js';
 import { applyEdits, StudyPackEditError, type StudyPackEdit } from '../study-packs/edits.js';
 import { buildAudit, insertRevision, packRevisions, type StudyPackRow } from '../study-packs/store.js';
 import { PACK_LIMITS, type StudyPack } from '../study-packs/types.js';
-import { checkAnswer, studentModule, studentOutline } from '../study-packs/views.js';
+import { checkAnswer, studentModule, studentOutline, visibleSectionIds } from '../study-packs/views.js';
 import { courseActivityParamsSchema } from './activity-schemas.js';
 import { findActivity } from './activities.js';
 import {
@@ -30,6 +30,14 @@ import {
   studyPackReviewSchema,
   studyPackStaffViewSchema,
   studyPackVersionQuerySchema,
+  studyPackNoteListQuerySchema,
+  studyPackNoteListSchema,
+  studyPackNoteRequestSchema,
+  studyPackNoteSchema,
+  studyPackPositionSchema,
+  studyPackProgressSchema,
+  studyPackReadSchema,
+  studyPackSectionParamsSchema,
 } from './study-pack-schemas.js';
 
 type Params = { id: string; activityId: string };
@@ -39,6 +47,10 @@ type Version = { version?: 'approved' | 'working' };
 export const STUDY_PACK_BUILD_RATE_LIMIT = { max: 10, timeWindow: 10 * 60_000 };
 /** Checking answers: the same per-person limit as the guided tutor's practice check. */
 export const STUDY_PACK_CHECK_RATE_LIMIT = { max: 120, timeWindow: 60_000 };
+/** AP-STUDY-02: Mark read, resume position and note autosave, per person (the same limit as the practice check). */
+export const STUDY_PACK_READER_RATE_LIMIT = { max: 120, timeWindow: 60_000 };
+/** Longest private note, in characters. */
+export const NOTE_MAX_CHARS = 5000;
 
 const notFound = (what: string) => new ApiProblem(404, 'NOT_FOUND', `${what} not found.`);
 const forbidden = () => new ApiProblem(403, 'FORBIDDEN', 'You do not have permission to perform this action.');
@@ -293,4 +305,144 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     },
   );
 
+  // ---- AP-STUDY-02 reader: the caller's own progress and private notes (never anyone else's) ----
+
+  /** The approved pack the caller may read, and the section ids they can read in it. */
+  async function readerContext(request: FastifyRequest, params: Params) {
+    const { row, pack } = await readablePack(request, params, 'approved');
+    return { row, pack, sections: visibleSectionIds(pack), userId: getAuth(request).user.id };
+  }
+  const requireSection = (sections: string[], sectionId: string) => {
+    if (!sections.includes(sectionId)) throw notFound('Section');
+  };
+
+  async function progressView(userId: string, activityId: string, revision: number, sections: string[]) {
+    const [progress] = await db
+      .select()
+      .from(studyPackProgress)
+      .where(and(eq(studyPackProgress.userId, userId), eq(studyPackProgress.activityId, activityId)));
+    const notes = await db
+      .select({ sectionId: studyPackNotes.sectionId })
+      .from(studyPackNotes)
+      .where(and(eq(studyPackNotes.userId, userId), eq(studyPackNotes.activityId, activityId)));
+    const known = new Set(sections);
+    const read = new Set(progress?.readSections ?? []);
+    const noted = new Set(notes.map((entry) => entry.sectionId));
+    return {
+      revision,
+      // Only sections of the current pack, in reading order.
+      readSectionIds: sections.filter((id) => read.has(id)),
+      lastSectionId: progress?.lastSectionId && known.has(progress.lastSectionId) ? progress.lastSectionId : null,
+      noteSectionIds: sections.filter((id) => noted.has(id)),
+    };
+  }
+
+  /** Upserts the caller's progress row: the resume position and, optionally, one section marked read or unread. */
+  async function saveProgress(userId: string, activityId: string, sectionId: string, sections: string[], read?: boolean) {
+    await db.transaction(async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(studyPackProgress)
+        .where(and(eq(studyPackProgress.userId, userId), eq(studyPackProgress.activityId, activityId)))
+        .for('update');
+      let readSections = current?.readSections ?? [];
+      if (read !== undefined) {
+        const set = new Set(readSections);
+        if (read) set.add(sectionId);
+        else set.delete(sectionId);
+        // Kept small: only sections of the current pack, in reading order.
+        readSections = sections.filter((id) => set.has(id));
+      }
+      await tx
+        .insert(studyPackProgress)
+        .values({ userId, activityId, readSections, lastSectionId: sectionId })
+        .onConflictDoUpdate({ target: [studyPackProgress.userId, studyPackProgress.activityId], set: { readSections, lastSectionId: sectionId, updatedAt: new Date() } });
+    });
+  }
+
+  app.get<{ Params: Params }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me',
+    { ...authenticated, schema: { params: courseActivityParamsSchema, response: { 200: studyPackProgressSchema } } },
+    async (request) => {
+      const { row, sections, userId } = await readerContext(request, request.params);
+      return progressView(userId, row.activityId, row.revision, sections);
+    },
+  );
+
+  app.put<{ Params: Params & { sectionId: string }; Body: { read: boolean } }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me/sections/:sectionId',
+    {
+      ...authenticatedWrite,
+      config: perPerson(STUDY_PACK_READER_RATE_LIMIT, 'study-pack-progress'),
+      schema: { params: studyPackSectionParamsSchema, body: studyPackReadSchema, response: { 200: studyPackProgressSchema } },
+    },
+    async (request) => {
+      const { row, sections, userId } = await readerContext(request, request.params);
+      requireSection(sections, request.params.sectionId);
+      await saveProgress(userId, row.activityId, request.params.sectionId, sections, request.body.read);
+      return progressView(userId, row.activityId, row.revision, sections);
+    },
+  );
+
+  app.put<{ Params: Params; Body: { sectionId: string } }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me/position',
+    {
+      ...authenticatedWrite,
+      config: perPerson(STUDY_PACK_READER_RATE_LIMIT, 'study-pack-progress'),
+      schema: { params: courseActivityParamsSchema, body: studyPackPositionSchema },
+    },
+    async (request, reply) => {
+      const { row, sections, userId } = await readerContext(request, request.params);
+      requireSection(sections, request.body.sectionId);
+      await saveProgress(userId, row.activityId, request.body.sectionId, sections);
+      return reply.code(204).send();
+    },
+  );
+
+  app.get<{ Params: Params; Querystring: { moduleId: string } }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me/notes',
+    { ...authenticated, schema: { params: courseActivityParamsSchema, querystring: studyPackNoteListQuerySchema, response: { 200: studyPackNoteListSchema } } },
+    async (request) => {
+      const { row, pack, userId } = await readerContext(request, request.params);
+      const sections = visibleSectionIds(pack, request.query.moduleId);
+      if (!sections.length) throw notFound('Module');
+      const rows = await db
+        .select()
+        .from(studyPackNotes)
+        .where(and(eq(studyPackNotes.userId, userId), eq(studyPackNotes.activityId, row.activityId), inArray(studyPackNotes.sectionId, sections)));
+      const bySection = new Map(rows.map((entry) => [entry.sectionId, entry]));
+      return {
+        items: sections.flatMap((sectionId) => {
+          const entry = bySection.get(sectionId);
+          return entry ? [{ sectionId, body: entry.body, updatedAt: entry.updatedAt.toISOString() }] : [];
+        }),
+      };
+    },
+  );
+
+  app.put<{ Params: Params & { sectionId: string }; Body: { body: string } }>(
+    '/courses/:id/activities/:activityId/study-pack/student/me/notes/:sectionId',
+    {
+      ...authenticatedWrite,
+      config: perPerson(STUDY_PACK_READER_RATE_LIMIT, 'study-pack-notes'),
+      schema: { params: studyPackSectionParamsSchema, body: studyPackNoteRequestSchema, response: { 200: studyPackNoteSchema } },
+    },
+    async (request) => {
+      const { row, sections, userId } = await readerContext(request, request.params);
+      const { sectionId } = request.params;
+      requireSection(sections, sectionId);
+      const where = and(eq(studyPackNotes.userId, userId), eq(studyPackNotes.activityId, row.activityId), eq(studyPackNotes.sectionId, sectionId));
+      // Private text: never logged or audited. An empty note is removed.
+      if (!request.body.body.trim()) {
+        await db.delete(studyPackNotes).where(where);
+        return { sectionId, body: '', updatedAt: null };
+      }
+      const [saved] = await db
+        .insert(studyPackNotes)
+        .values({ userId, activityId: row.activityId, sectionId, body: request.body.body })
+        .onConflictDoUpdate({ target: [studyPackNotes.userId, studyPackNotes.activityId, studyPackNotes.sectionId], set: { body: request.body.body, updatedAt: sql`now()` } })
+        .returning();
+      return { sectionId, body: saved!.body, updatedAt: saved!.updatedAt.toISOString() };
+    },
+  );
 };

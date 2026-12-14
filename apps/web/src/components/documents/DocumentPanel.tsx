@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useSession } from '@/components/session/SessionProvider';
@@ -43,6 +44,7 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
   const p = t.documents.panel;
   const [state, setState] = useState<PanelState>({ status: 'loading' });
   const { run, pending, result } = useCsrfAction();
+  const router = useRouter();
 
   const load = useCallback(async () => {
     try {
@@ -58,14 +60,20 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
   }, [load]);
 
   // A study-brief location (#segment-N) opens the extracted text at that page, slide or paragraph once it is loaded.
+  // AP-STUDY-02: students of a document with an approved study pack read it in the reader, at that page's section.
   useEffect(() => {
     if (state.status !== 'ready') return;
-    const target = /^#segment-(\d+)$/.exec(window.location.hash) ? window.document.getElementById(window.location.hash.slice(1)) : null;
+    const segment = /^#segment-(\d+)$/.exec(window.location.hash)?.[1];
+    if (segment && state.detail.studyPack && activity.review === null) {
+      router.replace(`/courses/${courseId}/activities/${activity.id}/study?segment=${segment}`);
+      return;
+    }
+    const target = segment ? window.document.getElementById(window.location.hash.slice(1)) : null;
     if (target) {
       target.scrollIntoView({ block: 'center' });
       target.focus({ preventScroll: true });
     }
-  }, [state.status]);
+  }, [state, activity.review, activity.id, courseId, router]);
 
   const refresh = async () => {
     const detail = await run(
@@ -103,6 +111,8 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
   const staff = activity.review !== null;
   const showLive = staff && liveSummary !== null && liveSummary.id !== summary?.id;
   const note = extractionNote(t, locale, document);
+  // AP-STUDY-02: with an approved study pack, students read the pack instead of the raw text and the old summary.
+  const readerOnly = !staff && state.detail.studyPack !== null;
   return (
     <div className="space-y-6">
       <Card as="section" aria-labelledby="document-file-heading" className="space-y-3">
@@ -149,9 +159,26 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
         {note ? <p className="text-sm text-slate-600">{note}</p> : null}
       </Card>
 
-      {/* AP-STUDY-01: staff only (students get the approved pack in the reader, Phase 2). */}
+      {/* AP-STUDY-01: staff manage the study pack here; AP-STUDY-02: students with an approved pack open the reader. */}
       {staff ? <StudyPackPanel courseId={courseId} activityId={activity.id} /> : null}
+      {readerOnly ? (
+        <Card as="section" aria-labelledby="study-pack-entry-heading" className="space-y-3" data-testid="study-pack-entry">
+          <h2 id="study-pack-entry-heading" className="text-lg font-semibold text-brand-600">
+            {t.studyPacks.heading}
+          </h2>
+          <p>
+            <Badge tone="brand" wrap>
+              {t.studyPacks.label}
+            </Badge>
+          </p>
+          <p className="text-sm text-slate-700">{t.studyPacks.reader.readerIntro}</p>
+          <Link href={`/courses/${courseId}/activities/${activity.id}/study`} className={buttonClasses()}>
+            {t.studyPacks.reader.openReader}
+          </Link>
+        </Card>
+      ) : null}
 
+      {readerOnly ? null : (
       <Card as="section" aria-labelledby="summary-heading" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -183,6 +210,9 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
         ) : null}
       </Card>
 
+      )}
+
+      {readerOnly ? null : (
       <Card as="section" aria-labelledby="extracted-heading" className="space-y-3">
         <h2 id="extracted-heading" className="text-lg font-semibold text-brand-600">
           {p.extractedText}
@@ -200,6 +230,7 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
           <p className="text-sm text-slate-600">{p.noExtractedText}</p>
         )}
       </Card>
+      )}
     </div>
   );
 }

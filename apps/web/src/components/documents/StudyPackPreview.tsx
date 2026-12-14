@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { Badge } from '@/components/ui/Badge';
 import { api } from '@/lib/api/endpoints';
-import type { StudyPackBlock, StudyPackStudentModule, StudyPackStudentOutline } from '@/lib/api/types';
+import type { StudyPackStudentModule, StudyPackStudentOutline } from '@/lib/api/types';
+import { BlockView } from '@/components/study/shared';
 
 type Loaded<T> = { status: 'loading' } | { status: 'error' } | { status: 'ready'; value: T };
 
@@ -131,68 +132,4 @@ export function StudyPackPreview({ courseId, activityId, version, revision, upda
       )}
     </div>
   );
-}
-
-function BlockView({ block }: { block: StudyPackBlock }) {
-  switch (block.kind) {
-    case 'heading':
-      return <p className="font-semibold text-slate-900">{block.text}</p>;
-    case 'paragraph':
-      return <p className="break-words">{block.text}</p>;
-    case 'bullets':
-      return (
-        <ul className="list-disc space-y-0.5 pl-5">
-          {block.items.map((item, index) => (
-            <li key={index}>{item}</li>
-          ))}
-        </ul>
-      );
-    case 'steps':
-      return (
-        <ol className="list-decimal space-y-0.5 pl-5">
-          {block.items.map((item, index) => (
-            <li key={index}>{item}</li>
-          ))}
-        </ol>
-      );
-    case 'cards':
-    case 'comparison':
-      return (
-        <div className={block.kind === 'comparison' ? 'grid gap-2 sm:grid-cols-2' : 'space-y-1'}>
-          {block.items.map((item, index) => (
-            <details key={index} open={block.kind === 'comparison'} className="rounded border border-slate-200 p-2">
-              <summary className="cursor-pointer font-medium text-slate-900">{item.title}</summary>
-              <p className="mt-1 text-slate-700">{item.text}</p>
-            </details>
-          ))}
-        </div>
-      );
-    case 'table':
-      return (
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-xs">
-            <thead>
-              <tr>
-                {block.header.map((cell, index) => (
-                  <th key={index} className="border-b border-slate-200 px-2 py-1 font-semibold">
-                    {cell}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {block.rows.map((row, rowIndex) => (
-                <tr key={rowIndex}>
-                  {row.map((cell, index) => (
-                    <td key={index} className="border-b border-slate-100 px-2 py-1">
-                      {cell}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
-  }
 }

@@ -1,12 +1,13 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useSession } from '@/components/session/SessionProvider';
 import { useCsrfAction } from '@/components/session/useCsrfAction';
 import { Alert } from '@/components/ui/Alert';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import { Button, buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
@@ -130,6 +131,11 @@ export function StudyPackPanel({ courseId, activityId }: { courseId: string; act
         </div>
       </div>
       <p className="text-sm text-slate-600">{s.intro}</p>
+      {live ? (
+        <Link href={`/courses/${courseId}/activities/${activityId}/study`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+          {s.reader.previewApproved}
+        </Link>
+      ) : null}
       {building ? (
         <p role="status" className="text-sm text-slate-700">
           {s.building}
@@ -223,6 +229,11 @@ export function StudyPackPanel({ courseId, activityId }: { courseId: string; act
         <>
           <QualityStats revision={shown} pack={shown.pack} />
           <RemovedList pack={shown.pack} restoredPages={shown.restoredPages} canRestore={permissions.edit && shown.status === 'draft' && !pending} onRestore={(page) => void rebuild([...shown.restoredPages, page])} />
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/courses/${courseId}/activities/${activityId}/study?version=working`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+              {s.reader.previewWorking}
+            </Link>
+          </div>
           <details className="rounded-lg border border-slate-200 p-3">
             <summary className="cursor-pointer text-sm font-medium text-slate-800">{s.preview.show}</summary>
             <div className="mt-3">

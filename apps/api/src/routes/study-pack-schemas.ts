@@ -147,7 +147,10 @@ export const studyPackOutlineSchema = strict(['activityId', 'version', 'revision
       title: { type: 'string' },
       readingMinutes: { type: 'integer' },
       edited: { type: 'boolean' },
-      sections: { type: 'array', items: strict(['id', 'title', 'readingMinutes', 'edited'], { id: { type: 'string' }, title: { type: ['string', 'null'] }, readingMinutes: { type: 'integer' }, edited: { type: 'boolean' } }) },
+      sections: {
+        type: 'array',
+        items: strict(['id', 'title', 'readingMinutes', 'edited', 'segmentIndex'], { id: { type: 'string' }, title: { type: ['string', 'null'] }, readingMinutes: { type: 'integer' }, edited: { type: 'boolean' }, segmentIndex: { type: 'integer' } }),
+      },
       keyTermCount: { type: 'integer' },
       flashcardCount: { type: 'integer' },
       questionCount: { type: 'integer' },
@@ -208,3 +211,20 @@ export const studyPackAnswerResultSchema = strict(['questionId', 'correct', 'cor
   correctIndex: { type: 'integer', minimum: 0, maximum: 3 },
   explanations: { type: 'array', minItems: 4, maxItems: 4, items: explanation },
 });
+
+// ---- AP-STUDY-02 reader: own progress and private notes ----
+
+export const studyPackSectionParamsSchema = strict(['id', 'activityId', 'sectionId'], { id: uuid, activityId: uuid, sectionId: { type: 'string', pattern: '^m[0-9]{1,2}s[0-9]{1,2}$' } });
+export const studyPackProgressSchema = strict(['revision', 'readSectionIds', 'lastSectionId', 'noteSectionIds'], {
+  revision: { type: 'integer' },
+  readSectionIds: { type: 'array', items: { type: 'string' } },
+  lastSectionId: { type: ['string', 'null'] },
+  noteSectionIds: { type: 'array', items: { type: 'string' } },
+});
+export const studyPackReadSchema = strict(['read'], { read: { type: 'boolean' } });
+export const studyPackPositionSchema = strict(['sectionId'], { sectionId: { type: 'string', pattern: '^m[0-9]{1,2}s[0-9]{1,2}$' } });
+const note = strict(['sectionId', 'body', 'updatedAt'], { sectionId: { type: 'string' }, body: { type: 'string' }, updatedAt: { type: ['string', 'null'], format: 'date-time' } });
+export const studyPackNoteSchema = note;
+export const studyPackNoteListSchema = strict(['items'], { items: { type: 'array', items: note } });
+export const studyPackNoteListQuerySchema = strict(['moduleId'], { moduleId: { type: 'string', pattern: '^m[0-9]{1,2}$' } });
+export const studyPackNoteRequestSchema = strict(['body'], { body: { type: 'string', maxLength: 5000 } });

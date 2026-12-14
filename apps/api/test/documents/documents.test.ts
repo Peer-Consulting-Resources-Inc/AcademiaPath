@@ -467,7 +467,9 @@ describe('course documents and mock summaries (PostgreSQL)', { skip: testServerU
     assert.deepEqual(await listTitles('student', ids.courseA!, ids.introA!), ['Sistema de valor del servicio']);
     const detail = expectStatus(await call('student', 'GET', docUrl(ids.courseA!, ids.pdf!)), 200);
     ids.studentSummary = JSON.stringify(detail.summary);
-    assert.deepEqual(Object.keys(detail).sort(), ['activityId', 'courseId', 'document', 'liveSummary', 'summary']);
+    assert.deepEqual(Object.keys(detail).sort(), ['activityId', 'courseId', 'document', 'liveSummary', 'studyPack', 'summary']);
+    // AP-STUDY-02: without an approved study pack, students keep the extracted text and the summary.
+    assert.equal(detail.studyPack, null);
     assert.equal(detail.summary.revision, 1);
     assert.equal(detail.liveSummary, null);
     assert.equal(detail.document.segments.length, 2);
