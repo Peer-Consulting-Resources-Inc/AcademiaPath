@@ -39,6 +39,8 @@ const en = {
     course: {
       title: 'Course messages',
       intro: 'The course conversation is shared by the students and teaching staff of this course. Direct messages are private between two people.',
+      // AP-UI-05: students (staff keep `intro`).
+      introStudent: 'Students and staff share the course conversation; direct messages are private between two people.',
       openGroup: 'Open the course conversation',
       directTitle: 'Your direct conversations',
       noDirect: 'No direct conversations in this course yet.',
@@ -161,6 +163,7 @@ const es: MessagingMessages = {
     course: {
       title: 'Mensajes del curso',
       intro: 'La conversación del curso es compartida por sus estudiantes y docentes. Los mensajes directos son privados entre dos personas.',
+      introStudent: 'La conversación es de estudiantes y docentes; los mensajes directos son privados entre dos personas.',
       openGroup: 'Abrir la conversación del curso',
       directTitle: 'Tus conversaciones directas',
       noDirect: 'Aún no hay conversaciones directas en este curso.',

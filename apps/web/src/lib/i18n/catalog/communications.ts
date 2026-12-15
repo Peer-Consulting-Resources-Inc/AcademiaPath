@@ -135,6 +135,8 @@ const en = {
       recordingUrlInvalid: 'Enter a full https:// link without spaces.',
       planHeading: 'Teaching sessions',
       planIntro: 'The course’s sessions in order, with the units each one covers. Units and sessions are independent: a unit can span several sessions.',
+      // AP-UI-05: students (staff keep `planIntro`).
+      planIntroStudent: 'The course’s sessions in order, with the units each one covers.',
       planRange: 'Sessions within about six months before and after today.',
       planNone: 'No teaching sessions are scheduled.',
       planLoading: 'Loading the sessions…',
@@ -363,6 +365,7 @@ const es: CommunicationMessages = {
       recordingUrlInvalid: 'Ingresa un enlace completo con https:// y sin espacios.',
       planHeading: 'Sesiones de clase',
       planIntro: 'Las sesiones del curso en orden, con las unidades que abarca cada una. Unidades y sesiones son independientes: una unidad puede abarcar varias sesiones.',
+      planIntroStudent: 'Las sesiones del curso en orden, con las unidades que abarca cada una.',
       planRange: 'Sesiones de aproximadamente seis meses antes y después de hoy.',
       planNone: 'No hay sesiones de clase programadas.',
       planLoading: 'Cargando las sesiones…',

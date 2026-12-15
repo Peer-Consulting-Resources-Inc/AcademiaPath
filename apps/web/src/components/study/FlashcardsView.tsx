@@ -6,6 +6,7 @@ import { useSession } from '@/components/session/SessionProvider';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { InfoPopover } from '@/components/ui/InfoPopover';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { StudyPackCardState, StudyPackStudentModule } from '@/lib/api/types';
@@ -159,7 +160,10 @@ function Deck({ base, courseId, activityId, initialModule, onReviewed }: { base:
         <h1 id="flashcards-heading" className="text-[1.75rem] leading-tight font-bold text-brand-700 sm:text-[2.1rem]">
           {f.heading}
         </h1>
-        <p className="text-sm text-slate-600">{f.intro}</p>
+        <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+          {f.intro}
+          <InfoPopover>{f.howItWorks}</InfoPopover>
+        </p>
         <p className="text-xs text-slate-500">{t.studyPacks.ungraded}</p>
       </div>
       <div className="flex flex-wrap items-end gap-3">

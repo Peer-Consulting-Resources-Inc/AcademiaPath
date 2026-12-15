@@ -267,8 +267,11 @@ describe('cloud demo seed on PostgreSQL', { skip: testServerUrl ? false : 'TEST_
     assert.equal((await student.call('GET', `/courses/${course('PMF-2026-2-A')}/certificates/mine`)).status, 200);
     const feed = (await student.call('GET', '/me/announcements')).json!.items!.map((a) => a.title);
     assert.ok(feed.includes('Bienvenidos al módulo de práctica') && feed.includes('Cierre del semestre 2026-2') && !feed.includes('Recordatorio: entrega de la tarea'), 'scheduled announcement stays hidden');
-    const calendar = (await student.call('GET', '/me/calendar')).json as { events: Array<{ title: string }> };
-    assert.ok(calendar.events.some((e) => e.title === 'Sesión de repaso en vivo: ITIL 4'), 'the course event (two days after seeding)');
+    const calendar = (await student.call('GET', '/me/calendar')).json as { events: Array<{ title: string; session: { number: number; deliveryMode: string } | null }> };
+    const review = calendar.events.find((e) => e.title === 'Sesión de repaso en vivo: ITIL 4');
+    assert.ok(review, 'the course event (two days after seeding)');
+    // AP-UI-05: a teaching session, so the student home's "Next live class" shows it.
+    assert.deepEqual([review.session?.number, review.session?.deliveryMode], [1, 'live_online']);
     // AP-QA-10: due dates are three weeks after the seed runs; look at the next two months, whenever this runs.
     const window = `from=${encodeURIComponent(new Date().toISOString())}&to=${encodeURIComponent(new Date(Date.now() + 60 * 86_400_000).toISOString())}`;
     const term = (await student.call('GET', `/me/calendar?${window}`)).json as { dueDates: unknown[] };

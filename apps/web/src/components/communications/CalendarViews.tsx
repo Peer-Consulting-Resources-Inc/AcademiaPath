@@ -330,7 +330,7 @@ const PLAN_PAST_DAYS = 180;
 const PLAN_FUTURE_DAYS = 219;
 
 /** The course's teaching sessions in number order, with their units (one calendar request over a wide window). */
-function SessionPlan({ courseId, version }: { courseId: string; version: number }) {
+function SessionPlan({ courseId, version, staff }: { courseId: string; version: number; staff: boolean }) {
   const { t, locale } = useLocale();
   const c = t.communications.calendar;
   const s = c.session;
@@ -352,7 +352,7 @@ function SessionPlan({ courseId, version }: { courseId: string; version: number 
       <h2 id="session-plan-heading" className="font-semibold text-brand-600">
         {s.planHeading}
       </h2>
-      <p className="text-sm text-slate-600">{s.planIntro}</p>
+      <p className="text-sm text-slate-600">{staff ? s.planIntro : s.planIntroStudent}</p>
       {state.status === 'loading' ? (
         <p className="text-sm text-slate-600">{s.planLoading}</p>
       ) : state.status !== 'ready' ? (
@@ -581,7 +581,7 @@ export function EventCalendar({ target, staff, canManage }: { target: EventTarge
           </>
         )}
       </Card>
-      {courseId ? <SessionPlan courseId={courseId} version={version} /> : null}
+      {courseId ? <SessionPlan courseId={courseId} version={version} staff={staff} /> : null}
     </div>
   );
 }

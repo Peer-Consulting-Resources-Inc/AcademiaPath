@@ -76,7 +76,7 @@ function GradesContent({ courseId, user }: { courseId: string; user: CurrentUser
         <h1 className="mt-1 text-[1.75rem] leading-tight font-semibold text-brand-600 sm:text-[2.1rem]">
           {abilities.viewGrades ? b.gradebook : b.myGrades}
         </h1>
-        <p className="mt-1 text-sm text-slate-600">{b.scale}</p>
+        <p className="mt-1 text-sm text-slate-600">{abilities.viewGrades ? b.scale : b.scaleStudent}</p>
       </div>
       {abilities.viewGrades ? (
         <StaffGradebook courseId={courseId} canRelease={abilities.release} />
@@ -284,7 +284,7 @@ function StudentGradesList({ courseId }: { courseId: string }) {
             <CategoryList grade={grades.courseGrade} />
           </>
         ) : null}
-        <p className="mt-3 text-xs text-slate-500">{g.pendingWorkNote}</p>
+        <p className="mt-3 text-xs text-slate-500">{g.student.pendingWorkNote}</p>
         <p className="text-xs text-slate-500">{g.student.progressNote}</p>
       </Card>
       {grades.items.length === 0 ? (

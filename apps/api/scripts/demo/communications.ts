@@ -71,6 +71,8 @@ export async function seedCommunications(actors: { instructor: Actor; admin: Act
       endsAt: `${date}T20:30:00-05:00`,
       timeZone: ZONE,
       status: 'published',
+      // AP-UI-05: a teaching session (a live class), so the student home's "Next live class" shows it.
+      session: { number: 1, deliveryMode: 'live_online' },
     });
     tally('calendar events', true);
   }

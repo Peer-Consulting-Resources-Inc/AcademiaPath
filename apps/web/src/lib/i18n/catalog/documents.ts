@@ -10,7 +10,7 @@ const en = {
   library: {
     heading: 'Document library',
     staffIntro: 'PDF, Word and PowerPoint documents with extracted text and an extractive summary (sentences quoted from the document; no generative AI). Students see a document only after it is approved.',
-    studentIntro: 'Approved course documents. Open one to read it: as a study pack once the course team has approved one, otherwise with its extracted text and summary.',
+    studentIntro: 'Approved documents of this course.',
     listLabel: 'Documents',
     empty: 'No documents yet.',
     uploadHeading: 'Upload a document',
@@ -93,19 +93,19 @@ const en = {
     limitations: {
       extraction_truncated: 'The document is longer than the text extraction limit, so its end was not extracted.',
       brief_limit: (processed: string, total: string) => `The brief uses the first ${processed} of ${total} characters of extracted text.`,
-      pages_without_text: (processed: number, total: number) => `Only ${processed} of ${total} pages contain selectable text; the others may be scanned images (OCR is not available).`,
-      few_sentences: 'This text has little sentence structure, so it is shown block by block instead of as a selection.',
-      no_text: 'No selectable text was found in this document, so no study brief can be made. Scanned pages and images are not read (OCR is not available).',
+      pages_without_text: (processed: number, total: number) => `Only ${processed} of ${total} pages have selectable text; the rest may be scans (no OCR).`,
+      few_sentences: 'Little sentence structure, so the text is shown block by block.',
+      no_text: 'No selectable text was found, so no study brief can be made (no OCR).',
     },
     excerptsOnly: 'Text excerpts',
-    excerptsOnlyNote: 'Shortened or interrupted excerpts are marked with “…”. Open the document to read them in full.',
+    excerptsOnlyNote: '“…” marks a shortened excerpt; open the document to read it in full.',
     excerptsShown: (shown: number, total: number) =>
       shown < total
-        ? `Showing the first ${shown} of ${total} text blocks. The rest of the text is not shown in this brief; open the document to read it.`
+        ? `Showing the first ${shown} of ${total} text blocks; open the document for the rest.`
         : `All ${total} text ${total === 1 ? 'block is' : 'blocks are'} shown.`,
-    noTextRecovery: 'Download the original file to read it. Teaching staff can upload a version with selectable text.',
-    sourceLanguage: (language: string) => `This document is written in ${language}. Excerpts are shown as written, not translated.`,
-    mixedLanguage: 'This document contains English and Spanish text. Excerpts are shown as written, not translated.',
+    noTextRecovery: 'Download the original file to read it; staff can upload a version with selectable text.',
+    sourceLanguage: (language: string) => `Written in ${language}; excerpts are shown as written, not translated.`,
+    mixedLanguage: 'English and Spanish text; excerpts are shown as written, not translated.',
     languageNames: { en: 'English', es: 'Spanish' } as Record<string, string>,
     overview: 'Overview',
     overviewNote: 'The opening sentence and the most central sentence of the document, quoted.',
@@ -130,7 +130,7 @@ const en = {
     tips: 'General study suggestions',
     tipsNote: 'General advice, not taken from the document.',
     tipList: [
-      'Read the document once without notes, then use this brief to check what you remember.',
+      'Read once without notes, then use this brief to check what you remember.',
       'Turn each key concept into a question and answer it a day later.',
       'Open the original pages or slides for anything this brief marks as partial or shortened.',
     ],
@@ -161,7 +161,7 @@ const es: DocumentMessages = {
   library: {
     heading: 'Biblioteca de documentos',
     staffIntro: 'Documentos PDF, Word y PowerPoint con su texto extraído y un resumen extractivo (oraciones citadas del documento; sin IA generativa). Los estudiantes ven un documento solo después de que se aprueba.',
-    studentIntro: 'Documentos aprobados del curso. Abre uno para leerlo: como paquete de estudio cuando el equipo del curso aprobó uno; si no, con su texto extraído y su resumen.',
+    studentIntro: 'Documentos aprobados del curso.',
     listLabel: 'Documentos',
     empty: 'Aún no hay documentos.',
     uploadHeading: 'Subir un documento',
@@ -244,21 +244,21 @@ const es: DocumentMessages = {
     limitations: {
       extraction_truncated: 'El documento supera el límite de extracción de texto, por lo que su parte final no se extrajo.',
       brief_limit: (processed: string, total: string) => `La guía usa los primeros ${processed} de ${total} caracteres del texto extraído.`,
-      pages_without_text: (processed: number, total: number) => `Solo ${processed} de ${total} páginas tienen texto seleccionable; las demás pueden ser imágenes escaneadas (no hay OCR disponible).`,
-      few_sentences: 'Este texto tiene poca estructura de oraciones, así que se muestra por bloques en lugar de una selección.',
-      no_text: 'No se encontró texto seleccionable en este documento, así que no se puede crear una guía de estudio. No se leen páginas escaneadas ni imágenes (no hay OCR disponible).',
+      pages_without_text: (processed: number, total: number) => `Solo ${processed} de ${total} páginas tienen texto seleccionable; el resto pueden ser escaneos (sin OCR).`,
+      few_sentences: 'Hay poca estructura de oraciones, así que el texto se muestra por bloques.',
+      no_text: 'No hay texto seleccionable, así que no se puede crear una guía (sin OCR).',
     },
     excerptsOnly: 'Fragmentos del texto',
-    excerptsOnlyNote: 'Los fragmentos acortados o interrumpidos se marcan con «…». Abre el documento para leerlos completos.',
+    excerptsOnlyNote: '«…» marca un fragmento acortado; abre el documento para leerlo completo.',
     excerptsShown: (shown: number, total: number) =>
       shown < total
-        ? `Se muestran los primeros ${shown} de ${total} bloques de texto. El resto del texto no aparece en esta guía; abre el documento para leerlo.`
+        ? `Se muestran los primeros ${shown} de ${total} bloques; abre el documento para leer el resto.`
         : total === 1
           ? 'Se muestra el único bloque de texto.'
           : `Se muestran los ${total} bloques de texto.`,
-    noTextRecovery: 'Descarga el archivo original para leerlo. El personal docente puede subir una versión con texto seleccionable.',
-    sourceLanguage: (language: string) => `Este documento está escrito en ${language}. Los fragmentos se muestran tal como fueron escritos, sin traducir.`,
-    mixedLanguage: 'Este documento contiene texto en inglés y en español. Los fragmentos se muestran tal como fueron escritos, sin traducir.',
+    noTextRecovery: 'Descarga el original para leerlo; el personal docente puede subir una versión con texto seleccionable.',
+    sourceLanguage: (language: string) => `Escrito en ${language}; los fragmentos se muestran tal cual, sin traducir.`,
+    mixedLanguage: 'Texto en inglés y en español; los fragmentos se muestran tal cual, sin traducir.',
     languageNames: { en: 'inglés', es: 'español' },
     overview: 'Panorama',
     overviewNote: 'La oración inicial y la oración más central del documento, citadas.',
@@ -283,9 +283,9 @@ const es: DocumentMessages = {
     tips: 'Sugerencias generales de estudio',
     tipsNote: 'Orientación general, no tomada del documento.',
     tipList: [
-      'Lee el documento una vez sin notas y luego usa esta guía para comprobar lo que recuerdas.',
+      'Lee una vez sin notas y luego usa esta guía para comprobar lo que recuerdas.',
       'Convierte cada concepto clave en una pregunta y respóndela al día siguiente.',
-      'Abre las páginas o diapositivas originales de todo lo que esta guía marque como parcial o acortado.',
+      'Abre las páginas originales de lo que esta guía marque como parcial o acortado.',
     ],
     about: 'Acerca de esta guía',
     coverage: (processed: number, total: string, characters: string) => `Se revisaron ${processed} de ${total}, ${characters} caracteres de texto extraído.`,

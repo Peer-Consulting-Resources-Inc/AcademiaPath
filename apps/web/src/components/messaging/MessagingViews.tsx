@@ -148,6 +148,9 @@ export function CourseMessagesView({ courseId }: { courseId: string }) {
 function CourseMessages({ courseId }: { courseId: string }) {
   const { t } = useLocale();
   const m = t.messaging.messages;
+  // AP-UI-05: students get the short intro; staff keep the full one.
+  const workspace = useWorkspace();
+  const student = workspace.status === 'ready' && workspace.courses.some((entry) => entry.id === courseId && entry.viewerRole === 'student');
   const router = useRouter();
   const fetcher = useCallback(() => api.courseMessaging(courseId), [courseId]);
   const { state, load } = useLoader<CourseMessaging>(fetcher);
@@ -173,7 +176,7 @@ function CourseMessages({ courseId }: { courseId: string }) {
       <PageHeader
         title={m.course.title}
         kicker={data.course.code}
-        description={m.course.intro}
+        description={student ? m.course.introStudent : m.course.intro}
         breadcrumbLabel={t.common.breadcrumb}
         breadcrumbs={[{ label: t.nav.myCourses, href: '/courses' }, { label: data.course.title, href: `/courses/${courseId}` }, { label: m.course.title }]}
       />
