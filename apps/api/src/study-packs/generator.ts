@@ -203,10 +203,14 @@ function build(input: StudyPackInput): StudyPack {
 /**
  * 1.1.0 (AP-STUDY-05): text-only chapter title pages, slide titles, closing back matter, paragraph-safe line removal,
  * stricter key terms (names, labels, generic words, imperative headings, back-references, evaluations), reverse
- * definitions, same-kind distractors, and recap- and definition-first key points. Stored packs keep the version they
- * were built with until staff rebuild them.
+ * definitions, same-kind distractors, and recap- and definition-first key points.
+ * 1.2.0 (AP-STUDY-06): acronyms checked by initials, more definition shapes (also known as, meaning, which is a, a
+ * technique known as X, refer to X as Y), short "a <noun> of …" definitions, guarded reverse definitions, fewer false
+ * terms (titles of works, "X and Y", superlative judgements), transition lines out of key points, and wrapped slide
+ * titles, single-word lines, diagram labels and line-wrap hyphens. Stored packs keep the version they were built with
+ * until staff rebuild them.
  */
-export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.1.0', build };
+export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.2.0', build };
 
 export type StudyPackFailureCode = 'no_text' | 'no_content' | 'too_large';
 export class StudyPackBuildError extends Error {

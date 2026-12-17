@@ -323,7 +323,7 @@ const EN_MANUAL: ManualPage[] = [
       'Enrol in the Advanced Data Program today and save 20%!',
     ],
   },
-  // 5–17: chapter 1.
+  // Chapter 1.
   { lines: ['1. Recognise Everyday Uses of', 'Data Analysis'] },
   {
     title: 'What is Data Analysis?',
@@ -371,6 +371,37 @@ const EN_MANUAL: ManualPage[] = [
       'A bar chart is a chart that compares values with bars of different lengths.',
       'A line chart is a chart that shows how one value changes over time.',
       'Readers should always check the scale before they compare two charts.',
+    ],
+  },
+  // AP-STUDY-06: acronyms ("long form (ABC)", "ABC (long form)", "stands for"), one with initials that do not match.
+  {
+    title: 'Common Abbreviations',
+    lines: [
+      'Image apps often rely on a convolutional neural network (CNN) to recognise objects in photos.',
+      'Smart meters belong to the internet of things (IoT) and send readings every few minutes.',
+      'Managers compare projects by their return on investment (ROI) before they approve a budget.',
+      'The report went to the steering group (SC) for a final check.',
+    ],
+  },
+  {
+    title: 'More Abbreviations',
+    lines: [
+      'The DPO (data protection officer) checks every new project that uses personal data.',
+      'KPI stands for key performance indicator.',
+      'Many shops track the NPS, which stands for net promoter score, every month.',
+      'Voice assistants improve through reinforcement learning from human feedback (RLHF), where people rate their answers.',
+    ],
+  },
+  // AP-STUDY-06: reverse definitions whose previous sentence is on another page, a transition or addresses the reader.
+  { title: 'Spotting Trends', lines: ["Analysts compare this month's figures with the same month last year."] },
+  {
+    title: 'Spotting Trends',
+    lines: [
+      'This comparison is called a trend check.',
+      'To do this, analysts split the records into two groups.',
+      'This split is called a holdout.',
+      'You can also check a small sample of the records by hand.',
+      'This habit is known as eyeballing.',
     ],
   },
   {
@@ -421,7 +452,7 @@ const EN_MANUAL: ManualPage[] = [
       '• Dashboards help a team follow the figures that matter most.',
     ],
   },
-  // 18–28: chapter 2.
+  // Chapter 2.
   { lines: ['2. Prepare and Clean Your Data Before', 'Building a Model'] },
   {
     title: 'Six Steps of a Data Project',
@@ -491,15 +522,56 @@ const EN_MANUAL: ManualPage[] = [
       'Teams compare the results on the validation set before they decide to release a model.',
     ],
   },
+  // AP-STUDY-06: "also known as", "known as", "refer to X as Y", "meaning", "which is a", "a technology known as X <verb>".
+  {
+    title: 'Names and Shapes',
+    lines: [
+      'Machine translation, also known as automatic translation, converts text from one language into another.',
+      "A model's habit of inventing facts, known as hallucination, worries many users.",
+      'Researchers refer to a large collection of written texts as a corpus.',
+      'Latency, meaning the delay between a request and its answer, matters for voice assistants.',
+    ],
+  },
+  {
+    title: 'Tools and Techniques',
+    lines: [
+      'Python, which is a programming language that many analysts learn first, runs on most computers.',
+      "A technology known as deep voice uses software to imitate a person's voice from short recordings.",
+      'Machine learning is a sub- discipline of artificial intelligence.',
+      'Teams that build General-',
+      'Purpose AI models test them on many different tasks.',
+      'General-purpose AI models are AI systems that can handle many different tasks.',
+    ],
+  },
+  {
+    title: 'Issue No. 2: Choosing the Right\nMeasures for a Data Project',
+    lines: [
+      'Big data refers to this huge amount of data that people and machines create every day.',
+      'However, the habit of saving every version of a file is called version control.',
+      'Artificial intelligence and robotics are fields that build machines which act on their own.',
+      'The spreadsheet is the best-known example of a data tool used in offices.',
+      "Data literacy is one of education's most critical challenges in every country.",
+    ],
+  },
+  {
+    title: 'Is a Dashboard a Friend or a\nDistraction?',
+    lines: [
+      'In 2016 a computer program beat a champion at the board game Go.',
+      'The pieces are called stones.',
+      'Many teams still use an early guide called Clear Data For Busy Teams.',
+    ],
+  },
   {
     title: 'Recap',
     lines: [
+      '• In the next chapter, you will keep learning with practice projects.',
       '• Clean data is the foundation of every reliable model.',
       '• Exploration reveals gaps and outliers before they cause wrong answers.',
       '• A model is only ready when it performs well on data it has never seen.',
+      '• You now know how to prepare data for a model.',
     ],
   },
-  // 29–36: chapter 3.
+  // Chapter 3.
   { lines: ['3. Take it Further: Keep Learning About', 'Data Analysis'] },
   {
     title: 'Working with Data Responsibly',
@@ -541,7 +613,7 @@ const EN_MANUAL: ManualPage[] = [
       '• Learning continues long after this course through practice and community.',
     ],
   },
-  // 37–40: back matter.
+  // Back matter.
   {
     title: 'Additional Resources',
     lines: [
@@ -598,9 +670,24 @@ const ES_MANUAL: ManualPage[] = [
       'Resultado: La respuesta que el análisis da a la pregunta original.',
     ],
   },
+  // AP-STUDY-06: siglas, una definición corta, una aposición y "también conocida como".
+  {
+    title: 'Siglas comunes',
+    lines: [
+      'Los equipos de marketing usan el procesamiento de lenguaje natural (PLN) para leer miles de opiniones.',
+      'La inteligencia artificial (IA) estudia cómo lograr que las máquinas aprendan de los datos.',
+      'El aprendizaje automático es una rama de la IA.',
+      'Python, que es un lenguaje de programación fácil de leer, funciona en casi cualquier computadora.',
+      'La traducción automática, también conocida como traducción por máquina, convierte un texto de un idioma a otro.',
+    ],
+  },
   {
     title: 'En resumen',
-    lines: ['• El análisis de datos convierte hechos en respuestas útiles para decidir.', '• Una buena pregunta facilita cada paso posterior del análisis.'],
+    lines: [
+      '• En el próximo capítulo prepararás tus propios datos.',
+      '• El análisis de datos convierte hechos en respuestas útiles para decidir.',
+      '• Una buena pregunta facilita cada paso posterior del análisis.',
+    ],
   },
   { lines: ['2. Preparar y limpiar los datos antes de', 'construir un modelo'] },
   {
@@ -624,6 +711,15 @@ const ES_MANUAL: ManualPage[] = [
     lines: ['Ellos comparan los resultados antes de publicar un modelo.', 'Un conjunto de prueba es una parte de los datos que se usa solo una vez al final.'],
   },
   {
+    title: 'Responsables y reglas',
+    lines: [
+      'El responsable de protección de datos (RPD) revisa cada proyecto nuevo con datos personales.',
+      'Sin embargo, el registro de cada cambio en un archivo se denomina control de versiones.',
+      'Por ejemplo, los analistas separan los registros en dos grupos.',
+      'Esta separación se llama reserva.',
+    ],
+  },
+  {
     title: 'Resumen',
     lines: ['• Los datos limpios son la base de todo modelo confiable.', '• La exploración revela vacíos y valores atípicos a tiempo.'],
   },
@@ -635,30 +731,47 @@ const ES_MANUAL: ManualPage[] = [
   { lines: ['Síguenos en redes sociales para recibir nuevas lecciones.'] },
 ];
 
-/** The English slide-deck manual: 40 text-only pages, three chapters, with the expectations the tests check. */
+/** The English slide-deck manual: 48 text-only pages, three chapters, with the expectations the tests check. */
 export function slideDeckManual() {
   return {
     segments: manualSegments(EN_MANUAL, 'Northwind Learning · Data Skills Program'),
     chapters: ['1. Recognise Everyday Uses of Data Analysis', '2. Prepare and Clean Your Data Before Building a Model', '3. Take it Further: Keep Learning About Data Analysis'],
     frontMatterPages: [1, 2, 3, 4],
-    backMatterPages: [37, 38, 39, 40],
+    backMatterPages: [45, 46, 47, 48],
     recapFirst: ['Data analysis turns raw facts into answers that support real decisions.', 'Clean data is the foundation of every reliable model.', 'Responsible data work protects the people behind every record.'],
-    reverseTerms: ['Data pooling', 'Data cleaning', 'Statistical imputation', 'Fine-tuning', 'Data exploration'],
-    patternTerms: ['Data analysis', 'Outliers', 'Data labelling', 'Feature selection', 'Model evaluation', 'High error rate', 'Online communities'],
+    reverseTerms: ['Data pooling', 'Data cleaning', 'Statistical imputation', 'Fine-tuning', 'Data exploration', 'Hallucination', 'Corpus', 'Version control'],
+    patternTerms: ['Data analysis', 'Outliers', 'Data labelling', 'Feature selection', 'Model evaluation', 'High error rate', 'Online communities', 'Latency', 'Python', 'Deep voice', 'Machine learning', 'General-purpose AI models', 'Big data'],
     rejectedTerms: ['Elena Ruiz', 'Ana Torres', 'Step 1', 'Step n-3', 'Result', 'Example', 'Accuracy', 'Define the goal', 'Collect the data', 'Data quality', 'Image recognition', 'Speech recognition', 'Data analysis simply', 'Recognition'],
+    /** AP-STUDY-06: acronyms and the long forms their letters match. */
+    acronyms: {
+      CNN: 'Convolutional neural network',
+      IoT: 'Internet of things',
+      ROI: 'Return on investment',
+      DPO: 'Data protection officer',
+      KPI: 'Key performance indicator',
+      NPS: 'Net promoter score',
+      RLHF: 'Reinforcement learning from human feedback',
+    } as Record<string, string>,
+    /** AP-STUDY-06: "X, also known as Y" gives one term with both names. */
+    aliasTerms: ['Machine translation (automatic translation)'],
+    /** AP-STUDY-06: terms that must not be found (initials that do not match, a previous sentence on another page, a transition or the reader, a title, two concepts, a superlative, an anecdote). */
+    droppedTerms: ['SC', 'Trend check', 'Holdout', 'Eyeballing', 'Clear Data For Busy Teams', 'Artificial intelligence and robotics', 'Spreadsheet', 'Data literacy', 'Stones'],
   };
 }
 
-/** The Spanish slide-deck manual: 15 text-only pages, two chapters ("Capítulo 1" and a numbered title). */
+/** The Spanish slide-deck manual: 17 text-only pages, two chapters ("Capítulo 1" and a numbered title). */
 export function slideDeckManualEs() {
   return {
     segments: manualSegments(ES_MANUAL, 'Editorial Norte · Programa de Datos'),
     chapters: ['Capítulo 1 Fundamentos del análisis de datos', '2. Preparar y limpiar los datos antes de construir un modelo'],
     frontMatterPages: [1, 2],
-    backMatterPages: [13, 14, 15],
+    backMatterPages: [15, 16, 17],
     recapFirst: ['El análisis de datos convierte hechos en respuestas útiles para decidir.', 'Los datos limpios son la base de todo modelo confiable.'],
-    reverseTerms: ['Agrupación de datos', 'Limpieza de datos', 'Imputación estadística', 'Exploración de datos'],
-    patternTerms: ['Análisis de datos', 'Tablero', 'Valor atípico'],
+    reverseTerms: ['Agrupación de datos', 'Limpieza de datos', 'Imputación estadística', 'Exploración de datos', 'Control de versiones'],
+    patternTerms: ['Análisis de datos', 'Tablero', 'Valor atípico', 'Aprendizaje automático', 'Python'],
     rejectedTerms: ['Lucía Paz', 'Ana Torres', 'Ejemplo', 'Resultado', 'Análisis de datos simplemente', 'Reconocimiento'],
+    acronyms: { PLN: 'Procesamiento de lenguaje natural', IA: 'Inteligencia artificial', RPD: 'Responsable de protección de datos' } as Record<string, string>,
+    aliasTerms: ['Traducción automática (traducción por máquina)'],
+    droppedTerms: ['Reserva'],
   };
 }

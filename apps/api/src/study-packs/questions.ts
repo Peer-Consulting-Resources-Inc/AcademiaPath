@@ -129,10 +129,13 @@ export function buildQuestions(
       if (kind === 'term_for_definition') prompt = term.definition;
       else if (kind === 'definition_for_term') prompt = term.term;
       else {
-        if (term.glossary) return;
+        // An acronym's quote holds its long form next to the blank, which would give the answer away.
+        if (term.glossary || termKind(term.term, null) === 'acronym') return;
         const cloze = blankOut(term.quote, bare);
         if (cloze.count === 0) return;
-        if (cloze.count > 1) {
+        // AP-STUDY-06: the stem keeps the other name ("…, also known as automatic translation, …") that the option shows.
+        const alias = /\(([^)]+)\)$/.exec(term.term)?.[1];
+        if (cloze.count > 1 || (alias && containsPhrase(cloze.text, alias))) {
           rejected.answer_in_prompt += 1;
           return;
         }

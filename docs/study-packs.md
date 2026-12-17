@@ -56,6 +56,10 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
   and never continues the previous line (no terminal punctuation and a lowercase start, or a line ending with
   of/the/and/to/in/a/de/la/el/y). The same title on consecutive pages is one section; "Let's Recap!", "Recap",
   "Summary", "Resumen" and "En resumen" pages are not sections: their bullets feed the module's key points.
+  **1.2.0 (AP-STUDY-06):** a slide title wrapped over the page's last two lines is joined (up to 16 words; "Issue
+  No. 3:" is not a sentence break); a single word under a line left open ("Competitor?", "Learning") is never a
+  heading; 4+ capitalised single words with no small word are a diagram label, not a heading; line-wrap hyphens join
+  ("sub- disciplines" → "sub-disciplines", "General-" + "Purpose" → "General-Purpose").
 - **D. Content** (`content.ts`): smart blocks only when clear — "Term: description" lists of 2–6 → cards, numbered
   1, 2, 3… → steps, "A vs B" + one paragraph each → comparison, pipe rows → table; else paragraphs. Reading cards ≤120
   words at block boundaries (long paragraphs split at sentences). Key takeaway + 5–8 key points per module, 2–4 per
@@ -75,8 +79,23 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
   definitions that start with a pronoun or demonstrative, or only evaluate ("An important consideration…", "A major
   research topic…", "One of the oldest…"; a classifying "one of the outer bands that…" stays). Among several
   definitions of a term: the glossary, then a sentence that does not start with a pronoun, then the earliest.
+  **1.2.0 (AP-STUDY-06):** acronyms "long form (ABC)", "ABC (long form)", "ABC stands for / which stands for …"
+  and ES "… son las siglas de …" give the term ABC with the long form as its definition, only when ABC's letters are
+  the initials of the long form's words (linking words such as of/from/de may be skipped; "IoT", "RLHF", "PLN");
+  acronym questions use acronyms as wrong options and no cloze. More shapes: "X, also known as Y, …" (one term, both
+  names), "X, known as Y", "refer to X as Y", "X, meaning Y", "X, which is a Y" / "X, que es un Y", and "A
+  technology/technique/tool known as X <verb> …" (the rest of the sentence). "X is a <noun> of Y" may be 4–5 words;
+  plural "X are <noun phrase> that …" works for multi-word and hyphenated terms. A definition is rejected for a
+  pronoun only when its first word, as written, points back ("refers to this huge amount of data" is fine). Reverse
+  definitions use the previous sentence only on the same page, when it is not a transition and does not address the
+  reader ("To do this", "For example", "However", "So", "Then", "You…", "Let's…"), and when it is about the subject
+  (a "This technique/type…" subject, or one whose noun it mentions); leading connectors ("However,", "Sin embargo,")
+  are stripped. Rejected: titles of works (a reverse term of 4+ capitalised words), "X and Y" terms, superlative
+  judgements ("The best-known example of…", "One of …'s most critical…"). A cloze is dropped (counted as
+  `answer_in_prompt`) when the stem keeps the term's other name.
   Key points and takeaways never start with a pronoun or demonstrative that points back (They, These, This, It, That,
-  Those, Ellos, Estos, Esto…) and are never questions. Module key points: the recap bullets first, then the definition
+  Those, Ellos, Estos, Esto…), are never questions and (1.2.0) never transition lines ("In the next chapter…", "You
+  now know…", "En el próximo capítulo…"). Module key points: the recap bullets first, then the definition
   sentences, then the best-ranked sentences; the takeaway is the first recap bullet, else the first definition
   sentence.
 - **E. MCQ gates** (`questions.ts`): kinds `term_for_definition`, `definition_for_term`, `cloze`. Exactly 4 options,
@@ -92,8 +111,8 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
   min(40, bank), 60 min, 65 %.
 - **F. Determinism.** Seeded by the document SHA-256 (mulberry32); no clock. Same file + generator version → identical
   JSON (tested by hash; the AP-STUDY-05 slide-deck fixtures pin their pack hashes, updated on purpose with each rule
-  change). Generator `rules-v1` **1.1.0** since AP-STUDY-05; a stored pack keeps the version it was built with until
-  staff click Rebuild. Stats per pack: pages kept/removed, lines removed, modules, sections, key points, terms,
+  change). Generator `rules-v1` **1.2.0** since AP-STUDY-06 (1.1.0: AP-STUDY-05); a stored pack keeps the version it
+  was built with until staff click Rebuild. Stats per pack: pages kept/removed, lines removed, modules, sections, key points, terms,
   flashcards, questions, quick checks, practice tests, rejected per gate.
 - **G. Schema.** `StudyPack` v1 in `packages/contract/openapi.yaml` (tag "Study packs", contract 0.52.0): modules →
   sections → reading cards → blocks; keyTerms; flashcards; questions; practiceTests; bankIds; mockExam; removed;

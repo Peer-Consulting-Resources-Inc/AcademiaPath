@@ -20,6 +20,9 @@ export function cleanInline(line: string): string {
     .replace(/­/g, '')
     .replace(/[  -​  　]/g, ' ')
     .replace(/\s+/g, ' ')
+    // AP-STUDY-06: a line-wrap hyphen left before a space ("sub- disciplines", "word- Word") joins the word again; a
+    // suspended hyphen ("pre- and post-") stays.
+    .replace(/(\p{L})- (?!(?:and|or|to|nor|y|o|u|e|ni)\b)(?=\p{L})/gu, '$1-')
     .trim();
 }
 
