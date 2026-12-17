@@ -263,6 +263,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/study-packs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every main study document and its study pack (Administration › Study packs)
+         * @description AP-STUDY-07A. Administrators only (403 `FORBIDDEN` for everyone else). One row per main study document across
+         *     all courses, in course and section order: its course, section and document, the status of its study pack
+         *     (`none`, `draft`, `submitted` = in review, `approved` or `failed`: the working revision's status, else
+         *     `approved` when only an approved one exists), the generator version, and whether the pack is `outdated` (made
+         *     by an older generator version than the current one). `counts` cover every row of the course filter (any
+         *     status), so the page can show how many packs are missing or outdated.
+         */
+        get: operations["listStudyPackOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/study-packs/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Build the next few missing or outdated study packs
+         * @description AP-STUDY-07A. Administrators only. Builds study pack drafts, a few per request, from the documents' stored
+         *     extracted text (documents uploaded before AP-STUDY-01 have no layout hints, so the text-only rules apply).
+         *     `missing` builds a draft for main documents that have no study pack; `outdated` builds a new draft for packs
+         *     made by an older generator version (their approved pack stays live until the new draft is approved; a pack
+         *     waiting for review is skipped). Each build has the usual build time limit, and a request starts another build
+         *     only while one more fits in the upload time budget, so call it again (the page does, with a progress bar)
+         *     until `remaining` is 0; stopping between calls and calling again later resumes. A failed build is stored as a
+         *     `failed` revision and is not tried again by a batch (see `POST /study-packs/{activityId}/retry`). Approval
+         *     stays per pack, as for any study pack. Audited per document as `study_pack.built` or `study_pack.regenerated`.
+         *     Rate limited per person (`429`).
+         */
+        post: operations["runStudyPackBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/study-packs/{activityId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Build one main document's study pack again (Retry)
+         * @description AP-STUDY-07A. Administrators only. Builds a new draft for this main study document (usually after a failed
+         *     build), replacing its `draft` or `failed` working revision; a pack waiting for review answers
+         *     `409 INVALID_REVIEW_STATE`, and a document that is not a section's main study document `404`. Send no request
+         *     body. Audited as `study_pack.built` or `study_pack.regenerated`. Rate limited per person like batches (`429`).
+         */
+        post: operations["retryStudyPackBuild"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-log": {
         parameters: {
             query?: never;
@@ -1559,6 +1636,13 @@ export interface paths {
          *     `no_text`; no OCR is performed. The new `file` activity is a `draft`. Audited as
          *     `activity.created`, `document.uploaded` and `document.summary_generated`.
          *
+         *     Main study document (AP-STUDY-07A): a section has at most one main study document, the only document that gets
+         *     a study pack. The optional `mainStudyDocument` field (`true` or `false`, before the file part) chooses; without
+         *     it, the upload becomes the main study document when its section has none. A main upload gets its study pack
+         *     draft built right away (audited as `study_pack.built`); when it replaces the section's previous main document
+         *     (audited as `study_pack.main_document_set`), that document's pack stays stored but is no longer shown to
+         *     students. Other uploads are plain materials: no study pack is built.
+         *
          *     When the storage directory is missing (or, with `DOCUMENT_STORAGE_MOUNT_CHECK=enforce`, storage is not ready;
          *     see `GET /api/v1/system/storage`), or the file cannot be stored, the upload is refused with
          *     `503 DOCUMENT_STORAGE_UNAVAILABLE` and nothing is created.
@@ -1596,12 +1680,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read a document's metadata, extracted text and summary
-         * @description For a `file` activity. Staff receive the working copy: the document, its current summary
-         *     revision and, once approved, the approved summary as `liveSummary`. Students receive only
-         *     the approved document and the approved summary revision of approved, visible documents in
-         *     visible sections of published courses they are enrolled in (`liveSummary` is null); never
-         *     drafts, pending revisions or review comments. Anything else responds `404`.
+         * Read a document's metadata (and, for staff, its extracted text and summary)
+         * @description For a `file` activity. Staff receive the working copy: the document with its extracted text, its current
+         *     summary revision and, once approved, the approved summary as `liveSummary`. Students receive only the approved
+         *     document of approved, visible documents in visible sections of published courses they are enrolled in, and
+         *     never its extracted text or summary (AP-STUDY-07A: `segments` is empty and `summary` and `liveSummary` are
+         *     null); never drafts, pending revisions or review comments. `studyPack` names the approved study pack students
+         *     read, only for the section's main study document. Anything else responds `404`.
          *     Students receive `403 SECTION_LOCKED` (without content) while a section prerequisite locks the activity's section.
          */
         get: operations["getActivityDocument"];
@@ -1743,6 +1828,31 @@ export interface paths {
         patch: operations["editStudyPack"];
         trace?: never;
     };
+    "/api/v1/courses/{id}/activities/{activityId}/document/main": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a document its section's main study document
+         * @description AP-STUDY-07A. Requires `content.edit` or the administrator role. Makes this `file` activity its section's main
+         *     study document (the only one with a study pack); the section's previous main document becomes a plain
+         *     material, and its study pack stays stored but is no longer shown to students. When this document has no study
+         *     pack yet, a draft is built from its stored extracted text (the approved pack of a document that had one stays
+         *     live). Making the current main document main again changes nothing. Send no request body. Rate limited per
+         *     person like building (`429`). Audited as `study_pack.main_document_set` (and `study_pack.built` for a build).
+         */
+        post: operations["setMainStudyDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/activities/{activityId}/study-pack/build": {
         parameters: {
             query?: never;
@@ -1760,7 +1870,8 @@ export interface paths {
          *     pages (or slides) that the cleaning rules removed and staff want kept; when omitted, the current working
          *     revision's restored pages are kept. A failed build is stored as a `failed` revision with its reason and
          *     never affects the document. The approved revision stays live. Rate limited per person (`429`). Audited as
-         *     `study_pack.regenerated`.
+         *     `study_pack.regenerated`. AP-STUDY-07A: only the section's main study document gets a study pack; for any other
+         *     document this answers `409 STUDY_PACK_NOT_MAIN_DOCUMENT`.
          */
         post: operations["buildStudyPack"];
         delete?: never;
@@ -1999,7 +2110,8 @@ export interface paths {
          * The caller's summary of the course's study packs (AP-STUDY-04)
          * @description For each approved study pack of a document the caller may read (students: approved, visible documents of open
          *     sections), the caller's own module states, sections read, flashcards due now and where to continue. Used by the
-         *     home page and the course home. Nobody else's progress is ever returned.
+         *     home page and the course home. Nobody else's progress is ever returned. AP-STUDY-07A: only the packs of main
+         *     study documents; `activityId` narrows the summary to one document (its document page).
          */
         get: operations["getMyCourseStudyPacks"];
         put?: never;
@@ -6089,6 +6201,11 @@ export interface components {
             type: components["schemas"]["ActivityType"];
             position: number;
             isVisible: boolean;
+            /**
+             * @description AP-STUDY-07A, `file` activities only (absent for other types): whether this document is its section's main
+             *     study document, the one with a study pack. Other documents are plain materials.
+             */
+            mainStudyDocument?: boolean;
             title: string;
             content: components["schemas"]["ActivityContent"];
             review: components["schemas"]["ActivityReview"] | null;
@@ -6167,6 +6284,13 @@ export interface components {
         DocumentUpload: {
             /** @description Optional display title (send before `file`). Defaults to the file name without its extension. */
             title?: string;
+            /**
+             * @description AP-STUDY-07A (send before `file`): `true` makes the upload the section's main study document (the one with
+             *     a study pack), replacing the current one; `false` keeps it a plain material. Without it, the upload becomes
+             *     the main study document only when the section has none.
+             * @enum {string}
+             */
+            mainStudyDocument?: "true" | "false";
             /** @description One PDF, DOCX or PPTX file. */
             file: string;
         };
@@ -6519,15 +6643,19 @@ export interface components {
         /**
          * @description Staff: the working document and summary revision, plus the approved summary as `liveSummary`
          *     (null until approved). Students: the approved document and summary; `liveSummary` is null.
-         *     AP-STUDY-02: `studyPack` is the approved study pack of the approved document (null when there is none). When
-         *     it is set, students read the pack in the reader instead: their `document.segments` is empty and `summary` is
-         *     null (the original file stays downloadable). Staff always get the text and summaries.
+         *     AP-STUDY-02: `studyPack` is the approved study pack of the approved document (null when there is none).
+         *     AP-STUDY-07A: only the section's main study document (`mainStudyDocument`) has a study pack students see;
+         *     other documents are plain materials (`studyPack` is null). Students never receive the extracted text or the
+         *     summary here (`document.segments` is empty, `summary` and `liveSummary` are null); they open or download the
+         *     original file. Staff always get the text and summaries.
          */
         DocumentDetail: {
             /** Format: uuid */
             activityId: string;
             /** Format: uuid */
             courseId: string;
+            /** @description AP-STUDY-07A whether this is its section's main study document. */
+            mainStudyDocument: boolean;
             studyPack: {
                 revision: number;
             } | null;
@@ -6805,6 +6933,11 @@ export interface components {
             activityId: string;
             /** Format: uuid */
             documentId: string;
+            /**
+             * @description AP-STUDY-07A whether this is its section's main study document. Only a main document gets a study pack and
+             *     students only see a main document's pack; the revisions of a former main document stay listed here.
+             */
+            mainStudyDocument: boolean;
             working: components["schemas"]["StudyPackRevision"] | null;
             live: components["schemas"]["StudyPackRevision"] | null;
             permissions: {
@@ -7023,6 +7156,109 @@ export interface components {
             readCount: number;
             sectionCount: number;
             bestPracticePercent: number | null;
+        };
+        /**
+         * @description AP-STUDY-07A pack status of a main study document: `none` (no pack yet), `draft`, `submitted` (in review),
+         *     `approved` or `failed` (the working revision's status, else `approved` when only an approved revision exists).
+         * @enum {string}
+         */
+        StudyPackOverviewStatus: "none" | "draft" | "submitted" | "approved" | "failed";
+        StudyPackOverviewRow: {
+            /** Format: uuid */
+            activityId: string;
+            /** Format: uuid */
+            documentId: string;
+            course: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                title: string;
+            };
+            section: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            };
+            /** @description The document's working title. */
+            title: string;
+            fileName: string;
+            status: components["schemas"]["StudyPackOverviewStatus"];
+            /** @description The revision the status is about (null for `none`). */
+            revision: number | null;
+            /** @description Generator version of that revision (for example `1.2.0`; null for `none`). */
+            generatorVersion: string | null;
+            /** @description The pack (the working draft or review, else the approved one) was made by an older generator version. */
+            outdated: boolean;
+            live: {
+                revision: number;
+                generatorVersion: string;
+            } | null;
+            failure: {
+                code: string;
+                message: string;
+            } | null;
+            /**
+             * Format: date-time
+             * @description When that revision last changed (null for `none`).
+             */
+            updatedAt: string | null;
+        };
+        StudyPackOverviewPage: {
+            items: components["schemas"]["StudyPackOverviewRow"][];
+            /** @description Rows matching the filters. */
+            total: number;
+            page: number;
+            pageSize: number;
+            /** @description The current generator version; packs made by an older one are `outdated`. */
+            generatorVersion: string;
+            /** @description Rows of the course filter (any status) per status, plus how many are outdated. */
+            counts: {
+                none: number;
+                draft: number;
+                submitted: number;
+                approved: number;
+                failed: number;
+                outdated: number;
+            };
+            /** @description Every course that has a main study document, for the course filter. */
+            courses: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                title: string;
+            }[];
+        };
+        StudyPackBatchRequest: {
+            /** @enum {string} */
+            mode: "missing" | "outdated";
+            /**
+             * Format: uuid
+             * @description Only this course's main documents.
+             */
+            courseId?: string;
+        };
+        StudyPackBatchResult: {
+            /** @enum {string} */
+            mode: "missing" | "outdated";
+            processed: {
+                /** Format: uuid */
+                activityId: string;
+                /** Format: uuid */
+                courseId: string;
+                title: string;
+                /**
+                 * @description `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt).
+                 * @enum {string}
+                 */
+                outcome: "draft" | "failed" | "skipped";
+                revision: number | null;
+                failure: {
+                    code: string;
+                    message: string;
+                } | null;
+            }[];
+            /** @description Documents of this mode (and course filter) still to build after this request. */
+            remaining: number;
         };
         /**
          * @description AP-STUDY-04: the caller's own summary of each approved study pack of a course they may read (at most 20, in course
@@ -8641,7 +8877,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "message.hidden" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "message.hidden" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -10568,6 +10804,95 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    listStudyPackOverview: {
+        parameters: {
+            query?: {
+                /** @description Only rows with this pack status. */
+                status?: components["schemas"]["StudyPackOverviewStatus"];
+                /** @description Only this course's main documents. */
+                courseId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of main study documents. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackOverviewPage"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    runStudyPackBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description What this request built, and how many documents are left. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackBatchResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    retryStudyPackBuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The document's row after the build (`draft`, or `failed` with its reason). */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackOverviewRow"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
         };
     };
     listAuditLog: {
@@ -12898,6 +13223,34 @@ export interface operations {
             422: components["responses"]["UnprocessableContent"];
         };
     };
+    setMainStudyDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This document is the section's main study document; its study pack as staff see it. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStaffView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     buildStudyPack: {
         parameters: {
             query?: never;
@@ -13251,7 +13604,10 @@ export interface operations {
     };
     getMyCourseStudyPacks: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description AP-STUDY-07A only this document's study pack. */
+                activityId?: string;
+            };
             header?: never;
             path: {
                 id: components["parameters"]["CourseId"];

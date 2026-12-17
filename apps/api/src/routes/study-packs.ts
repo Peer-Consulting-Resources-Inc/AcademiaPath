@@ -14,6 +14,7 @@ import { clientAddress } from '../http/client-address.js';
 import { buildInWorker, studyPackInput } from '../study-packs/build.js';
 import { applyEdits, StudyPackEditError, type StudyPackEdit } from '../study-packs/edits.js';
 import { buildAudit, insertRevision, packRevisions, type StudyPackRow } from '../study-packs/store.js';
+import { storeMainBuild } from '../study-packs/main-document.js';
 import { PACK_LIMITS, type StudyPack } from '../study-packs/types.js';
 import { checkAnswer, practiceIndex, studentModule, studentOutline, studentQuestion, visibleSectionIds } from '../study-packs/views.js';
 import { moduleState, reviewCard, scoreAttempt, selectMockQuestions } from '../study-packs/practice.js';
@@ -56,6 +57,7 @@ import {
   studyPackProgressWithModulesSchema,
   studyPackCourseSummarySchema,
   studyPackInsightsSchema,
+  studyPackCourseSummaryQuerySchema,
 } from './study-pack-schemas.js';
 
 type Params = { id: string; activityId: string };
@@ -77,6 +79,9 @@ export const NOTE_MAX_CHARS = 5000;
 const notFound = (what: string) => new ApiProblem(404, 'NOT_FOUND', `${what} not found.`);
 const forbidden = () => new ApiProblem(403, 'FORBIDDEN', 'You do not have permission to perform this action.');
 const notAvailable = () => new ApiProblem(404, 'STUDY_PACK_NOT_AVAILABLE', 'No study pack is available for this document.');
+/** AP-STUDY-07A: only a section's main study document gets a study pack. */
+const notMainDocument = () =>
+  new ApiProblem(409, 'STUDY_PACK_NOT_MAIN_DOCUMENT', "Only the section's main study document has a study pack. Make this document the main study document first.");
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
 
 function presentRevision(row: StudyPackRow | null, includePack: boolean) {
@@ -137,10 +142,12 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
 
   async function staffView(request: FastifyRequest, access: CourseAccess, activityId: string, documentId: string) {
     const { working, live } = await packRevisions(db, activityId);
+    const [main] = await db.select({ studyMain: activities.studyMain }).from(activities).where(eq(activities.id, activityId));
     const { user } = getAuth(request);
     return {
       activityId,
       documentId,
+      mainStudyDocument: main?.studyMain ?? false,
       working: presentRevision(working, true),
       live: presentRevision(live, false),
       permissions: {
@@ -169,7 +176,9 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       return { row: working, pack: working.pack };
     }
     const pointer = readDocumentConfig(staff ? (activity.approvedConfig ?? activity.config) : activity.approvedConfig);
-    if (!live?.pack || !pointer || live.documentId !== pointer.documentId) throw notAvailable();
+    // AP-STUDY-07A: an approved pack is only read while its document is the section's main study document (the pack of a
+    // former main document stays stored, unseen).
+    if (!activity.studyMain || !live?.pack || !pointer || live.documentId !== pointer.documentId) throw notAvailable();
     return { row: live, pack: live.pack };
   }
 
@@ -194,6 +203,7 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     async (request, reply) => {
       const { access, activity, pointer } = await staffDocument(request, request.params, 'content.edit');
       const { user } = getAuth(request);
+      if (!activity.studyMain) throw notMainDocument();
       const { working: before } = await packRevisions(db, activity.id);
       if (before?.status === 'submitted') throw new ApiProblem(409, 'INVALID_REVIEW_STATE', 'A study pack waiting for review cannot be rebuilt. Approve or return it first.');
       const [document] = await db
@@ -205,7 +215,8 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       // Built outside the transaction (CPU work in a worker); stored only if nothing was submitted meanwhile.
       const outcome = await buildPack(studyPackInput(document, restoredPages), config.documents.studyPackTimeoutMs);
       await db.transaction(async (tx) => {
-        await findActivity(tx, access, activity.id, true);
+        const locked = await findActivity(tx, access, activity.id, true);
+        if (!locked.studyMain) throw notMainDocument();
         const { working } = await packRevisions(tx, activity.id, true);
         if (working?.status === 'submitted') throw new ApiProblem(409, 'INVALID_REVIEW_STATE', 'A study pack waiting for review cannot be rebuilt. Approve or return it first.');
         const [prior] = await tx.select({ id: studyPacks.id }).from(studyPacks).where(eq(studyPacks.activityId, activity.id)).limit(1);
@@ -214,6 +225,63 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         await recordAudit(tx, request, { action: prior ? 'study_pack.regenerated' : 'study_pack.built', entityType: 'activity', entityId: activity.id, before: working ? { revision: working.revision, status: working.status } : null, after: buildAudit(row) });
       });
       return reply.code(201).send(await staffView(request, access, activity.id, document.id));
+    },
+  );
+
+  // AP-STUDY-07A: make a document its section's main study document (the only one with a study pack students see).
+  app.post<{ Params: Params }>(
+    '/courses/:id/activities/:activityId/document/main',
+    {
+      ...authenticatedWrite,
+      config: perPerson(STUDY_PACK_BUILD_RATE_LIMIT, 'study-pack-main'),
+      schema: { params: courseActivityParamsSchema, response: { 200: studyPackStaffViewSchema } },
+    },
+    async (request) => {
+      const { access, activity, pointer } = await staffDocument(request, request.params, 'content.edit');
+      const { user } = getAuth(request);
+      // A document that never had a pack gets a draft, built outside the transaction (CPU work in a worker). A document
+      // that was main before keeps its revisions: its approved pack is live again.
+      const before = await packRevisions(db, activity.id);
+      let outcome: Awaited<ReturnType<typeof buildPack>> | null = null;
+      if (!activity.studyMain && !before.working && !before.live) {
+        const [document] = await db
+          .select()
+          .from(courseDocuments)
+          .where(and(eq(courseDocuments.id, pointer.documentId), eq(courseDocuments.activityId, activity.id)));
+        if (!document) throw notFound('Document');
+        outcome = await buildPack(studyPackInput(document, []), config.documents.studyPackTimeoutMs);
+      }
+      await db.transaction(async (tx) => {
+        // The section lock serializes changes of the section's main document (and uploads to the section).
+        await tx.select({ id: sections.id }).from(sections).where(eq(sections.id, activity.sectionId)).for('update');
+        const current = await findActivity(tx, access, activity.id, true);
+        if (current.studyMain) return;
+        const [previous] = await tx
+          .select({ id: activities.id })
+          .from(activities)
+          .where(and(eq(activities.sectionId, current.sectionId), eq(activities.studyMain, true)))
+          .limit(1);
+        if (previous) await tx.update(activities).set({ studyMain: false }).where(eq(activities.id, previous.id));
+        await tx.update(activities).set({ studyMain: true }).where(eq(activities.id, current.id));
+        await recordAudit(tx, request, {
+          action: 'study_pack.main_document_set',
+          entityType: 'activity',
+          entityId: current.id,
+          before: { sectionId: current.sectionId, mainActivityId: previous?.id ?? null },
+          after: { sectionId: current.sectionId, mainActivityId: current.id, via: 'document' },
+        });
+        if (outcome) {
+          await storeMainBuild(tx, request, {
+            activityId: current.id,
+            documentId: pointer.documentId,
+            outcome,
+            restoredPages: [],
+            userId: user.id,
+            stillWanted: (working, live) => !working && !live,
+          });
+        }
+      });
+      return staffView(request, access, activity.id, pointer.documentId);
     },
   );
 
@@ -571,9 +639,9 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
   /** The course's approved study packs the caller may read, in course order (at most this many). */
   const COURSE_SUMMARY_LIMIT = 20;
 
-  app.get<{ Params: { id: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { activityId?: string } }>(
     '/courses/:id/study-packs/me',
-    { ...authenticated, schema: { params: courseIdParamsSchema, response: { 200: studyPackCourseSummarySchema } } },
+    { ...authenticated, schema: { params: courseIdParamsSchema, querystring: studyPackCourseSummaryQuerySchema, response: { 200: studyPackCourseSummarySchema } } },
     async (request) => {
       const access = await courseAccess(request, request.params.id);
       const userId = getAuth(request).user.id;
@@ -591,7 +659,15 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         })
         .from(activities)
         .innerJoin(sections, eq(sections.id, activities.sectionId))
-        .where(and(eq(sections.courseId, access.course.id), eq(activities.type, 'file')))
+        // AP-STUDY-07A: main study documents only (optionally one of them, for its document page).
+        .where(
+          and(
+            eq(sections.courseId, access.course.id),
+            eq(activities.type, 'file'),
+            eq(activities.studyMain, true),
+            request.query.activityId ? eq(activities.id, request.query.activityId) : undefined,
+          ),
+        )
         .orderBy(asc(sections.position), asc(activities.position), asc(activities.id));
       // The same rules as each document's own page: students read approved, visible documents of open sections.
       const locked = await lockedSectionsFor(db, access);

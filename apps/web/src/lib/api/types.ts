@@ -53,6 +53,11 @@ export type StudyPackModuleState = Schemas['StudyPackProgress']['modules'][numbe
 export type StudyPackCourseSummary = Schemas['StudyPackCourseSummary'];
 export type StudyPackCourseSummaryItem = StudyPackCourseSummary['items'][number];
 export type StudyPackInsights = Schemas['StudyPackInsights'];
+// AP-STUDY-07A Administration › Study packs.
+export type StudyPackOverviewStatus = Schemas['StudyPackOverviewStatus'];
+export type StudyPackOverviewRow = Schemas['StudyPackOverviewRow'];
+export type StudyPackOverviewPage = Schemas['StudyPackOverviewPage'];
+export type StudyPackBatchResult = Schemas['StudyPackBatchResult'];
 export type LoginResponse = Schemas['LoginResponse'];
 export type MeResponse = Schemas['MeResponse'];
 export type CsrfTokenResponse = Schemas['CsrfTokenResponse'];

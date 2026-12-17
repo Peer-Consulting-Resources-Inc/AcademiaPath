@@ -197,6 +197,8 @@ export const activitySchema = {
     type: { type: 'string', enum: CONTENT_TYPES },
     position: { type: 'integer' },
     isVisible: { type: 'boolean' },
+    // AP-STUDY-07A: file activities only.
+    mainStudyDocument: { type: 'boolean' },
     title: { type: 'string' },
     content: contentSchema,
     review: {

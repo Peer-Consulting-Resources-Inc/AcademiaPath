@@ -311,16 +311,16 @@ describe('stakeholder walkthrough (AP-DEMO-01)', () => {
     await practice.getByText(/^Correct! That is exactly what the material says:/).waitFor();
     assert.match(await turns.first().innerText(), /no generative AI model is used/, 'the tutor says what it is');
 
+    // AP-STUDY-07A: the brief page still works (no longer linked from the document page); its locations open the
+    // document, which shows students its file, never the extracted text.
     const b = EN.documents.brief;
-    await page.goto(`${BASE}/courses/${ids.itil}/activities/${ids.itilDoc}`);
-    await settle(page);
-    await page.getByRole('link', { name: b.create }).click();
-    await page.waitForURL(/\/brief$/);
+    await page.goto(`${BASE}/courses/${ids.itil}/activities/${ids.itilDoc}/brief`);
     await settle(page);
     await page.getByText(b.badge, { exact: true }).waitFor();
     await page.getByRole('link', { name: b.openLocation('page 1') }).first().click();
     await page.waitForURL(new RegExp(`/activities/${ids.itilDoc}#segment-0$`));
-    await page.waitForFunction(() => document.activeElement?.id === 'segment-0');
+    await page.getByTestId('document-file').waitFor();
+    assert.equal(await page.locator('#segment-0').count(), 0);
     assert.deepEqual(await leaks(page, 'en'), []);
     await close(page);
   });

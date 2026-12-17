@@ -267,10 +267,9 @@ describe('production presentation (AP-042)', () => {
     const { en, es } = MESSAGES;
     assert.match(en.tutor.badge, /rule-based, no generative AI/);
     assert.match(es.tutor.badge, /basado en reglas, sin IA generativa/);
-    assert.match(en.documents.panel.mockLabel, /^Extractive summary — no generative AI$/);
-    assert.match(es.documents.panel.mockLabel, /^Resumen extractivo — sin IA generativa$/);
-    assert.match(en.documents.panel.explanation, /No AI model or external service is used/);
-    assert.match(es.documents.panel.explanation, /No se usa ningún modelo de IA ni servicio externo/);
+    // AP-STUDY-07A: the document page no longer shows the extractive summary; the study pack says what it is.
+    assert.match(en.studyPacks.label, /fixed rules, no generative AI/);
+    assert.match(es.studyPacks.label, /reglas fijas, sin IA generativa/);
     assert.match(en.documents.brief.badge, /not written by AI/);
     assert.match(es.documents.brief.badge, /no escrito por IA/);
     assert.match(en.documents.library.notice, /not scanned for malware: no malware scanning service is connected\. Upload only documents from trusted sources\./);
@@ -282,7 +281,7 @@ describe('production presentation (AP-042)', () => {
   });
 });
 
-describe('demo runbook (AP-FIX-01, AP-DEMO-06, AP-DEMO-07, AP-UI-02)', () => {
+describe('demo runbook (AP-FIX-01, AP-DEMO-06, AP-DEMO-07, AP-UI-02, AP-STUDY-07A)', () => {
   const runbook = () => readFileSync(path.join(ROOT, 'docs/demo-runbook.md'), 'utf8');
   it('names the teaching-session buttons exactly as the interface shows them', () => {
     const session = MESSAGES.en.communications.calendar.session;
@@ -298,9 +297,16 @@ describe('demo runbook (AP-FIX-01, AP-DEMO-06, AP-DEMO-07, AP-UI-02)', () => {
 
   it('quotes the "no generative AI" labels and the sidebar names exactly, and holds no password; the old runbook points to it', () => {
     const text = runbook();
-    for (const label of [MESSAGES.en.documents.panel.mockLabel, MESSAGES.en.documents.brief.badge, MESSAGES.es.documents.panel.mockLabel, MESSAGES.es.documents.brief.badge, MESSAGES.en.tutor.badge]) {
-      assert.ok(text.includes(label), `the runbook quotes "${label}"`);
+    for (const label of [MESSAGES.en.tutor.badge]) assert.ok(text.includes(label), `the runbook quotes "${label}"`);
+    // AP-STUDY-07A: the document page's new screens, named exactly as the Spanish interface shows them.
+    const flatText = text.replace(/\s+/g, ' ');
+    const es = MESSAGES.es;
+    assert.ok(flatText.includes(es.studyPacks.label), `the runbook quotes "${es.studyPacks.label}"`);
+    assert.ok(flatText.includes(`"**${es.documents.panel.comingSoon}**"`), `the runbook quotes "${es.documents.panel.comingSoon}"`);
+    for (const label of [es.documents.library.mainStudyDocument, es.studyPacks.sourceText.show, es.studyPacks.main.makeMain, es.studyPacks.admin.buildMissing, es.studyPacks.admin.stop, es.studyPacks.admin.resume, es.studyPacks.admin.retry, es.nav.studyPacksAdmin, MESSAGES.en.nav.studyPacksAdmin]) {
+      assert.ok(flatText.includes(`**${label}**`), `the runbook names **${label}**`);
     }
+    for (const gone of ['Crear guía de estudio', 'Resumen extractivo']) assert.ok(!text.includes(gone), `the runbook no longer shows "${gone}" on the document page`);
     for (const locale of ['en', 'es'] as const) {
       const nav = MESSAGES[locale].nav;
       // AP-UI-02: the course calendar and recordings are under "Live classes"; the student's grades link is "Grades".

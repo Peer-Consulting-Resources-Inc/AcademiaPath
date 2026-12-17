@@ -466,13 +466,16 @@ describe('course documents and mock summaries (PostgreSQL)', { skip: testServerU
   it('18. enrolled students read approved documents and download the original; no review data', async () => {
     assert.deepEqual(await listTitles('student', ids.courseA!, ids.introA!), ['Sistema de valor del servicio']);
     const detail = expectStatus(await call('student', 'GET', docUrl(ids.courseA!, ids.pdf!)), 200);
-    ids.studentSummary = JSON.stringify(detail.summary);
-    assert.deepEqual(Object.keys(detail).sort(), ['activityId', 'courseId', 'document', 'liveSummary', 'studyPack', 'summary']);
-    // AP-STUDY-02: without an approved study pack, students keep the extracted text and the summary.
+    assert.deepEqual(Object.keys(detail).sort(), ['activityId', 'courseId', 'document', 'liveSummary', 'mainStudyDocument', 'studyPack', 'summary']);
+    // AP-STUDY-07A: students never receive the extracted text or the summary on the document page (with or without a
+    // study pack); they open or download the original file.
     assert.equal(detail.studyPack, null);
-    assert.equal(detail.summary.revision, 1);
+    assert.equal(detail.summary, null);
     assert.equal(detail.liveSummary, null);
-    assert.equal(detail.document.segments.length, 2);
+    assert.deepEqual(detail.document.segments, []);
+    assert.equal(detail.document.extraction.segmentCount, 2);
+    // The approved summary (revision 1) as staff see it, to check later that it never changes.
+    ids.studentSummary = JSON.stringify(expectStatus(await call('instructor', 'GET', docUrl(ids.courseA!, ids.pdf!)), 200).liveSummary);
     const activity = expectStatus(await call('student', 'GET', activityUrl(ids.courseA!, ids.pdf!)), 200);
     assert.equal(activity.review, null);
     assert.equal(activity.liveVersion, null);
@@ -501,7 +504,8 @@ describe('course documents and mock summaries (PostgreSQL)', { skip: testServerU
     assert.equal(activity.liveVersion.content.summaryRevision, 1);
 
     const studentView = expectStatus(await call('student', 'GET', docUrl(ids.courseA!, ids.pdf!)), 200);
-    assert.equal(JSON.stringify(studentView.summary), ids.studentSummary, 'approved summary unchanged');
+    // AP-STUDY-07A: students never receive a summary on the document page; the approved revision stays the live one.
+    assert.equal(studentView.summary, null);
     assert.equal(expectStatus(await call('student', 'GET', activityUrl(ids.courseA!, ids.pdf!)), 200).content.summaryRevision, 1);
 
     const third = expectStatus(await call('reviewer', 'POST', `${docUrl(ids.courseA!, ids.pdf!)}/summaries`), 201);
@@ -516,10 +520,10 @@ describe('course documents and mock summaries (PostgreSQL)', { skip: testServerU
     assert.deepEqual(rows[0]!.points, JSON.parse(ids.studentSummary!).points, 'revision 1 never modified');
 
     await submit('instructor', ids.courseA!, ids.pdf!);
-    assert.equal(expectStatus(await call('student', 'GET', docUrl(ids.courseA!, ids.pdf!)), 200).summary.revision, 1);
+    assert.equal(expectStatus(await call('student', 'GET', activityUrl(ids.courseA!, ids.pdf!)), 200).content.summaryRevision, 1);
     expectStatus(await review('reviewer', ids.courseA!, ids.pdf!, { decision: 'approve' }), 200);
-    const after = expectStatus(await call('student', 'GET', docUrl(ids.courseA!, ids.pdf!)), 200);
-    assert.equal(after.summary.revision, 3);
+    assert.equal(expectStatus(await call('student', 'GET', activityUrl(ids.courseA!, ids.pdf!)), 200).content.summaryRevision, 3);
+    assert.equal(expectStatus(await call('student', 'GET', docUrl(ids.courseA!, ids.pdf!)), 200).summary, null);
   });
 
   it('19. documents in hidden sections are inaccessible to students even when approved', async () => {

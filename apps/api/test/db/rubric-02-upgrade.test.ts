@@ -24,7 +24,8 @@ describe('AP-RUBRIC-02 upgrade from 0041 (PostgreSQL)', { skip: testServerUrl ? 
   let before0042: Record<string, unknown[]> = {};
   const raw = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await database.pool.query(sql, params)).rows as T[];
   const snapshot = async () => ({
-    activities: await raw('SELECT * FROM activities ORDER BY id'),
+    // The columns of this migration's time (AP-STUDY-07A later adds study_main, false for existing rows).
+    activities: (await raw('SELECT * FROM activities ORDER BY id')).map(({ study_main: _main, ...row }) => row),
     submissions: await raw('SELECT * FROM assignment_submissions ORDER BY id'),
     scores: await raw('SELECT * FROM assignment_criterion_scores ORDER BY id'),
   });
@@ -69,7 +70,7 @@ describe('AP-RUBRIC-02 upgrade from 0041 (PostgreSQL)', { skip: testServerUrl ? 
   });
 
   it('applies 0042 on top of existing data, which stays unchanged', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 51, 'migrations 0000–0050');
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 52, 'migrations 0000–0051');
     assert.deepEqual(await snapshot(), before0042);
     assert.deepEqual(await raw('SELECT count(*)::int AS n FROM rubric_templates'), [{ n: 0 }]);
   });
@@ -107,7 +108,7 @@ describe('AP-RUBRIC-02 upgrade from 0041 (PostgreSQL)', { skip: testServerUrl ? 
     const shape = { columns: await columns(), constraints: await constraints(), indexes: await indexes(), scopes: await scopes() };
     const rows = await raw('SELECT * FROM rubric_templates ORDER BY id');
     await migrate(database.db, { migrationsFolder });
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 51);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 52);
     const statements = (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint');
     for (const statement of statements) await raw(statement);
     assert.deepEqual({ columns: await columns(), constraints: await constraints(), indexes: await indexes(), scopes: await scopes() }, shape);

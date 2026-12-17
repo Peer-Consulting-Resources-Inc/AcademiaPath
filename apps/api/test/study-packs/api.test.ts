@@ -75,9 +75,10 @@ describe('study packs API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
       headers: method !== 'GET' && current && options.csrf !== false ? { 'x-csrf-token': current.csrfToken } : {},
     });
   };
+  // AP-STUDY-07A: every upload here is made its section's main study document (the only kind with a study pack).
   const upload = (who: Person, data: Buffer, filename: string) => {
     const current = sessions.get(who)!;
-    const { payload, contentType } = multipartBody([{ name: 'file', filename, data }]);
+    const { payload, contentType } = multipartBody([{ name: 'mainStudyDocument', value: 'true' }, { name: 'file', filename, data }]);
     return app.inject({
       method: 'POST',
       url: `/api/v1/courses/${ids.course}/sections/${ids.section}/documents`,
@@ -362,6 +363,10 @@ describe('study packs API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
 
   it('rate limits match the existing practice endpoints (checks) and bound rebuilds per person', async () => {
     assert.deepEqual(STUDY_PACK_CHECK_RATE_LIMIT, { max: 120, timeWindow: 60_000 });
+    // AP-STUDY-07A: the uploads above became the section's main document; making the first one main again brings its
+    // approved pack back for students (no new build).
+    const back = expectStatus(await call('instructor', 'POST', `/courses/${ids.course}/activities/${ids.activity}/document/main`), 200);
+    assert.deepEqual([back.mainStudyDocument, back.live.revision], [true, 3]);
     const url = `${pack()}/student/questions/${ids.keptQuestion}/check`;
     let limited = 0;
     for (let index = 0; index < STUDY_PACK_CHECK_RATE_LIMIT.max + 5; index += 1) if ((await call('student', 'POST', url, { payload: { choice: 0 } })).statusCode === 429) limited += 1;

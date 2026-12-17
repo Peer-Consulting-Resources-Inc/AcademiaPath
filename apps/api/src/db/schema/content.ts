@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { primaryId, timestamps } from './columns.js';
 import { courses } from './courses.js';
 import { activityReviewStatusEnum, activityTypeEnum } from './enums.js';
@@ -100,11 +100,18 @@ export const activities = pgTable(
     approvedByUserId: uuid('approved_by_user_id').references(() => users.id, { onDelete: 'restrict' }),
     /** Optional resource folder (same section; reading activities only). Organization, not reviewed content. */
     folderId: uuid('folder_id'),
+    /**
+     * AP-STUDY-07A: the section's main study document (`file` activities only; at most one per section). Only a main
+     * document gets a study pack, and students only see the pack of a main document. Organization, not reviewed content.
+     */
+    studyMain: boolean('study_main').notNull().default(false),
     ...timestamps(),
   },
   (t) => [
     index('activities_section_id_position_idx').on(t.sectionId, t.position),
     index('activities_folder_id_idx').on(t.folderId),
+    uniqueIndex('activities_one_study_main_idx').on(t.sectionId).where(sql`${t.studyMain}`),
+    check('activities_study_main_type_check', sql`NOT ${t.studyMain} OR ${t.type} = 'file'`),
     foreignKey({
       name: 'activities_folder_fk',
       columns: [t.folderId, t.sectionId],

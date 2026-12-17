@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.56.0
+  version: 0.57.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -629,6 +629,149 @@ paths:
                 $ref: "#/components/schemas/MyProgressList"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/study-packs:
+    get:
+      operationId: listStudyPackOverview
+      summary: Every main study document and its study pack (Administration › Study packs)
+      description: |
+        AP-STUDY-07A. Administrators only (403 `FORBIDDEN` for everyone else). One row per main study document across
+        all courses, in course and section order: its course, section and document, the status of its study pack
+        (`none`, `draft`, `submitted` = in review, `approved` or `failed`: the working revision's status, else
+        `approved` when only an approved one exists), the generator version, and whether the pack is `outdated` (made
+        by an older generator version than the current one). `counts` cover every row of the course filter (any
+        status), so the page can show how many packs are missing or outdated.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Only rows with this pack status.
+          schema:
+            $ref: "#/components/schemas/StudyPackOverviewStatus"
+        - name: courseId
+          in: query
+          required: false
+          description: Only this course's main documents.
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: A page of main study documents.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackOverviewPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/study-packs/batches:
+    post:
+      operationId: runStudyPackBatch
+      summary: Build the next few missing or outdated study packs
+      description: |
+        AP-STUDY-07A. Administrators only. Builds study pack drafts, a few per request, from the documents' stored
+        extracted text (documents uploaded before AP-STUDY-01 have no layout hints, so the text-only rules apply).
+        `missing` builds a draft for main documents that have no study pack; `outdated` builds a new draft for packs
+        made by an older generator version (their approved pack stays live until the new draft is approved; a pack
+        waiting for review is skipped). Each build has the usual build time limit, and a request starts another build
+        only while one more fits in the upload time budget, so call it again (the page does, with a progress bar)
+        until `remaining` is 0; stopping between calls and calling again later resumes. A failed build is stored as a
+        `failed` revision and is not tried again by a batch (see `POST /study-packs/{activityId}/retry`). Approval
+        stays per pack, as for any study pack. Audited per document as `study_pack.built` or `study_pack.regenerated`.
+        Rate limited per person (`429`).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackBatchRequest"
+      responses:
+        "200":
+          description: What this request built, and how many documents are left.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackBatchResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/study-packs/{activityId}/retry:
+    post:
+      operationId: retryStudyPackBuild
+      summary: Build one main document's study pack again (Retry)
+      description: |
+        AP-STUDY-07A. Administrators only. Builds a new draft for this main study document (usually after a failed
+        build), replacing its `draft` or `failed` working revision; a pack waiting for review answers
+        `409 INVALID_REVIEW_STATE`, and a document that is not a section's main study document `404`. Send no request
+        body. Audited as `study_pack.built` or `study_pack.regenerated`. Rate limited per person like batches (`429`).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "201":
+          description: The document's row after the build (`draft`, or `failed` with its reason).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackOverviewRow"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/audit-log:
     get:
       operationId: listAuditLog
@@ -3202,6 +3345,13 @@ paths:
         `no_text`; no OCR is performed. The new `file` activity is a `draft`. Audited as
         `activity.created`, `document.uploaded` and `document.summary_generated`.
 
+        Main study document (AP-STUDY-07A): a section has at most one main study document, the only document that gets
+        a study pack. The optional `mainStudyDocument` field (`true` or `false`, before the file part) chooses; without
+        it, the upload becomes the main study document when its section has none. A main upload gets its study pack
+        draft built right away (audited as `study_pack.built`); when it replaces the section's previous main document
+        (audited as `study_pack.main_document_set`), that document's pack stays stored but is no longer shown to
+        students. Other uploads are plain materials: no study pack is built.
+
         When the storage directory is missing (or, with `DOCUMENT_STORAGE_MOUNT_CHECK=enforce`, storage is not ready;
         see `GET /api/v1/system/storage`), or the file cannot be stored, the upload is refused with
         `503 DOCUMENT_STORAGE_UNAVAILABLE` and nothing is created.
@@ -3294,13 +3444,14 @@ paths:
   /api/v1/courses/{id}/activities/{activityId}/document:
     get:
       operationId: getActivityDocument
-      summary: Read a document's metadata, extracted text and summary
+      summary: Read a document's metadata (and, for staff, its extracted text and summary)
       description: |
-        For a `file` activity. Staff receive the working copy: the document, its current summary
-        revision and, once approved, the approved summary as `liveSummary`. Students receive only
-        the approved document and the approved summary revision of approved, visible documents in
-        visible sections of published courses they are enrolled in (`liveSummary` is null); never
-        drafts, pending revisions or review comments. Anything else responds `404`.
+        For a `file` activity. Staff receive the working copy: the document with its extracted text, its current
+        summary revision and, once approved, the approved summary as `liveSummary`. Students receive only the approved
+        document of approved, visible documents in visible sections of published courses they are enrolled in, and
+        never its extracted text or summary (AP-STUDY-07A: `segments` is empty and `summary` and `liveSummary` are
+        null); never drafts, pending revisions or review comments. `studyPack` names the approved study pack students
+        read, only for the section's main study document. Anything else responds `404`.
         Students receive `403 SECTION_LOCKED` (without content) while a section prerequisite locks the activity's section.
       tags:
         - Documents
@@ -3554,6 +3705,43 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/activities/{activityId}/document/main:
+    post:
+      operationId: setMainStudyDocument
+      summary: Make a document its section's main study document
+      description: |
+        AP-STUDY-07A. Requires `content.edit` or the administrator role. Makes this `file` activity its section's main
+        study document (the only one with a study pack); the section's previous main document becomes a plain
+        material, and its study pack stays stored but is no longer shown to students. When this document has no study
+        pack yet, a draft is built from its stored extracted text (the approved pack of a document that had one stays
+        live). Making the current main document main again changes nothing. Send no request body. Rate limited per
+        person like building (`429`). Audited as `study_pack.main_document_set` (and `study_pack.built` for a build).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200":
+          description: This document is the section's main study document; its study pack as staff see it.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStaffView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/courses/{id}/activities/{activityId}/study-pack/build:
     post:
       operationId: buildStudyPack
@@ -3565,7 +3753,8 @@ paths:
         pages (or slides) that the cleaning rules removed and staff want kept; when omitted, the current working
         revision's restored pages are kept. A failed build is stored as a `failed` revision with its reason and
         never affects the document. The approved revision stays live. Rate limited per person (`429`). Audited as
-        `study_pack.regenerated`.
+        `study_pack.regenerated`. AP-STUDY-07A: only the section's main study document gets a study pack; for any other
+        document this answers `409 STUDY_PACK_NOT_MAIN_DOCUMENT`.
       tags:
         - Study packs
       security:
@@ -3988,13 +4177,21 @@ paths:
       description: |
         For each approved study pack of a document the caller may read (students: approved, visible documents of open
         sections), the caller's own module states, sections read, flashcards due now and where to continue. Used by the
-        home page and the course home. Nobody else's progress is ever returned.
+        home page and the course home. Nobody else's progress is ever returned. AP-STUDY-07A: only the packs of main
+        study documents; `activityId` narrows the summary to one document (its document page).
       tags:
         - Study packs
       security:
         - sessionCookie: []
       parameters:
         - $ref: "#/components/parameters/CourseId"
+        - name: activityId
+          in: query
+          required: false
+          description: AP-STUDY-07A only this document's study pack.
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: The caller's study pack summaries.
@@ -11735,6 +11932,11 @@ components:
           minimum: 0
         isVisible:
           type: boolean
+        mainStudyDocument:
+          type: boolean
+          description: |
+            AP-STUDY-07A, `file` activities only (absent for other types): whether this document is its section's main
+            study document, the one with a study pack. Other documents are plain materials.
         title:
           type: string
         content:
@@ -11925,6 +12127,13 @@ components:
           type: string
           maxLength: 200
           description: Optional display title (send before `file`). Defaults to the file name without its extension.
+        mainStudyDocument:
+          type: string
+          enum: ["true", "false"]
+          description: |
+            AP-STUDY-07A (send before `file`): `true` makes the upload the section's main study document (the one with
+            a study pack), replacing the current one; `false` keeps it a plain material. Without it, the upload becomes
+            the main study document only when the section has none.
         file:
           type: string
           contentMediaType: application/octet-stream
@@ -12729,10 +12938,12 @@ components:
       description: |
         Staff: the working document and summary revision, plus the approved summary as `liveSummary`
         (null until approved). Students: the approved document and summary; `liveSummary` is null.
-        AP-STUDY-02: `studyPack` is the approved study pack of the approved document (null when there is none). When
-        it is set, students read the pack in the reader instead: their `document.segments` is empty and `summary` is
-        null (the original file stays downloadable). Staff always get the text and summaries.
-      required: [activityId, courseId, studyPack, document, summary, liveSummary]
+        AP-STUDY-02: `studyPack` is the approved study pack of the approved document (null when there is none).
+        AP-STUDY-07A: only the section's main study document (`mainStudyDocument`) has a study pack students see;
+        other documents are plain materials (`studyPack` is null). Students never receive the extracted text or the
+        summary here (`document.segments` is empty, `summary` and `liveSummary` are null); they open or download the
+        original file. Staff always get the text and summaries.
+      required: [activityId, courseId, mainStudyDocument, studyPack, document, summary, liveSummary]
       additionalProperties: false
       properties:
         activityId:
@@ -12741,6 +12952,9 @@ components:
         courseId:
           type: string
           format: uuid
+        mainStudyDocument:
+          type: boolean
+          description: AP-STUDY-07A whether this is its section's main study document.
         studyPack:
           oneOf:
             - type: object
@@ -13324,7 +13538,7 @@ components:
             - type: "null"
     StudyPackStaffView:
       type: object
-      required: [activityId, documentId, working, live, permissions]
+      required: [activityId, documentId, mainStudyDocument, working, live, permissions]
       additionalProperties: false
       properties:
         activityId:
@@ -13333,6 +13547,11 @@ components:
         documentId:
           type: string
           format: uuid
+        mainStudyDocument:
+          type: boolean
+          description: |
+            AP-STUDY-07A whether this is its section's main study document. Only a main document gets a study pack and
+            students only see a main document's pack; the revisions of a former main document stay listed here.
         working:
           oneOf:
             - $ref: "#/components/schemas/StudyPackRevision"
@@ -13863,6 +14082,193 @@ components:
           type: integer
         bestPracticePercent:
           type: [integer, "null"]
+    StudyPackOverviewStatus:
+      type: string
+      enum: [none, draft, submitted, approved, failed]
+      description: |
+        AP-STUDY-07A pack status of a main study document: `none` (no pack yet), `draft`, `submitted` (in review),
+        `approved` or `failed` (the working revision's status, else `approved` when only an approved revision exists).
+    StudyPackOverviewRow:
+      type: object
+      required: [activityId, documentId, course, section, title, fileName, status, revision, generatorVersion, outdated, live, failure, updatedAt]
+      additionalProperties: false
+      properties:
+        activityId:
+          type: string
+          format: uuid
+        documentId:
+          type: string
+          format: uuid
+        course:
+          type: object
+          required: [id, code, title]
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              format: uuid
+            code:
+              type: string
+            title:
+              type: string
+        section:
+          type: object
+          required: [id, title]
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              format: uuid
+            title:
+              type: string
+        title:
+          type: string
+          description: The document's working title.
+        fileName:
+          type: string
+        status:
+          $ref: "#/components/schemas/StudyPackOverviewStatus"
+        revision:
+          type: [integer, "null"]
+          description: The revision the status is about (null for `none`).
+        generatorVersion:
+          type: [string, "null"]
+          description: Generator version of that revision (for example `1.2.0`; null for `none`).
+        outdated:
+          type: boolean
+          description: The pack (the working draft or review, else the approved one) was made by an older generator version.
+        live:
+          oneOf:
+            - type: object
+              description: The approved revision students see, when there is one.
+              required: [revision, generatorVersion]
+              additionalProperties: false
+              properties:
+                revision:
+                  type: integer
+                generatorVersion:
+                  type: string
+            - type: "null"
+        failure:
+          oneOf:
+            - type: object
+              required: [code, message]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                message:
+                  type: string
+            - type: "null"
+        updatedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When that revision last changed (null for `none`).
+    StudyPackOverviewPage:
+      type: object
+      required: [items, total, page, pageSize, generatorVersion, counts, courses]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackOverviewRow"
+        total:
+          type: integer
+          minimum: 0
+          description: Rows matching the filters.
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+        generatorVersion:
+          type: string
+          description: The current generator version; packs made by an older one are `outdated`.
+        counts:
+          type: object
+          description: Rows of the course filter (any status) per status, plus how many are outdated.
+          required: [none, draft, submitted, approved, failed, outdated]
+          additionalProperties: false
+          properties:
+            none: { type: integer, minimum: 0 }
+            draft: { type: integer, minimum: 0 }
+            submitted: { type: integer, minimum: 0 }
+            approved: { type: integer, minimum: 0 }
+            failed: { type: integer, minimum: 0 }
+            outdated: { type: integer, minimum: 0 }
+        courses:
+          type: array
+          description: Every course that has a main study document, for the course filter.
+          items:
+            type: object
+            required: [id, code, title]
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                format: uuid
+              code:
+                type: string
+              title:
+                type: string
+    StudyPackBatchRequest:
+      type: object
+      required: [mode]
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [missing, outdated]
+        courseId:
+          type: string
+          format: uuid
+          description: Only this course's main documents.
+    StudyPackBatchResult:
+      type: object
+      required: [mode, processed, remaining]
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [missing, outdated]
+        processed:
+          type: array
+          items:
+            type: object
+            required: [activityId, courseId, title, outcome, revision, failure]
+            additionalProperties: false
+            properties:
+              activityId:
+                type: string
+                format: uuid
+              courseId:
+                type: string
+                format: uuid
+              title:
+                type: string
+              outcome:
+                type: string
+                enum: [draft, failed, skipped]
+                description: "`skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt)."
+              revision:
+                type: [integer, "null"]
+              failure:
+                oneOf:
+                  - type: object
+                    required: [code, message]
+                    additionalProperties: false
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                  - type: "null"
+        remaining:
+          type: integer
+          minimum: 0
+          description: Documents of this mode (and course filter) still to build after this request.
     StudyPackCourseSummary:
       type: object
       description: |
@@ -17249,6 +17655,7 @@ components:
         - study_pack.approved
         - study_pack.built
         - study_pack.edited
+        - study_pack.main_document_set
         - study_pack.regenerated
         - study_pack.returned
         - study_pack.submitted

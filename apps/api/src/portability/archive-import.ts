@@ -39,6 +39,7 @@ import { ApiProblem } from '../http/errors.js';
 import { readCourseArchive, type ArchiveValidationReport, type ValidatedArchive } from './archive-validation.js';
 import { analyzePackage, type ImportPreview, type PlannedActivity, type VersionPreference } from './course-import.js';
 import { reconstructCourse } from './course-reconstruct.js';
+import { assignMainDocuments } from '../study-packs/main-document.js';
 
 export type ArchiveImportDeps = {
   db: Database;
@@ -347,6 +348,8 @@ export async function importCourseArchive(deps: ArchiveImportDeps, input: Archiv
           },
         });
       })) as ArchiveImportResult['created'];
+      // AP-STUDY-07A: each restored section with documents gets a main study document (the most recent one with text).
+      await assignMainDocuments(tx, course.id);
       // Metadata only: no storage keys and no extracted text in the append-only audit log.
       await recordAuditAs(tx, input.actor, {
         action: 'course.imported',

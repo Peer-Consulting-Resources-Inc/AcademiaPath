@@ -61,7 +61,7 @@ export function CourseStudyPacks({ courseId }: { courseId: string }) {
   );
 }
 
-function StudyPackOverview({ courseId, item }: { courseId: string; item: StudyPackCourseSummaryItem }) {
+export function StudyPackOverview({ courseId, item }: { courseId: string; item: StudyPackCourseSummaryItem }) {
   const { t } = useLocale();
   const h = t.studyPacks.home;
   const percent = item.moduleCount ? Math.round((item.masteredCount / item.moduleCount) * 100) : 0;

@@ -487,7 +487,8 @@ describe('study brief API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
     assert.deepEqual([body.title, body.version, body.generator], ['Service value chain overview', 'approved', { id: 'study-brief-v1', mode: 'extractive' }]);
     assert.equal(body.brief.status, 'complete');
     assert.equal(body.brief.language.primary, 'en');
-    const segments = (ok(await call('student', 'GET', `/courses/${ids.courseA}/activities/${ids.pdf}/document`)) as { document: { segments: DocumentSegment[] } }).document.segments;
+    // AP-STUDY-07A: students no longer receive the extracted text on the document page; staff read the same (approved) document.
+    const segments = (ok(await call('instructor', 'GET', `/courses/${ids.courseA}/activities/${ids.pdf}/document`)) as { document: { segments: DocumentSegment[] } }).document.segments;
     assertGrounded(body.brief, segments);
     assert.deepEqual(body.brief.concepts.map((c) => [c.term, c.ref.label]), [['service value chain', 'Page 1']]);
     assert.deepEqual(Object.keys(body.document).sort(), ['extraction', 'fileName', 'format', 'id']);
@@ -604,8 +605,9 @@ describe('study brief API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
   });
 
   it('22. the guided tutor and the document summary keep working with the same documents', async () => {
-    const detail = ok(await call('student', 'GET', `/courses/${ids.courseA}/activities/${ids.pdf}/document`));
-    assert.equal(detail.summary.status, 'ready');
+    // AP-STUDY-07A: the summary is still made and kept (staff see it); students no longer receive it on the document page.
+    assert.equal(ok(await call('instructor', 'GET', `/courses/${ids.courseA}/activities/${ids.pdf}/document`)).summary.status, 'ready');
+    assert.equal(ok(await call('student', 'GET', `/courses/${ids.courseA}/activities/${ids.pdf}/document`)).summary, null);
     const tutor = ok(await call('student', 'POST', `/courses/${ids.courseA}/tutor/guide`, { payload: { action: 'explain', language: 'en', activityId: ids.pdf } }));
     assert.equal(tutor.grounding, 'grounded');
     assert.match(tutor.blocks.find((b: { kind: string }) => b.kind === 'quote').text, /service value chain/i);

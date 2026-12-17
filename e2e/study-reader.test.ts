@@ -86,14 +86,19 @@ after(async () => {
 });
 
 describe('study pack reader (AP-STUDY-02)', () => {
-  it('students open the reader from the document page, which no longer shows the raw text or the old summary', async () => {
+  it('students open the reader from the document page, which never shows the raw text or the old summary', async () => {
     const { page, external } = await open('student', documentPath());
     const entry = page.getByTestId('study-pack-entry');
     await entry.getByText(EN.label, { exact: true }).waitFor();
-    assert.equal(await page.getByRole('heading', { name: MESSAGES.en.documents.panel.extractedText }).count(), 0);
-    assert.equal(await page.getByRole('heading', { name: MESSAGES.en.documents.panel.summary }).count(), 0);
-    await entry.getByRole('link', { name: EN.reader.openReader }).click();
-    await page.waitForURL(/\/study/);
+    // AP-STUDY-07A: the document's file, and its study pack (modules, states, Start/Continue); never the extracted text.
+    await page.getByTestId('document-file').waitFor();
+    assert.equal(await page.getByTestId('study-pack-source').count(), 0);
+    assert.equal(await page.locator('[id^="segment-"]').count(), 0);
+    assert.ok(await entry.locator('[data-module]').count() > 0, 'the modules with their states');
+    // Start opens the reader at the first section (Continue: where the student left off); the reader's own home follows.
+    assert.match((await entry.getByTestId('study-pack-continue').getAttribute('href')) ?? '', /\/study\?section=m1s1$/);
+    await page.goto(`${BASE}${readerPath()}`);
+    await page.waitForURL(/\/study$/);
     await settle(page);
     assert.equal(await page.locator('main h1').innerText(), 'Lighthouse handbook');
     await page.getByTestId('reader-top-bar').waitFor();
@@ -217,9 +222,13 @@ describe('study pack reader (AP-STUDY-02)', () => {
     await page.context().close();
   });
 
-  it('staff keep the extracted text and summary, open the reader and preview a new draft', async () => {
+  it('staff check the pack against the source text (closed by default), open the reader and preview a new draft', async () => {
     const { page } = await open('instructor', documentPath());
-    await page.getByRole('heading', { name: MESSAGES.en.documents.panel.extractedText }).waitFor();
+    const source = page.getByTestId('study-pack-source');
+    await source.waitFor();
+    assert.equal(await source.getAttribute('open'), null, 'closed by default');
+    await source.getByText(EN.sourceText.show).click();
+    await source.locator('#segment-0').waitFor();
     await page.getByTestId('study-pack-panel').getByRole('link', { name: EN.reader.previewApproved }).waitFor();
     await page.context().close();
     // A new draft can be previewed in the reader; nothing is saved from the preview.

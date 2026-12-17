@@ -168,6 +168,8 @@ function adminSections(t: Messages): NavSection[] {
         { href: '/admin', label: t.nav.adminOverview, exact: true },
         { href: '/admin/integrations', label: t.nav.integrations },
         { href: '/admin/audit-log', label: t.nav.auditLog },
+        // AP-STUDY-07A: every main study document's pack, with the batches that build missing and outdated ones.
+        { href: '/admin/study-packs', label: t.nav.studyPacksAdmin },
       ],
     },
   ];

@@ -170,12 +170,7 @@ function LessonContent({ courseId, activityId, user }: { courseId: string; activ
       ) : null}
 
       {activity.type === 'file' ? (
-        <DocumentPanel
-          courseId={courseId}
-          activity={activity}
-          canRefresh={abilities.edit && activity.review !== null && activity.review.status !== 'submitted'}
-          onChanged={() => void load()}
-        />
+        <DocumentPanel courseId={courseId} activity={activity} onChanged={() => void load()} />
       ) : (
         <Card as="article" padding="lg" aria-label={isQuiz ? v.quizDetails : v.lessonContent}>
           <ContentBody activity={activity} />
@@ -275,7 +270,7 @@ function StaffPanel({
   }, [questionsVersion, clearResult]);
 
   const status = review.status;
-  // Documents change through upload and "Refresh summary" (DocumentPanel), not the text editor.
+  // Documents change through upload (and the main study document choice in DocumentPanel), not the text editor.
   const canEdit = abilities.edit && status !== 'submitted' && activity.type !== 'file';
   const canSubmit = abilities.edit && (status === 'draft' || status === 'returned');
   const canReview = abilities.review && status === 'submitted';

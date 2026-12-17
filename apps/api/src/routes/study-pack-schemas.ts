@@ -80,9 +80,10 @@ const revision = strict(
   },
 );
 
-export const studyPackStaffViewSchema = strict(['activityId', 'documentId', 'working', 'live', 'permissions'], {
+export const studyPackStaffViewSchema = strict(['activityId', 'documentId', 'mainStudyDocument', 'working', 'live', 'permissions'], {
   activityId: uuid,
   documentId: uuid,
+  mainStudyDocument: { type: 'boolean' },
   working: nullable(revision),
   live: nullable(revision),
   permissions: strict(['edit', 'submit', 'review', 'insights'], { edit: { type: 'boolean' }, submit: { type: 'boolean' }, review: { type: 'boolean' }, insights: { type: 'boolean' } }),
@@ -407,3 +408,78 @@ export const studyPackInsightsSchema = strict(['activityId', 'revision', 'langua
     }),
   },
 });
+
+/** AP-STUDY-07A: `GET /courses/:id/study-packs/me?activityId=` (one document's summary, for its document page). */
+export const studyPackCourseSummaryQuerySchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { activityId: uuid },
+} as const;
+
+// ---- AP-STUDY-07A Administration › Study packs ----
+
+export const OVERVIEW_STATUSES = ['none', 'draft', 'submitted', 'approved', 'failed'] as const;
+export type OverviewStatus = (typeof OVERVIEW_STATUSES)[number];
+const failure = nullable(strict(['code', 'message'], { code: { type: 'string' }, message: { type: 'string' } }));
+const courseRef = strict(['id', 'code', 'title'], { id: uuid, code: { type: 'string' }, title: { type: 'string' } });
+
+export const studyPackOverviewQuerySchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    status: { type: 'string', enum: OVERVIEW_STATUSES },
+    courseId: uuid,
+    page: { type: 'integer', minimum: 1, maximum: 10000, default: 1 },
+    pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+  },
+} as const;
+
+export const studyPackOverviewRowSchema = strict(
+  ['activityId', 'documentId', 'course', 'section', 'title', 'fileName', 'status', 'revision', 'generatorVersion', 'outdated', 'live', 'failure', 'updatedAt'],
+  {
+    activityId: uuid,
+    documentId: uuid,
+    course: courseRef,
+    section: strict(['id', 'title'], { id: uuid, title: { type: 'string' } }),
+    title: { type: 'string' },
+    fileName: { type: 'string' },
+    status: { type: 'string', enum: OVERVIEW_STATUSES },
+    revision: { type: ['integer', 'null'] },
+    generatorVersion: { type: ['string', 'null'] },
+    outdated: { type: 'boolean' },
+    live: nullable(strict(['revision', 'generatorVersion'], { revision: { type: 'integer' }, generatorVersion: { type: 'string' } })),
+    failure,
+    updatedAt: { type: ['string', 'null'], format: 'date-time' },
+  },
+);
+
+const count = { type: 'integer', minimum: 0 } as const;
+export const studyPackOverviewPageSchema = strict(['items', 'total', 'page', 'pageSize', 'generatorVersion', 'counts', 'courses'], {
+  items: { type: 'array', items: studyPackOverviewRowSchema },
+  total: count,
+  page: { type: 'integer', minimum: 1 },
+  pageSize: { type: 'integer', minimum: 1 },
+  generatorVersion: { type: 'string' },
+  counts: strict(['none', 'draft', 'submitted', 'approved', 'failed', 'outdated'], { none: count, draft: count, submitted: count, approved: count, failed: count, outdated: count }),
+  courses: { type: 'array', items: courseRef },
+});
+
+export const studyPackBatchRequestSchema = strict(['mode'], { mode: { type: 'string', enum: ['missing', 'outdated'] }, courseId: uuid });
+
+export const studyPackBatchResultSchema = strict(['mode', 'processed', 'remaining'], {
+  mode: { type: 'string', enum: ['missing', 'outdated'] },
+  processed: {
+    type: 'array',
+    items: strict(['activityId', 'courseId', 'title', 'outcome', 'revision', 'failure'], {
+      activityId: uuid,
+      courseId: uuid,
+      title: { type: 'string' },
+      outcome: { type: 'string', enum: ['draft', 'failed', 'skipped'] },
+      revision: { type: ['integer', 'null'] },
+      failure,
+    }),
+  },
+  remaining: count,
+});
+
+export const studyPackActivityParamsSchema = strict(['activityId'], { activityId: uuid });
