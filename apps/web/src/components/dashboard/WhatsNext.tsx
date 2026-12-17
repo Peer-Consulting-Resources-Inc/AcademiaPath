@@ -8,6 +8,7 @@ import { useLocale } from '@/components/i18n/LocaleProvider';
 import { Icon, type IconName } from '@/components/layout/Heritage';
 import { useSession } from '@/components/session/SessionProvider';
 import { continueHref } from '@/components/study/CourseStudyPacks';
+import { nextLiveClass } from './nextLiveClass';
 import { studyHref } from '@/components/study/chrome';
 import { buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -72,11 +73,7 @@ export function WhatsNext({ courses }: { courses: Course[] }) {
     );
   }
   const { calendar, packs, partial } = state.data;
-  const nextClass =
-    calendar?.events
-      // Course events are the course's live classes (the course navigation's "Live classes"); institution events are not.
-      .filter((event) => event.scope === 'course' && event.status !== 'cancelled' && joinPhase(event, now) !== 'ended')
-      .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0] ?? null;
+  const nextClass = calendar ? nextLiveClass(calendar.events, now) : null;
   const joinUrl = nextClass?.session?.joinUrl?.startsWith('https://') ? nextClass.session.joinUrl : null;
   const joinOpen = nextClass ? joinPhase(nextClass, now) === 'open' : false;
   const nextDue = calendar?.dueDates.filter((due) => Date.parse(due.dueAt) >= now.getTime()).sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0] ?? null;
@@ -94,27 +91,24 @@ export function WhatsNext({ courses }: { courses: Course[] }) {
         <p className="mt-1 text-sm text-slate-600">{w.intro}</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Tile icon="calendar" title={w.nextClass} testId="next-class">
-          {nextClass ? (
-            <>
-              <p className="font-medium break-words text-slate-900">{nextClass.title}</p>
-              <p className="text-xs text-slate-500">
-                {nextClass.course?.code ? `${nextClass.course.code} · ` : ''}
-                {formatEventWhen(nextClass, locale, t.communications.calendar.allDay)}
-              </p>
-              {joinUrl && joinOpen ? (
-                <a href={joinUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses({ size: 'sm' })} data-join-class>
-                  {isGoogleMeet(joinUrl) ? s.joinMeet : s.join}
-                  <span className="sr-only"> {s.external}</span>
-                </a>
-              ) : joinUrl ? (
-                <p className="text-xs text-slate-500">{nextClass.allDay ? s.joinLaterAllDay : s.joinLater}</p>
-              ) : null}
-            </>
-          ) : (
-            <p className="text-sm text-slate-600">{w.noClass}</p>
-          )}
-        </Tile>
+        {/* AP-UI-05: teaching sessions only; with none coming up, no tile. */}
+        {nextClass ? (
+          <Tile icon="calendar" title={w.nextClass} testId="next-class">
+            <p className="font-medium break-words text-slate-900">{nextClass.title}</p>
+            <p className="text-xs text-slate-500">
+              {nextClass.course?.code ? `${nextClass.course.code} · ` : ''}
+              {formatEventWhen(nextClass, locale, t.communications.calendar.allDay)}
+            </p>
+            {joinUrl && joinOpen ? (
+              <a href={joinUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses({ size: 'sm' })} data-join-class>
+                {isGoogleMeet(joinUrl) ? s.joinMeet : s.join}
+                <span className="sr-only"> {s.external}</span>
+              </a>
+            ) : joinUrl ? (
+              <p className="text-xs text-slate-500">{nextClass.allDay ? s.joinLaterAllDay : s.joinLater}</p>
+            ) : null}
+          </Tile>
+        ) : null}
         <Tile icon="document" title={w.nextDeadline} testId="next-deadline">
           {nextDue && calendar ? (
             <>

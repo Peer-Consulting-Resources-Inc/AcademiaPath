@@ -43,6 +43,7 @@ const en = {
     appName: 'AcademiaPath',
     loading: 'Loading…',
     retry: 'Try again',
+    moreInfo: 'More information',
     chooseFile: 'Choose file',
     noFileChosen: 'No file chosen',
     open: 'Open',
@@ -240,9 +241,8 @@ const en = {
     // AP-STUDY-04: the student home's "What's next".
     whatsNext: {
       heading: 'What’s next',
-      intro: 'Your next live class, your next deadline and your study packs, across your courses.',
+      intro: 'Your next steps across all your courses.',
       nextClass: 'Next live class',
-      noClass: 'No live class in the next two weeks.',
       nextDeadline: 'Next deadline',
       noDeadline: 'Nothing due in the next two weeks.',
       flashcards: 'Flashcards due today',
@@ -617,6 +617,7 @@ const es: Messages = {
     appName: 'AcademiaPath',
     loading: 'Cargando…',
     retry: 'Reintentar',
+    moreInfo: 'Más información',
     chooseFile: 'Elegir archivo',
     noFileChosen: 'Ningún archivo seleccionado',
     open: 'Abrir',
@@ -812,9 +813,8 @@ const es: Messages = {
     recentActivity: 'Actividad reciente',
     whatsNext: {
       heading: 'Lo que sigue',
-      intro: 'Tu próxima clase en vivo, tu próximo plazo y tus paquetes de estudio, en todos tus cursos.',
+      intro: 'Tus próximos pasos en todos tus cursos.',
       nextClass: 'Próxima clase en vivo',
-      noClass: 'No hay clases en vivo en las próximas dos semanas.',
       nextDeadline: 'Próximo plazo',
       noDeadline: 'Nada vence en las próximas dos semanas.',
       flashcards: 'Tarjetas para hoy',

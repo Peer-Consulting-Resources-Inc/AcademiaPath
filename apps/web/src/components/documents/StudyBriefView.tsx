@@ -7,6 +7,7 @@ import { RequireAuth } from '@/components/session/RequireAuth';
 import { useSession } from '@/components/session/SessionProvider';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
+import { InfoPopover } from '@/components/ui/InfoPopover';
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -118,11 +119,15 @@ function BriefContent({ courseId, activityId }: { courseId: string; activityId: 
           <h1 className="text-[1.75rem] leading-tight font-semibold break-words text-brand-600 sm:text-[2.1rem]">
             {b.heading}: <span className="text-slate-800">{data.title}</span>
           </h1>
-          <Badge tone="warning" wrap>
-            {b.badge}
-          </Badge>
+          <span className="flex items-center gap-2">
+            <Badge tone="warning" wrap>
+              {b.badge}
+            </Badge>
+            {/* AP-UI-05: students get how the brief is made on demand; staff keep it on the page. */}
+            {course.viewerRole === 'student' ? <InfoPopover>{b.explanation}</InfoPopover> : null}
+          </span>
         </div>
-        <p className="mt-2 max-w-3xl text-sm text-slate-600">{b.explanation}</p>
+        {course.viewerRole === 'student' ? null : <p className="mt-2 max-w-3xl text-sm text-slate-600">{b.explanation}</p>}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Link href={documentHref} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
             {b.backToDocument}

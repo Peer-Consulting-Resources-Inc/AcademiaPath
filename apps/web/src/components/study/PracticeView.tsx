@@ -152,9 +152,8 @@ function Practice({
           {p.heading}
         </h1>
         <p className="text-sm text-slate-600">{p.intro}</p>
-        <p className="text-xs text-slate-500">
-          {t.studyPacks.ungraded} {t.studyPacks.masteryHint}
-        </p>
+        <p className="text-xs text-slate-500">{t.studyPacks.ungraded}</p>
+        <p className="text-xs text-slate-500">{t.studyPacks.masteryHint}</p>
       </div>
       <label className="block text-sm font-medium text-slate-800">
         {t.studyPacks.chooseModule}

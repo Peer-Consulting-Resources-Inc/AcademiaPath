@@ -247,6 +247,10 @@ describe('document study briefs (AP-031D)', () => {
     assert.equal(head[2], EN.statusLine.complete);
     assert.match(head[3]!, /^Inspected 2 of 2 pages, [\d,]+ characters of extracted text\.$/);
     assert.ok(!copied.includes(EN.partialIntro));
+    // AP-UI-05: students read how the brief is made on demand, next to the badge.
+    assert.equal(await page.getByText(EN.explanation).count(), 0);
+    await page.locator('[data-info-popover]').click();
+    await page.getByRole('note').getByText(EN.explanation).waitFor();
     await page.context().close();
   });
 
@@ -263,6 +267,8 @@ describe('document study briefs (AP-031D)', () => {
       const about = await page.locator('section[aria-labelledby="brief-about"]').innerText();
       assert.ok(about.includes(inspected) && about.includes(M.excerptsShown(8, 30)), about);
       assert.equal(await page.getByText(M.complete).count(), 0);
+      // AP-UI-05: staff keep the explanation on the page.
+      assert.ok(await page.getByText(M.explanation).isVisible());
       const copied = await copyBrief(page, locale);
       assert.deepEqual(copied.split('\n\n')[0]!.split('\n'), [`${M.heading}: Bullet deck (draft)`, M.badge, M.statusLine.excerpts_only, M.excerptsShown(8, 30), inspected]);
       assert.equal(copied.match(/^“.+” \(.+ \d+\)$/gm)?.length, 8);

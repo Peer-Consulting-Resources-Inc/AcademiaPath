@@ -157,7 +157,8 @@ describe('study pack reader (AP-STUDY-02)', () => {
     const { page } = await open('student', readerPath('?section=m1s3'));
     const notes = page.getByTestId('section-notes');
     await notes.getByRole('textbox').fill('Compare both signals before the night shift.');
-    await notes.getByText(EN.reader.saved).waitFor({ timeout: 10_000 });
+    // Exact: the notes hint also contains the word "saved".
+    await notes.getByText(EN.reader.saved, { exact: true }).waitFor({ timeout: 10_000 });
     await page.context().close();
 
     // Coming back without a section resumes where the reader left off, with their note.

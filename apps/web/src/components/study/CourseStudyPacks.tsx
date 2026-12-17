@@ -73,7 +73,9 @@ function StudyPackOverview({ courseId, item }: { courseId: string; item: StudyPa
           <h3 id={headingId} className="text-lg font-semibold break-words text-slate-900">
             {item.title}
           </h3>
-          <p className="text-xs text-slate-500">{t.studyPacks.label}</p>
+          <Badge tone="brand" wrap>
+            {t.studyPacks.label}
+          </Badge>
         </div>
         <Link href={continueHref(courseId, item)} className={buttonClasses({ size: 'sm' })} data-testid="study-pack-continue">
           {item.started ? h.continue : h.start}

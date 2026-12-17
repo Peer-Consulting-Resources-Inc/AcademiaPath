@@ -101,7 +101,9 @@ const en = {
     workStatus: { not_submitted: 'Not submitted', in_progress: 'In progress', submitted: 'Submitted: awaiting result', released: 'Graded' },
     passed: 'Passed',
     notPassed: 'Not passed',
-    progressNote: 'Your completion progress is shown on the Progress page and does not depend on your grades.',
+    progressNote: 'Your completion progress is on the Progress page, separate from your grades.',
+    // AP-UI-05: the student's own grades page (staff keep `pendingWorkNote`).
+    pendingWorkNote: 'Missing or ungraded work never counts as zero; an earned 0 does.',
     noGradeYet: 'No released grades yet.',
   },
 };
@@ -212,7 +214,8 @@ const es: GradebookMessages = {
     workStatus: { not_submitted: 'Sin entregar', in_progress: 'En curso', submitted: 'Entregado: esperando resultado', released: 'Calificado' },
     passed: 'Aprobado',
     notPassed: 'No aprobado',
-    progressNote: 'Tu avance de finalización se muestra en la página de Progreso y no depende de tus notas.',
+    progressNote: 'Tu avance de finalización está en la página de Progreso, aparte de tus notas.',
+    pendingWorkNote: 'Lo no entregado o sin calificar nunca cuenta como cero; un 0 obtenido sí.',
     noGradeYet: 'Aún no hay notas publicadas.',
   },
 };

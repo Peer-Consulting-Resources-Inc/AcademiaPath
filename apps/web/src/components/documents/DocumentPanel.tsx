@@ -16,6 +16,7 @@ import type { Activity, DocumentDetail, DocumentSummary } from '@/lib/api/types'
 import { formatDateTimeOrDash, type Messages } from '@/lib/i18n/messages';
 import { DocumentDownloadLink } from './DocumentDownloadLink';
 import { formatBytes, segmentCount, segmentLabel } from './documentDisplay';
+import { InfoPopover } from '@/components/ui/InfoPopover';
 import { StudyPackPanel } from './StudyPackPanel';
 
 type PanelState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; detail: DocumentDetail };
@@ -185,9 +186,11 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
             <h2 id="summary-heading" className="text-lg font-semibold text-brand-600">
               {p.summary}
             </h2>
-            <p className="mt-1">
+            <p className="mt-1 flex flex-wrap items-center gap-2">
               {/* Always shown: the summary is simulated (mock provider), never output of an AI model. */}
               <Badge tone="brand">{p.mockLabel}</Badge>
+              {/* AP-UI-05: students get the explanation on demand; staff keep it on the page. */}
+              {staff ? null : <InfoPopover>{p.explanation}</InfoPopover>}
             </p>
           </div>
           {canRefresh ? (
@@ -196,7 +199,7 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
             </Button>
           ) : null}
         </div>
-        <p className="text-sm text-slate-600">{p.explanation}</p>
+        {staff ? <p className="text-sm text-slate-600">{p.explanation}</p> : null}
         {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
         {showLive ? <Alert tone="info">{p.liveNote(liveSummary.revision, summary?.revision ?? 0)}</Alert> : null}
         {summary ? <SummaryView summary={summary} document={document} headingId="summary-points" /> : <p className="text-sm text-slate-600">{p.noSummary}</p>}

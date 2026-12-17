@@ -25,7 +25,7 @@ const en = {
   requiredPending: 'pending',
   lockedTitle: 'This content is locked',
   lockedDescription: 'It opens once you complete the sections it requires. Your course page shows which ones.',
-  separateFromGrades: 'Progress counts what you have finished. It is separate from your grades.',
+  separateFromGrades: 'Progress counts finished work and is separate from your grades.',
   loading: 'Loading progress…',
   loadError: 'Progress could not be loaded.',
   // Staff overview
@@ -84,7 +84,7 @@ const es: ProgressMessages = {
   requiredPending: 'pendiente',
   lockedTitle: 'Este contenido está bloqueado',
   lockedDescription: 'Se abre cuando completes las secciones que requiere. La página del curso muestra cuáles son.',
-  separateFromGrades: 'El avance cuenta lo que terminaste. Es independiente de tus calificaciones.',
+  separateFromGrades: 'El avance cuenta lo terminado y es independiente de tus calificaciones.',
   loading: 'Cargando el avance…',
   loadError: 'No se pudo cargar el avance.',
   studentProgress: 'Avance de los estudiantes',
