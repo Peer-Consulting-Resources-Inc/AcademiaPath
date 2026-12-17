@@ -110,7 +110,8 @@ const ENDS_CLAUSE = /[.!?…:]["')\]]?$/;
 /** AP-STUDY-05: whether `next` continues a sentence that `previous` leaves open (lowercase start, comma, connector). */
 function isContinuation(previous: string, next: string): boolean {
   if (ENDS_CLAUSE.test(previous) || BULLET.test(next) || NUMBERED.test(next)) return false;
-  return /^\p{Ll}/u.test(next) || /,$/.test(previous) || CONNECTOR_END.test(previous);
+  // AP-STUDY-06: a word broken at a line-end hyphen ("General-" / "Purpose") continues on the next line.
+  return /^\p{Ll}/u.test(next) || /,$/.test(previous) || /\p{L}-$/u.test(previous) || CONNECTOR_END.test(previous);
 }
 
 /** Whether `next` is the wrapped continuation of the paragraph line `previous` (as structure.ts joins them). */
@@ -124,16 +125,44 @@ function wraps(previous: string, next: string): boolean {
  * sentence (no full stop, no sentence break inside), not the continuation of the previous line and not continued by
  * the next one.
  */
-function headingAllowed(text: string, previous: string | undefined, next: string | undefined): boolean {
-  if (wordCount(text) > 10 || /[,.]$/.test(text) || CONNECTOR_END.test(text) || /[.!?…]["')\]]?\s+\S/.test(text)) return false;
+function headingAllowed(text: string, previous: string | undefined, next: string | undefined, maxWords = 10): boolean {
+  // "Issue No. 3: …" is not a sentence break.
+  const plain = text.replace(/\b(?:No|Nos|Nr|Vol|Fig|Ch|Sec|Art|N[uú]m|Nro)\.\s*(?=\d)/g, 'No ');
+  if (wordCount(text) > maxWords || /[,.]$/.test(text) || CONNECTOR_END.test(text) || /[.!?…]["')\]]?\s+\S/.test(plain)) return false;
   if (previous !== undefined && isContinuation(previous, text)) return false;
+  // AP-STUDY-06: a single word under a line left open continues it ("Competitor?", "General", "Learning").
+  if (!/\s/.test(text.trim()) && previous !== undefined && !ENDS_CLAUSE.test(previous) && !BULLET.test(previous)) return false;
+  if (diagramLabel(text)) return false;
   return !(next !== undefined && /^\p{Ll}/u.test(next) && !/[?!:]$/.test(text));
 }
 
+const SMALL_TITLE_WORDS = new Set(
+  'a an the of for and or to in on at by with from as is are was were be do does can will what why how who when where which de del la las el los y o en con para por un una al es son que como cual'.split(' '),
+);
+
+/** AP-STUDY-06: four or more capitalised single words with no small word or verb: a diagram label ("Analysis Collection Cleaning Exploration Modeling"). */
+function diagramLabel(text: string): boolean {
+  const words = text.replace(/[?!]$/, '').trim().split(/\s+/);
+  return words.length >= 4 && words.every((word) => /^\p{Lu}/u.test(word)) && !words.some((word) => SMALL_TITLE_WORDS.has(fold(word)));
+}
+
 /** A slide title printed as the page's last line: short, not a sentence or list item, not a continuation. */
-function slideTitle(text: string, previous: string): boolean {
-  if (BULLET.test(text) || NUMBERED.test(text) || PAGE_NUMBER.test(text) || !/^[¿¡"']?[\p{Lu}\d]/u.test(text) || !/\p{L}/u.test(text) || text.length > 100) return false;
-  return !/[;:]$/.test(text) && headingAllowed(text, previous, undefined);
+function slideTitle(text: string, previous: string | undefined, maxWords = 10): boolean {
+  if (BULLET.test(text) || NUMBERED.test(text) || PAGE_NUMBER.test(text) || !/^[¿¡"']?[\p{Lu}\d]/u.test(text) || !/\p{L}/u.test(text) || text.length > 140) return false;
+  return !/[;:]$/.test(text) && headingAllowed(text, previous, undefined, maxWords);
+}
+
+/**
+ * AP-STUDY-06: a slide title wrapped over the page's last two lines ("Issue No. 3: Defining the Right" + "Objectives
+ * for an AI System"; "Is AI a Friend or a" + "Competitor?"): both lines short, the first starting fresh (the line
+ * before it ends a sentence or is a bullet) and either ending with a connector or hyphen, or both in Title Case.
+ */
+function wrappedSlideTitle(first: string, second: string, before: string | undefined): string | null {
+  if (before !== undefined && !ENDS_CLAUSE.test(before) && !BULLET.test(before)) return null;
+  if (ENDS_CLAUSE.test(first) || [first, second].some((line) => BULLET.test(line) || NUMBERED.test(line) || wordCount(line) > 10)) return null;
+  if (!(CONNECTOR_END.test(first) || /\p{L}-$/u.test(first) || (titleCase(first) && titleCase(second)))) return null;
+  const joined = joinTitle(first, second);
+  return slideTitle(joined, before, 16) ? joined : null;
 }
 
 const ROMAN: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100 };
@@ -143,7 +172,9 @@ function romanValue(text: string): number {
   digits.forEach((value, index) => (total += value < (digits[index + 1] ?? 0) ? -value : value));
   return total;
 }
-const joinTitle = (text: string, next: string) => (/\p{L}-$/u.test(text) && /^\p{Ll}/u.test(next) ? `${text.slice(0, -1)}${next}` : `${text} ${next}`);
+/** Joins wrapped title lines: "proce-" + "dure" → "procedure"; (AP-STUDY-06) "General-" + "Purpose" → "General-Purpose". */
+const joinTitle = (text: string, next: string) =>
+  /\p{L}-$/u.test(text) && /^\p{Ll}/u.test(next) ? `${text.slice(0, -1)}${next}` : /\p{L}-$/u.test(text) && /^\p{Lu}/u.test(next) ? `${text}${next}` : `${text} ${next}`;
 const CHAPTER_NUMBERED = /^(\d{1,2})[.)]?\s+(?=\p{Lu})/u;
 const CHAPTER_NAMED_NUMBER = /\s+(\d{1,2}|[ivxlc]{1,5})\b/i;
 
@@ -256,17 +287,30 @@ function classifyTextOnly(lines: Line[]): void {
 
   const eligible = [...content].filter(([segment, own]) => !chapterPages.has(segment) && own.length >= 2);
   const titled = new Map<number, Line>();
+  /** Slide titles wrapped over two lines: the joined text and the first line (dropped once joined). */
+  const wrapped = new Map<number, { text: string; first: Line }>();
   for (const [segment, own] of eligible) {
     const last = own[own.length - 1]!;
-    if (slideTitle(last.text, own[own.length - 2]!.text)) titled.set(segment, last);
+    const previous = own[own.length - 2]!;
+    const joined = own.length >= 3 || own.length === 2 ? wrappedSlideTitle(previous.text, last.text, own[own.length - 3]?.text) : null;
+    if (joined && own.length >= 3) {
+      titled.set(segment, last);
+      wrapped.set(segment, { text: joined, first: previous });
+    } else if (slideTitle(last.text, previous.text)) titled.set(segment, last);
   }
   const slides = titled.size >= Math.max(3, Math.ceil(eligible.length * 0.3));
+  if (slides) {
+    for (const [segment, { text, first }] of wrapped) {
+      titled.get(segment)!.text = text;
+      merged.add(first);
+    }
+  }
 
   for (const [segment, own] of content) {
     if (chapterPages.has(segment)) continue;
     const title = slides ? titled.get(segment) : undefined;
     if (title) title.heading = 2;
-    const body = own.filter((line) => line !== title);
+    const body = own.filter((line) => line !== title && !merged.has(line));
     body.forEach((line, index) => {
       line.heading = 0;
       if (!shortTitle(line.text)) return;

@@ -84,12 +84,16 @@ function outlineStarts(clean: CleanResult, structure: DocumentStructure | null):
 /** Whether `next` continues the paragraph that ends with line `previous`. */
 function continues(previous: string, next: string): boolean {
   if (BULLET.test(next) || NUMBERED.test(next)) return false;
+  // AP-STUDY-06: a word broken at a line-end hyphen continues on the next line.
+  if (/\p{L}-$/u.test(previous)) return true;
   if (/:$/.test(previous) || VERSUS.test(previous)) return false;
   if (/^\p{Ll}/u.test(next)) return true;
   return !endsSentence(previous) && wordCount(previous) >= 8;
 }
 
-const join = (text: string, next: string) => (/\p{L}-$/u.test(text) && /^\p{Ll}/u.test(next) ? `${text.slice(0, -1)}${next}` : `${text} ${next}`);
+/** Joins wrapped lines: "proce-" + "dure" → "procedure"; (AP-STUDY-06) "General-" + "Purpose" → "General-Purpose". */
+const join = (text: string, next: string) =>
+  /\p{L}-$/u.test(text) && /^\p{Ll}/u.test(next) ? `${text.slice(0, -1)}${next}` : /\p{L}-$/u.test(text) && /^\p{Lu}/u.test(next) ? `${text}${next}` : `${text} ${next}`;
 
 export function structureDocument(clean: CleanResult, structure: DocumentStructure | null, title: string): Structured {
   const lines = clean.lines;

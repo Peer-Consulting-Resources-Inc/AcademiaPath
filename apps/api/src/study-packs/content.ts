@@ -179,6 +179,10 @@ export function startsWithPronoun(text: string): boolean {
 
 const isQuestion = (text: string) => /\?["')\]]?$/.test(text.trim()) || /^¿/.test(text.trim());
 
+/** AP-STUDY-06: transition lines ("In the next chapter…", "You now know…"), never key points or takeaways (EN/ES). */
+const TRANSITION_LINE =
+  /^(?:in the (?:next|following) (?:chapter|section|part|module|lesson|unit)|in this (?:chapter|section|part|module|lesson|unit)|you (?:now|have now) (?:know|understand|learned|learnt)|you have (?:learned|learnt|seen|covered)|you've (?:learned|learnt|seen)|now you (?:know|understand)|en (?:el|la) (?:pr[oó]xim[oa]|siguiente) (?:cap[ií]tulo|secci[oó]n|parte|m[oó]dulo|lecci[oó]n|unidad)|en (?:este|esta) (?:cap[ií]tulo|secci[oó]n|parte|m[oó]dulo|lecci[oó]n|unidad)|ahora (?:ya )?(?:sabes|conoces|entiendes)|ya (?:sabes|conoces)|has aprendido)\b/i;
+
 /** A sentence fit to stand alone as a key point: complete, 6–40 words, not an example, a fragment, a question or a back-reference. */
 function keyPointCandidate(record: SentenceRecord): boolean {
   const count = wordCount(record.text);
@@ -190,14 +194,15 @@ function keyPointCandidate(record: SentenceRecord): boolean {
     !EXAMPLE_START.test(record.text) &&
     record.terms.size >= 2 &&
     !isQuestion(record.text) &&
-    !startsWithPronoun(record.text)
+    !startsWithPronoun(record.text) &&
+    !TRANSITION_LINE.test(record.text)
   );
 }
 
 /** AP-STUDY-05: a recap bullet fit to be a key point (recap bullets often have no full stop). */
 function recapCandidate(text: string): boolean {
   const count = wordCount(text);
-  return count >= 4 && count <= 40 && /^[\p{Lu}"\d]/u.test(text) && !isQuestion(text) && !startsWithPronoun(text) && !EXAMPLE_START.test(text);
+  return count >= 4 && count <= 40 && /^[\p{Lu}"\d]/u.test(text) && !isQuestion(text) && !startsWithPronoun(text) && !EXAMPLE_START.test(text) && !TRANSITION_LINE.test(text);
 }
 
 /** Sentence records of a module's recap paragraphs (bullets and text), in order. */
@@ -260,11 +265,18 @@ const ABBR = String.raw`(?:\(([A-Z][A-Za-z0-9&]{1,9})\)\s+)?`;
 /** AP-STUDY-05: an adverb between the term and its verb is not part of the term ("The cloud simply means…"). */
 const ADVERB = String.raw`(?:(?:simply|just|basically|actually|really|essentially|simplemente|b[aá]sicamente|realmente)\s+)?`;
 const PLURAL_DEFINITION = 2;
+const RELATIVE = String.raw`(?:that|which|who|whose|where|used|designed|built|made)`;
+const PLURAL_PHRASE = String.raw`(?:(?!(?:in|on|at|by|for|to|from|with|into)\s)[\p{L}'-]+(?<!ed)\s+){0,3}[\p{L}'-]+s`;
 const DEFINITION_PATTERNS: RegExp[] = [
   new RegExp(String.raw`^(?:(?:an?|the)\s+)?(.+?)\s+${ABBR}${ADVERB}(?:is|are)\s+((?:an?|the|one|any)\s+.+)$`, 'i'),
   new RegExp(String.raw`^(?:(?:an?|the)\s+)?(.+?)\s+${ABBR}${ADVERB}(?:refers to|can refer to|means|is defined as|can be defined as|is described as|involves|indicates|is about|are about)\s+(.+)$`, 'i'),
-  // Plural "Outliers are values that…": no article, a plural noun, then a relative clause or "used/designed…".
-  new RegExp(String.raw`^(?:the\s+)?(.+?s)\s+${ABBR}${ADVERB}are\s+(\p{L}+s\s+(?:.+\s)?(?:that|which|who|whose|where|used|designed|built|made)\s.+)$`, 'iu'),
+  // Plural "Outliers are values that…": no article, a plural noun, then a relative clause or "used/designed…"; or
+  // (AP-STUDY-06) "General-purpose AI models are AI systems that…": a noun phrase of up to four words (no participle,
+  // no preposition) whose plural noun is followed directly by the relative word.
+  new RegExp(
+    String.raw`^(?:the\s+)?(.+?s)\s+${ABBR}${ADVERB}are\s+((?:\p{L}+s\s+(?:.+\s)?${RELATIVE}|${PLURAL_PHRASE}\s+${RELATIVE})\s.+)$`,
+    'iu',
+  ),
   new RegExp(String.raw`^(?:(?:el|la|los|las|un|una)\s+)?(.+?)\s+${ABBR}${ADVERB}(?:es|son)\s+((?:un|una|unos|unas|el|la|los|las|lo)\s+.+)$`, 'i'),
   new RegExp(String.raw`^(?:(?:el|la|los|las|un|una)\s+)?(.+?)\s+${ABBR}${ADVERB}(?:se define como|se refiere al?|puede referirse al?|consiste en|significa|implica)\s+(.+)$`, 'i'),
 ];
@@ -299,6 +311,38 @@ const EVALUATIVE = new RegExp(
   'iu',
 );
 
+/**
+ * AP-STUDY-06: definitions that are a superlative judgement ("The best-known example of…", "One of education's most
+ * critical challenges").
+ */
+const JUDGEMENT = String.raw`(?:best|worst|greatest|finest|well-known|most\s+(?:important|critical|famous|popular|common|significant|influential|powerful|promising|exciting|successful|useful|valuable|widely)|mejor|peor|m[aá]s\s+(?:importante|cr[ií]tic[oa]|famos[oa]|popular|conocid[oa]|influyente|com[uú]n|valios[oa]|[uú]til))`;
+const SUPERLATIVE_JUDGEMENT = new RegExp(
+  String.raw`^(?:(?:the|el|la|los|las)\s+${JUDGEMENT}\b|(?:one|uno|una)\s+(?:of|de)\s+(?:(?:the|los|las)\s+|[\p{L}'’]+(?:'s|’s)\s+)?${JUDGEMENT}\b)`,
+  'iu',
+);
+/** AP-STUDY-06: a short definition that still defines: "a sub-discipline of artificial intelligence" (4–5 words). */
+const SHORT_STRONG = /^(?:an?|the|un|una|el|la)\s+[\p{L}-]+\s+(?:of|de|del)\s+\S/iu;
+/** AP-STUDY-06: a definition is rejected only when its first word, as written, points back ("This shows…"). */
+const POINTS_BACK = /^(?:This|That|These|Those|It|Its|They|Them|He|She|Esto|Este|Esta|Estos|Estas|Eso|Ese|Esa|Esos|Esas|Ellos|Ellas)\b/;
+/** AP-STUDY-06: leading connectors, stripped from every definition ("However, …", "Sin embargo, …"). */
+const LEADING_CONNECTOR = /^(?:however|so|also|thus|therefore|then|in addition|moreover|furthermore|in fact|sin embargo|entonces|adem[aá]s|asimismo|por (?:lo )?tanto|as[ií] que|de hecho|tambi[eé]n),\s+/i;
+export const stripConnector = (text: string) => text.trim().replace(LEADING_CONNECTOR, '');
+/** AP-STUDY-06: a previous sentence that cannot define what the next names: a transition, or one addressing the reader. */
+const TRANSITION_START =
+  /^(?:to do (?:this|that|so)|for (?:example|instance)|however|so|then|also|therefore|thus|you|your|let'?s|let us|imagine|para (?:ello|eso|hacer esto)|por ejemplo|sin embargo|as[ií] que|entonces|luego|tambi[eé]n|adem[aá]s|por (?:lo )?tanto|t[uú]|tus?|usted(?:es)?|vamos|imagina)\b/i;
+/** Words naming a kind of thing ("This technique…", "This type of attack…"): a demonstrative subject that can point to the previous sentence. */
+const CATEGORY = new Set(
+  'technique method process approach practice type kind form sort examination analysis step task effect phenomenon problem attack situation idea concept tool field procedure strategy behaviour behavior error habit comparison split check review test way tecnica metodo proceso enfoque practica tipo clase forma examen analisis paso tarea efecto fenomeno problema ataque situacion idea concepto herramienta campo procedimiento estrategia comportamiento error habito comparacion separacion revision prueba'.split(' '),
+);
+const DEMONSTRATIVE = new Set('this that these those such este esta estos estas ese esa esos esas'.split(' '));
+const SMALL_WORDS = new Set('a an the of for and or to in on at by with from as is are de del la las el los y o en con para por un una al'.split(' '));
+
+/** AP-STUDY-06: a title of a work used as a term: 4+ words, every word but small linking words capitalised. */
+function workTitle(term: string): boolean {
+  const list = term.trim().split(/\s+/);
+  return list.length >= 4 && /^\p{Lu}/u.test(list[0]!) && list.every((word) => /^\p{Lu}/u.test(word) || SMALL_WORDS.has(word.toLowerCase()));
+}
+
 export const isGlossaryTitle = (title: string | null) => !!title && GLOSSARY_TITLE.test(title);
 
 /** A term of 1–6 words that names something (not a pronoun, a clause, a number, a label or a generic word). */
@@ -310,16 +354,144 @@ export function validTerm(term: string): boolean {
   const last = fold(list[list.length - 1]!);
   if (NOT_A_TERM_START.has(first) || isStopword(first) || isStopword(last)) return false;
   if (LABEL_TERM.test(term) || (list.length === 1 && GENERIC_TERMS.has(first))) return false;
+  // AP-STUDY-06: two concepts joined ("Artificial intelligence and robotics") are not one term.
+  if (/\s(?:and|y|e|&)\s/i.test(term)) return false;
   return term.replace(/\P{L}/gu, '').length >= 3;
 }
 
-/** A definition of 6–40 words that defines (not a back-reference, an evaluation, or a run of labels and colons). */
+/**
+ * A definition of 6–40 words (AP-STUDY-06: or a short "a <noun> of …" of 4–5) that defines: not one whose first word
+ * points back, not an evaluation or a superlative judgement, not a run of labels and colons. Leading connectors are
+ * ignored.
+ */
 export const validDefinition = (definition: string) => {
-  const count = wordCount(definition);
-  if (count < PACK_LIMITS.definitionWords[0] || count > PACK_LIMITS.definitionWords[1]) return false;
-  if (startsWithPronoun(definition) || EVALUATIVE.test(definition.trim())) return false;
-  return (definition.match(/:/g)?.length ?? 0) < 2 && (definition.match(LABEL_IN_TEXT)?.length ?? 0) < 2;
+  const text = stripConnector(definition);
+  const count = wordCount(text);
+  if ((count < PACK_LIMITS.definitionWords[0] && !(count >= 4 && SHORT_STRONG.test(text))) || count > PACK_LIMITS.definitionWords[1]) return false;
+  if (POINTS_BACK.test(text) || EVALUATIVE.test(text) || SUPERLATIVE_JUDGEMENT.test(text)) return false;
+  return (text.match(/:/g)?.length ?? 0) < 2 && (text.match(LABEL_IN_TEXT)?.length ?? 0) < 2;
 };
+
+// ---------------------------------------------------------------------------------------------------------------
+// AP-STUDY-06: acronyms, checked by initials
+
+const ACRONYM = /^[A-Z][A-Za-z0-9&]{1,9}$/;
+/** An acronym: 2–10 characters, at least two capitals ("CNN", "IoT", "RLHF", "IA"). */
+export const isAcronym = (text: string) => ACRONYM.test(text) && (text.match(/[A-Z]/g)?.length ?? 0) >= 2;
+
+/**
+ * Whether the letters of `acronym` are the initials of the words of `longForm`, in order. Small linking words (of,
+ * from, de…) may be skipped or give their initial; a word in capitals gives all its letters ("AI"); the parts of a
+ * hyphenated word after the first may be skipped. A plural "s" ("LLMs") is ignored.
+ */
+export function initialsMatch(acronym: string, longForm: string): boolean {
+  const letters = fold(acronym.replace(/(?<=[A-Z])s$/, '').replace(/[^A-Za-z]/g, ''));
+  const tokens = longForm
+    .trim()
+    .split(/\s+/)
+    .flatMap((word) => word.split('-').filter(Boolean).map((part, index) => ({ text: part, optional: index > 0 || SMALL_WORDS.has(fold(part)), caps: /^[A-Z]{2,}$/.test(part) })));
+  if (letters.length < 2 || tokens.length < 2 || tokens.length > 10 || !tokens.every((token) => /^\p{L}+$/u.test(token.text))) return false;
+  if (fold(tokens[0]!.text)[0] !== letters[0]) return false;
+  const seen = new Map<string, boolean>();
+  const match = (i: number, j: number): boolean => {
+    if (j === tokens.length) return i === letters.length;
+    const key = `${i}:${j}`;
+    if (seen.has(key)) return seen.get(key)!;
+    const token = tokens[j]!;
+    const own = fold(token.text);
+    const result =
+      (token.caps && letters.startsWith(own, i) && match(i + own.length, j + 1)) || (own[0] === letters[i] && match(i + 1, j + 1)) || (token.optional && match(i, j + 1));
+    seen.set(key, result);
+    return result;
+  };
+  return match(0, 0);
+}
+
+const LEADING_ARTICLE = /^(?:the|a|an|el|la|los|las|un|una)\s+/i;
+const longFormOf = (text: string) => text.trim().replace(LEADING_ARTICLE, '').replace(/[.,;:]+$/, '');
+
+/**
+ * Acronyms a sentence defines: "long form (ABC)", "ABC (long form)", "ABC stands for long form", "ABC, which stands for
+ * long form", "ABC son las siglas de…"; only when the letters match the long form's initials.
+ */
+export function acronymsOf(sentence: string): Array<{ acronym: string; longForm: string }> {
+  const out: Array<{ acronym: string; longForm: string }> = [];
+  const push = (acronym: string, longForm: string) => {
+    const words = wordCount(longForm);
+    if (isAcronym(acronym) && words >= 2 && words <= 10 && initialsMatch(acronym, longForm) && !out.some((entry) => entry.acronym === acronym)) out.push({ acronym, longForm });
+  };
+  // "long form (ABC)": the shortest run of words before the brackets whose initials match.
+  for (const match of sentence.matchAll(/\(([A-Z][A-Za-z0-9&]{1,9})\)/g)) {
+    const before = sentence.slice(0, match.index).trimEnd().split(/\s+/);
+    const words: string[] = [];
+    for (let index = before.length - 1; index >= 0 && words.length < 10; index -= 1) {
+      const word = before[index]!;
+      if (/[,;:.!?]$/.test(word)) break;
+      words.unshift(word);
+    }
+    for (let size = 2; size <= words.length; size += 1) {
+      const candidate = words.slice(words.length - size);
+      if (SMALL_WORDS.has(fold(candidate[0]!)) || !initialsMatch(match[1]!, candidate.join(' '))) continue;
+      push(match[1]!, candidate.join(' '));
+      break;
+    }
+  }
+  // "ABC (long form)".
+  for (const match of sentence.matchAll(/\b([A-Z][A-Za-z0-9&]{1,9})\s+\(([^()]{3,80})\)/g)) push(match[1]!, longFormOf(match[2]!));
+  // "ABC stands for …", "ABC, which stands for …", "ABC son las siglas de …".
+  const stands = /\b([A-Z][A-Za-z0-9&]{1,9}),?\s+(?:which\s+)?(?:stands\s+for|son\s+las\s+siglas\s+de|es\s+la\s+sigla\s+de)\s+([^,.;:()]+)/i.exec(sentence);
+  if (stands) push(stands[1]!, longFormOf(stands[2]!));
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// AP-STUDY-06: more definition shapes
+
+const SHAPE_ARTICLE = String.raw`(?:(?:an?|the|el|la|los|las|un|una)\s+)?`;
+const ALSO_KNOWN = new RegExp(String.raw`^${SHAPE_ARTICLE}(.+?),\s+(?:also known as|also called|tambi[eé]n conocid[oa]s? como|tambi[eé]n llamad[oa]s?)\s+${SHAPE_ARTICLE}(.+?),\s+(.+)$`, 'i');
+const MEANING = new RegExp(String.raw`^${SHAPE_ARTICLE}(.+?),\s+meaning\s+(.+?)(?:,\s+.+)?$`, 'i');
+const WHICH_IS = [
+  new RegExp(String.raw`^${SHAPE_ARTICLE}(.+?),\s+which\s+(?:is|are)\s+((?:an?|the)\s+.+?)(?:,\s+.+)?$`, 'i'),
+  new RegExp(String.raw`^${SHAPE_ARTICLE}(.+?),\s+que\s+(?:es|son)\s+((?:un|una|unos|unas|el|la|los|las)\s+.+?)(?:,\s+.+)?$`, 'i'),
+];
+const KIND_KNOWN_AS =
+  /^(?:an?|the|una?|el|la)\s+(?:technology|technique|tool|method|approach|process|system|program|practice|model|device|tecnolog[ií]a|t[eé]cnica|herramienta|m[eé]todo|proceso|sistema|programa|pr[aá]ctica|modelo|dispositivo)\s+(?:known as|called|conocid[oa] como|llamad[oa])\s+(.+)$/i;
+const VERBS = new Set(
+  'uses lets helps makes allows creates turns takes gives combines converts produces generates learns works finds predicts imitates copies reads writes detects recognises recognizes translates answers sorts groups checks measures compares tracks stores sends collects builds trains can could will may is are was were has have usa utiliza permite imita ayuda crea genera convierte combina produce aprende predice analiza detecta busca compara revisa mide lee escribe traduce responde agrupa guarda envia recoge construye entrena puede es son tiene'.split(' '),
+);
+
+/**
+ * AP-STUDY-06 definition shapes: "X, also known as Y, …" (one term with both names), "X, meaning Y", "X, which is a
+ * Y" / "X, que es un Y", and "A technology/technique/tool known as X <verb> …" (the rest of that sentence).
+ */
+export function shapeDefinitionOf(sentence: string): { term: string; alias: string | null; definition: string } | null {
+  if (!endsSentence(sentence) || EXAMPLE_START.test(sentence)) return null;
+  const text = stripConnector(sentence);
+  const accept = (term: string, alias: string | null, definition: string) =>
+    validTerm(term.trim()) && (alias === null || validTerm(alias.trim())) && validDefinition(definition) ? { term: term.trim(), alias: alias?.trim() ?? null, definition: definition.trim() } : null;
+  const also = ALSO_KNOWN.exec(text);
+  if (also) {
+    const rest = also[3]!.trim();
+    const copula = /^(?:is|are|es|son)\s+((?:an?|the|un|una|el|la|los|las)\s+.+)$/i.exec(rest);
+    return accept(also[1]!, also[2]!, copula ? copula[1]! : rest);
+  }
+  const kind = KIND_KNOWN_AS.exec(text.replace(/[.!…]$/, ''));
+  if (kind) {
+    const words = kind[1]!.split(/\s+/);
+    for (let size = 1; size <= Math.min(4, words.length - 1); size += 1) {
+      if (!VERBS.has(fold(words[size]!))) continue;
+      return accept(words.slice(0, size).join(' '), null, `${words.slice(size).join(' ')}.`);
+    }
+    return null;
+  }
+  const meaning = MEANING.exec(text);
+  if (meaning) return accept(meaning[1]!, null, meaning[2]!);
+  for (const pattern of WHICH_IS) {
+    const which = pattern.exec(text);
+    if (which) return accept(which[1]!, null, which[2]!);
+  }
+  return null;
+}
 
 /** AP-STUDY-05: words the document writes in lowercase somewhere (common nouns, verbs…), folded. */
 export function lowercaseVocabulary(texts: Iterable<string>): Set<string> {
@@ -343,10 +515,11 @@ function imperativeHeading(title: string, text: string): boolean {
   return list.length === 1 || IMPERATIVE_OBJECT.has(list[1]!) || IMPERATIVES.has(bodyFirst);
 }
 
-/** The kind of a key term: a person's name, a label, or a concept (distractors are always the answer's kind). */
-export function termKind(term: string, vocabulary: Set<string> | null): 'name' | 'label' | 'concept' {
+/** The kind of a key term: a person's name, a label, an acronym or a concept (distractors are always the answer's kind). */
+export function termKind(term: string, vocabulary: Set<string> | null): 'name' | 'label' | 'acronym' | 'concept' {
   const bare = term.replace(/\s*\([^)]*\)$/, '').trim();
   if (LABEL_TERM.test(bare)) return 'label';
+  if (isAcronym(bare)) return 'acronym';
   return vocabulary && isPersonName(bare, vocabulary) ? 'name' : 'concept';
 }
 
@@ -373,6 +546,8 @@ export function definitionOf(sentence: string): { term: string; abbreviation: st
  * pronoun or demonstrative ("This type of attack is known as…"), the previous sentence (then quoted with it).
  */
 const REVERSE_PATTERNS = [
+  // AP-STUDY-06: "… refer to X as Y" (X describes, Y names).
+  /^.+?\s+(?:refer|refers|referred)\s+to\s+(.+?)\s+as\s+(.+)$/i,
   /^(.+?),?\s+(?:is|are|was|were)\s+(?:also\s+|often\s+|commonly\s+|sometimes\s+)?(?:known as|called|referred to as|termed)\s+(.+)$/i,
   /^(.+?),?\s+(?:se\s+(?:le\s+)?(?:conoce|conocen)\s+como|se\s+denomina(?:n)?|se\s+llama(?:n)?)\s+(.+)$/i,
   /^(.+?),?\s+(?:known as|called|referred to as)\s+(.+)$/i,
@@ -380,19 +555,37 @@ const REVERSE_PATTERNS = [
 ];
 const TERM_END = /\s*[,;:(]\s*|\s+(?:which|that|who|where|because|and|or|que|y|o|porque|para)\s+/i;
 
+/**
+ * AP-STUDY-06: whether the previous sentence can define what `subject` names: a demonstrative subject naming a kind of
+ * thing ("This technique", "This type of attack") points to it; otherwise it must mention the subject's noun ("The
+ * pieces are called stones" needs a previous sentence about pieces).
+ */
+function aboutSubject(subject: string, previous: string): boolean {
+  const list = subject.split(/\s+/).map((word) => fold(word.replace(/[^\p{L}'-]/gu, '')));
+  if (DEMONSTRATIVE.has(list[0]!) && list.slice(1).some((word) => CATEGORY.has(word))) return true;
+  const head = list.filter((word) => word && !SMALL_WORDS.has(word) && !DEMONSTRATIVE.has(word)).pop();
+  if (!head) return false;
+  const stem = (word: string) => word.replace(/(?:es|s)$/, '');
+  return [...significant(previous)].some((word) => stem(word) === stem(head));
+}
+
 export function reverseDefinitionOf(sentence: string, previous: string | null): { term: string; definition: string; quote: string } | null {
   if (!endsSentence(sentence) || isQuestion(sentence) || EXAMPLE_START.test(sentence)) return null;
   for (const pattern of REVERSE_PATTERNS) {
-    const match = pattern.exec(sentence.replace(/[.!…]["')\]]?$/, ''));
+    const match = pattern.exec(stripConnector(sentence).replace(/[.!…]["')\]]?$/, ''));
     if (!match) continue;
-    const term = match[2]!.split(TERM_END)[0]!.replace(/^(?:an?|the|un|una|el|la|los|las)\s+/i, '').trim();
-    if (!validTerm(term)) return null;
-    const subject = match[1]!.trim().replace(/,$/, '');
+    const term = match[2]!.split(TERM_END)[0]!.replace(LEADING_ARTICLE, '').trim();
+    // AP-STUDY-06: a title of a work ("a guide called Clear Data For Busy Teams") is not a term.
+    if (!validTerm(term) || workTitle(term)) return null;
+    const subject = stripConnector(match[1]!.trim().replace(/,$/, ''));
     if (wordCount(subject) >= 4 && !startsWithPronoun(subject)) {
       const definition = `${capitalize(subject)}.`;
       return validDefinition(definition) ? { term, definition, quote: sentence } : null;
     }
-    if (!previous || !endsSentence(previous) || isQuestion(previous) || startsWithPronoun(previous) || !validDefinition(previous)) return null;
+    // AP-STUDY-06: the previous sentence (same page: the caller passes null otherwise) only when it is not a transition,
+    // does not address the reader and is about the subject.
+    if (!previous || TRANSITION_START.test(previous) || EXAMPLE_START.test(previous) || !endsSentence(previous) || isQuestion(previous)) return null;
+    if (startsWithPronoun(previous) || !validDefinition(previous) || !aboutSubject(subject, previous)) return null;
     return { term, definition: previous, quote: `${previous} ${sentence}` };
   }
   return null;
@@ -435,7 +628,7 @@ export function extractTerms(sections: Array<{ id: string; title: string | null;
               : [];
       for (const pair of pairs) {
         if (!validTerm(pair.title) || !validDefinition(pair.text) || imperativeHeading(pair.title, pair.text)) continue;
-        add({ term: capitalize(pair.title), bare: pair.title, definition: capitalize(pair.text), quote: `${pair.title}: ${pair.text}`, source: block.source, sectionId: section.id, example: null, glossary: true });
+        add({ term: capitalize(pair.title), bare: pair.title, definition: capitalize(stripConnector(pair.text)), quote: `${pair.title}: ${pair.text}`, source: block.source, sectionId: section.id, example: null, glossary: true });
       }
     }
     // Definition sentences in running text (and, AP-STUDY-05, reverse ones: "… is known as X"), with an example from
@@ -443,12 +636,24 @@ export function extractTerms(sections: Array<{ id: string; title: string | null;
     section.records.forEach((record, index) => {
       const example = section.records.slice(index + 1, index + 3).find((next) => EXAMPLE_START.test(next.text));
       const shared = { source: record.source, sectionId: section.id, example: example ? { text: example.text, source: example.source } : null, glossary: false };
-      const found = definitionOf(record.text);
+      const found = definitionOf(stripConnector(record.text));
+      // AP-STUDY-06: acronyms whose letters match the initials of their long form ("convolutional neural network (CNN)").
+      for (const { acronym, longForm } of acronymsOf(record.text)) {
+        if (found?.abbreviation === acronym || found?.term === acronym) continue;
+        add({ ...shared, example: null, term: acronym, bare: acronym, definition: capitalize(longForm), quote: record.text });
+      }
       if (found) {
         add({ ...shared, term: capitalize(found.term) + (found.abbreviation ? ` (${found.abbreviation})` : ''), bare: found.term, definition: capitalize(found.definition), quote: record.text });
         return;
       }
-      const reverse = reverseDefinitionOf(record.text, section.records[index - 1]?.text ?? null);
+      const shaped = shapeDefinitionOf(record.text);
+      if (shaped) {
+        add({ ...shared, term: capitalize(shaped.term) + (shaped.alias ? ` (${shaped.alias})` : ''), bare: shaped.term, definition: capitalize(shaped.definition), quote: record.text });
+        return;
+      }
+      // The previous sentence counts only on the same page.
+      const before = section.records[index - 1];
+      const reverse = reverseDefinitionOf(record.text, before && before.source.page === record.source.page ? before.text : null);
       if (reverse) add({ ...shared, term: capitalize(reverse.term), bare: reverse.term, definition: reverse.definition, quote: reverse.quote });
     });
   }
@@ -480,9 +685,10 @@ export function buildFlashcards(terms: KeyTerm[], moduleId: string): Flashcard[]
   const base = { excluded: false, edited: false };
   for (const term of terms) drafts.push({ ...base, kind: 'term', termId: term.id, front: term.term, back: term.definition, source: term.source });
   for (const term of terms) {
-    if (term.glossary) continue;
+    if (term.glossary || isAcronym(bareOf(term.term))) continue;
     const cloze = blankOut(term.quote, bareOf(term.term));
-    if (cloze.count === 1) drafts.push({ ...base, kind: 'cloze', termId: term.id, front: cloze.text, back: term.term, source: term.source });
+    const alias = /\(([^)]+)\)$/.exec(term.term)?.[1];
+    if (cloze.count === 1 && !(alias && containsPhrase(cloze.text, alias))) drafts.push({ ...base, kind: 'cloze', termId: term.id, front: cloze.text, back: term.term, source: term.source });
   }
   for (const term of terms) {
     if (!term.example) continue;
