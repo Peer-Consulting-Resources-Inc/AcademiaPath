@@ -4,10 +4,24 @@
  */
 import { createHash } from 'node:crypto';
 import { classifyHeadings, cleanDocument, linesOf } from './clean.js';
-import { buildBlocks, buildFlashcards, candidatesOf, extractTerms, pickSentences, readingCards, scorer, sentenceRecords, toItem, type SentenceRecord } from './content.js';
+import {
+  buildBlocks,
+  buildFlashcards,
+  candidatesOf,
+  extractTerms,
+  isKeyPointCandidate,
+  lowercaseVocabulary,
+  pickSentences,
+  readingCards,
+  recapRecords,
+  scorer,
+  sentenceRecords,
+  toItem,
+  type SentenceRecord,
+} from './content.js';
 import { buildQuestions, emptyRejections, QUALITY_GATES } from './questions.js';
 import { outlineChapters, structureDocument } from './structure.js';
-import { fold, seeded, wordCount } from './text.js';
+import { fold, overlapRatio, seeded, significant, wordCount } from './text.js';
 import {
   PACK_LIMITS,
   STUDY_PACK_SCHEMA_VERSION,
@@ -22,6 +36,29 @@ import {
 } from './types.js';
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+
+/**
+ * AP-STUDY-05: the module's takeaway and key points, in priority order: its recap bullets, then its definition
+ * sentences, then its best-ranked sentences; never two that say the same thing. The takeaway is the first recap bullet,
+ * otherwise the first definition sentence, otherwise the best-ranked sentence.
+ */
+function moduleHighlights(
+  recap: SentenceRecord[],
+  definitions: SentenceRecord[],
+  records: SentenceRecord[],
+  rank: (record: SentenceRecord) => number,
+  count: number,
+): { takeaway: SentenceRecord | null; keyPoints: SentenceRecord[] } {
+  const ranked = records.filter(isKeyPointCandidate).sort((a, b) => rank(b) - rank(a) || a.order - b.order);
+  const picked: SentenceRecord[] = [];
+  for (const record of [...recap, ...definitions, ...ranked]) {
+    if (picked.length > count) break;
+    if (picked.some((other) => fold(other.text) === fold(record.text) || overlapRatio(other.terms, record.terms) >= 0.5)) continue;
+    picked.push(record);
+  }
+  const [takeaway = null, ...keyPoints] = picked;
+  return { takeaway, keyPoints: keyPoints.slice(0, count) };
+}
 const minutes = (words: number) => Math.max(1, Math.ceil(words / 200));
 
 /** Practice test sizes for `count` questions: 10 + 10, else two even halves of at least 5, else one test of 5–9. */
@@ -39,6 +76,8 @@ function build(input: StudyPackInput): StudyPack {
   const clean = cleanDocument(input, lines, chapterPages);
   const structured = structureDocument(clean, input.structure, input.title);
   const rejected = emptyRejections();
+  // AP-STUDY-05: words the document writes in lowercase tell person names apart from concepts.
+  const vocabulary = lowercaseVocabulary(clean.lines.map((line) => line.text));
 
   // First pass: blocks, cards and sentences of every section; key terms of every module.
   const drafts = structured.modules.map((raw, moduleIndex) => {
@@ -51,7 +90,10 @@ function build(input: StudyPackInput): StudyPack {
       order += records.length;
       return { id, raw: rawSection, cards, blocks, words, records };
     });
-    const terms: KeyTerm[] = extractTerms(sections.map((section) => ({ id: section.id, title: section.raw.title, blocks: section.blocks, records: section.records }))).map(
+    const terms: KeyTerm[] = extractTerms(
+      sections.map((section) => ({ id: section.id, title: section.raw.title, blocks: section.blocks, records: section.records })),
+      vocabulary,
+    ).map(
       ({ bare: _bare, ...term }, index) => ({ ...term, id: `${moduleId}-term${index + 1}`, excluded: false, edited: false }),
     );
     return { moduleId, raw, sections, terms };
@@ -62,13 +104,17 @@ function build(input: StudyPackInput): StudyPack {
     const records: SentenceRecord[] = sections.flatMap((section) => section.records);
     const definitions = new Set(terms.filter((term) => !term.glossary).map((term) => term.quote));
     const rank = scorer(records, definitions);
-    const [takeaway] = pickSentences(records, 1, rank);
-    const exclude = new Set(takeaway ? [fold(takeaway.text)] : []);
     const moduleCount = clamp(Math.round(candidatesOf(records) / 10), PACK_LIMITS.moduleKeyPoints[0], PACK_LIMITS.moduleKeyPoints[1]);
-    const keyPoints = pickSentences(records, moduleCount, rank, exclude).map((record, index) => toItem(record, `${moduleId}-kp${index + 1}`));
+    const definitionRecords = terms
+      .filter((term) => !term.glossary)
+      .map((term): SentenceRecord => records.find((record) => record.text === term.quote) ?? { text: term.quote, source: term.source, sectionId: term.sectionId, order: records.length, first: false, terms: significant(term.quote) })
+      .filter(isKeyPointCandidate);
+    const highlights = moduleHighlights(recapRecords(raw.recap, records.length), definitionRecords, records, rank, moduleCount);
+    const takeaway = highlights.takeaway;
+    const keyPoints = highlights.keyPoints.map((record, index) => toItem(record, `${moduleId}-kp${index + 1}`));
 
     const random = seeded(input.seed, moduleId);
-    const built = buildQuestions(moduleId, terms, packTerms, random);
+    const built = buildQuestions(moduleId, terms, packTerms, random, vocabulary);
     for (const gate of QUALITY_GATES) rejected[gate] += built.rejected[gate];
     const questions = built.questions;
 
@@ -154,7 +200,13 @@ function build(input: StudyPackInput): StudyPack {
   };
 }
 
-export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.0.0', build };
+/**
+ * 1.1.0 (AP-STUDY-05): text-only chapter title pages, slide titles, closing back matter, paragraph-safe line removal,
+ * stricter key terms (names, labels, generic words, imperative headings, back-references, evaluations), reverse
+ * definitions, same-kind distractors, and recap- and definition-first key points. Stored packs keep the version they
+ * were built with until staff rebuild them.
+ */
+export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.1.0', build };
 
 export type StudyPackFailureCode = 'no_text' | 'no_content' | 'too_large';
 export class StudyPackBuildError extends Error {

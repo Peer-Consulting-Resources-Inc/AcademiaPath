@@ -260,3 +260,405 @@ export function syntheticHandbook(options: { pageCount?: number; outline?: boole
   const pdf = makeStructuredPdf(pages.slice(0, pageCount), options.outline === false ? {} : { outline });
   return { pdf, pageCount: Math.min(pages.length, pageCount), modules: TOPICS.map((topic) => topic.title), terms: TOPICS.flatMap((topic) => topic.terms.map(([term]) => term)) };
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// AP-STUDY-05: text-only "slide-deck manuals" (no outline, no font hints), as documents uploaded before AP-STUDY-01
+// are built. Invented subject and wording; they reproduce the layout patterns of real slide-deck manuals: front matter
+// (publisher profile with ® lines and wrapped sentences, affiliations, badge benefits, course promos), numbered chapter
+// title pages wrapped over two lines, slide pages whose title is the last line, the same title on consecutive pages,
+// recap pages, "known as / called" sentences, "Step 1:" labels, imperative bullet headings, a resources page of
+// "Name : talk title" lines, and closing "Thanks" and "Follow us" pages.
+
+type ManualPage = { lines: string[]; title?: string; noise?: boolean };
+
+function manualSegments(pages: ManualPage[], footer: string) {
+  return pages.map((page, index) => ({
+    index,
+    kind: 'page' as const,
+    label: `Page ${index + 1}`,
+    text: [...page.lines, ...(page.title ? [page.title] : []), ...(page.noise === false ? [] : [footer, String(index + 1)])].join('\n'),
+  }));
+}
+
+const EN_MANUAL: ManualPage[] = [
+  // 1–4: front matter.
+  {
+    noise: false,
+    lines: [
+      'About the Publisher',
+      'Northwind Learning® is an independent training publisher that is currently located in Sunrise,',
+      'Florida. It designs short practical courses for adult learners and',
+      'publishes the DataPath® series in twelve languages.',
+      '© 2026 Northwind Learning. All rights reserved.',
+      'www.northwind-learning.example',
+    ],
+  },
+  {
+    noise: false,
+    lines: [
+      'Affiliations',
+      'Northwind Learning is a member of the Open Training Alliance® and a',
+      'registered partner of the Example Skills Network.',
+      'DataPath® and Northwind® are trademarks of Northwind Learning.',
+    ],
+  },
+  {
+    noise: false,
+    lines: [
+      'Your Digital Badge',
+      '• Recognition: Show employers a verified record of your new skills.',
+      '• Portability: Add the badge to any online profile in a single step.',
+      '• Validity: The badge never expires and anyone can check it at any time.',
+      'Earn your certificate and stand out from other candidates!',
+    ],
+  },
+  {
+    noise: false,
+    lines: [
+      'Course Objectives',
+      'By the end of this course you will be able to:',
+      '• Describe how organisations use data in everyday decisions.',
+      '• Prepare a dataset so that it is ready for analysis.',
+      '• Choose the next step in your own learning path.',
+      'Enrol in the Advanced Data Program today and save 20%!',
+    ],
+  },
+  // 5–17: chapter 1.
+  { lines: ['1. Recognise Everyday Uses of', 'Data Analysis'] },
+  {
+    title: 'What is Data Analysis?',
+    lines: [
+      'Data analysis simply means examining facts and figures to answer a clear question.',
+      'Shops study their sales records to decide which products to order each week.',
+      'Hospitals review waiting times so that they can plan staff rotas more fairly.',
+    ],
+  },
+  {
+    title: 'What is Data Analysis?',
+    lines: ['Analysts usually start with a question and then look for the data that can answer it.', 'Good questions are specific, measurable and linked to a real decision.'],
+  },
+  {
+    title: 'Why are they important?',
+    lines: [
+      'They help managers decide where to spend money and time.',
+      'These insights also reveal problems early, before they become expensive to fix.',
+      'Organisations that use data well make faster and more consistent decisions.',
+    ],
+  },
+  {
+    title: 'Why are they important?',
+    lines: ['It also builds trust, because every decision can be traced back to the evidence.', 'Teams that share their figures openly tend to agree on priorities more quickly.'],
+  },
+  {
+    title: 'Data in Daily Life',
+    lines: [
+      'A survey is a set of questions that collects the same facts from many people.',
+      'Weather services combine readings from thousands of stations to forecast the next day.',
+      'Streaming services suggest new shows based on what similar viewers watched.',
+    ],
+  },
+  {
+    title: 'Types of Data',
+    lines: [
+      'Numerical data is a kind of data that can be counted or measured with numbers.',
+      'Categorical data is a kind of data that sorts each record into a named group.',
+      'Most real projects combine both kinds of data in the same table.',
+    ],
+  },
+  {
+    title: 'Reading a Chart',
+    lines: [
+      'A bar chart is a chart that compares values with bars of different lengths.',
+      'A line chart is a chart that shows how one value changes over time.',
+      'Readers should always check the scale before they compare two charts.',
+    ],
+  },
+  {
+    title: 'Open Data Services',
+    lines: [
+      'Northwind Learning® runs a public data lab that is currently located in Sunrise,',
+      'Florida. The lab publishes practice datasets for every chapter of this course.',
+      'The CityFlow® traffic service collects readings from every junction in the city and',
+      'publishes them at https://cityflow.example/open-data every five minutes for anyone to use.',
+      'https://northwind-learning.example/datasets',
+    ],
+  },
+  {
+    title: 'A Short History of Open Data',
+    lines: [
+      'The national open data scheme was first proposed by the',
+      'Northland Ministry of Education in 2013. Three years',
+      'later, most schools in the country shared their results in one portal.',
+      'Elena Ruiz is a researcher who designed the first version of that portal.',
+      'Speech recognition is one of the oldest uses of pattern matching in computing.',
+    ],
+  },
+  {
+    title: 'The Analysis Cycle',
+    lines: [
+      'Step 1: Ask a clear question about a real decision.',
+      'Step 2: Collect the data that can answer the question.',
+      'Step 3: Analyse the data and share what you found.',
+      'Step n-3: Compare the result with the previous cycle.',
+    ],
+  },
+  {
+    title: 'Key Ideas',
+    lines: [
+      'A dashboard is a screen that shows the most important figures of a team at a glance.',
+      'Analysts sometimes combine several small samples into one larger sample.',
+      'This technique is known as data pooling.',
+      'Result: The answer that the analysis gives to the original question.',
+      'Example: A shop that counts its visitors every hour of the day.',
+      'Accuracy: This shows how often a model gives the right answer.',
+    ],
+  },
+  {
+    title: "Let's Recap!",
+    lines: [
+      '• Data analysis turns raw facts into answers that support real decisions.',
+      '• Clear questions make every later step of an analysis easier.',
+      '• Dashboards help a team follow the figures that matter most.',
+    ],
+  },
+  // 18–28: chapter 2.
+  { lines: ['2. Prepare and Clean Your Data Before', 'Building a Model'] },
+  {
+    title: 'Six Steps of a Data Project',
+    lines: [
+      '• Define the goal: Write down the decision that the analysis must support.',
+      '• Collect the data: Gather records from every system that holds relevant facts.',
+      '• Clean the data: Remove duplicates and fix values that were typed wrongly.',
+      '• Explore the data: Plot each column to spot gaps, outliers and odd patterns.',
+    ],
+  },
+  {
+    title: 'Cleaning the Data',
+    lines: [
+      'The process of checking records for errors and gaps before analysis is called data cleaning.',
+      'Some teams fill missing values with statistical tools known as statistical imputation.',
+      'Data quality is an important consideration in every project that relies on records.',
+    ],
+  },
+  {
+    title: 'Missing Values',
+    lines: [
+      'A missing value is an empty cell where a measurement or an answer should be.',
+      'Analysts record how many values are missing in each column before they decide what to do.',
+      'Deleting rows with gaps is simple, but it can remove important records.',
+    ],
+  },
+  {
+    title: 'Duplicates',
+    lines: [
+      'A duplicate record is a row that describes the same thing as another row.',
+      'Duplicates often appear when two systems are merged without a shared identifier.',
+      'Removing them early keeps every later count accurate.',
+    ],
+  },
+  {
+    title: 'Exploring the Data',
+    lines: [
+      'Analysts first look at each column to see its range, its gaps and its unusual values.',
+      'This examination is called data exploration or data mining.',
+      'Outliers are values that lie far away from most of the other values in a dataset.',
+    ],
+  },
+  {
+    title: 'Preparing Training Data',
+    lines: [
+      'Data labelling can refer to adding the correct answer to each example in a training set.',
+      'Feature selection involves choosing the columns that help a model the most.',
+      'Developers adapt a general model to one narrow task with a technique known as fine-tuning.',
+    ],
+  },
+  {
+    title: 'Splitting the Data',
+    lines: ['A training set is the portion of the data that a model learns from.', 'A test set is a portion of the data that is used only once, at the very end.'],
+  },
+  {
+    title: 'Checking the Model',
+    lines: [
+      'Model evaluation is about checking how well a trained model works on data it has never seen.',
+      'A high error rate indicates that the model often gives wrong answers on new data.',
+      'Image recognition is a major research topic in many computer science departments.',
+    ],
+  },
+  {
+    title: 'Checking the Model',
+    lines: [
+      'A validation set is a portion of the data that is kept aside to test the model during training.',
+      'Teams compare the results on the validation set before they decide to release a model.',
+    ],
+  },
+  {
+    title: 'Recap',
+    lines: [
+      '• Clean data is the foundation of every reliable model.',
+      '• Exploration reveals gaps and outliers before they cause wrong answers.',
+      '• A model is only ready when it performs well on data it has never seen.',
+    ],
+  },
+  // 29–36: chapter 3.
+  { lines: ['3. Take it Further: Keep Learning About', 'Data Analysis'] },
+  {
+    title: 'Working with Data Responsibly',
+    lines: [
+      'A dataset is a collection of related records that are stored and analysed together.',
+      'Bias in data means that some groups are counted far more often than others.',
+      'Privacy protection is the practice of keeping personal details safe from people who should not see them.',
+    ],
+  },
+  {
+    title: 'Working with Data Responsibly',
+    lines: ['Anonymisation is the removal of names and other details that could identify a person.', 'They should be applied before a dataset is shared outside the team.'],
+  },
+  {
+    title: 'Building Your Skills',
+    lines: [
+      'A portfolio is a small collection of projects that shows what an analyst can do.',
+      'A mentor is an experienced colleague who reviews your work and suggests next steps.',
+      "Online communities are groups of learners who answer each other's questions.",
+    ],
+  },
+  {
+    title: 'Building Your Skills',
+    lines: ['These habits help new analysts keep improving after the course ends.', 'Regular practice with real datasets builds confidence quickly.'],
+  },
+  {
+    title: 'Sharing Results',
+    lines: ['A data story is a short explanation that links a chart to the decision it supports.', 'Clear titles and labels help readers understand a chart in a few seconds.'],
+  },
+  {
+    title: 'Keep Practising',
+    lines: ['A practice project is a small task that lets you apply a new skill to real data.', 'Many analysts set aside one hour each week for practice.'],
+  },
+  {
+    title: 'Summary',
+    lines: [
+      '• Responsible data work protects the people behind every record.',
+      '• A portfolio of small projects shows employers what you can do.',
+      '• Learning continues long after this course through practice and community.',
+    ],
+  },
+  // 37–40: back matter.
+  {
+    title: 'Additional Resources',
+    lines: [
+      'Ana Torres : Asking better questions of your data',
+      'Marcus Lee : Why clean data matters more than big data',
+      'Priya Nair : From spreadsheets to dashboards in one afternoon',
+      'Tom Becker : Telling clear stories with simple charts',
+    ],
+  },
+  { lines: ['Sara Klein : Getting started with open datasets', 'Omar Haddad : Privacy by design for small teams', 'Lena Park : How mentors speed up learning'] },
+  { lines: ['Thanks for learning with us!', 'We hope this course helps you in your next project.'] },
+  { lines: ['Follow us on social media for new lessons every week.', 'Northwind Learning on LinkedIn, YouTube and Instagram'] },
+];
+
+const ES_MANUAL: ManualPage[] = [
+  {
+    noise: false,
+    lines: [
+      'Acerca de la editorial',
+      'Editorial Norte® es una editorial independiente que actualmente se encuentra en Lima,',
+      'Perú. Diseña cursos breves y prácticos para personas adultas.',
+      '© 2026 Editorial Norte. Todos los derechos reservados.',
+    ],
+  },
+  {
+    noise: false,
+    lines: ['Tu insignia digital', '• Reconocimiento: Muestra a tu empleador un registro verificado de tus habilidades.', '• Validez: La insignia no caduca y cualquiera puede comprobarla.'],
+  },
+  { lines: ['Capítulo 1', 'Fundamentos del análisis de datos'] },
+  {
+    title: '¿Qué es el análisis de datos?',
+    lines: [
+      'El análisis de datos simplemente significa examinar hechos y cifras para responder una pregunta clara.',
+      'Las tiendas revisan sus ventas para decidir qué productos pedir cada semana.',
+      'Los hospitales estudian los tiempos de espera para organizar mejor los turnos.',
+    ],
+  },
+  {
+    title: '¿Qué es el análisis de datos?',
+    lines: [
+      'Estos datos ayudan a los equipos a decidir dónde invertir su tiempo.',
+      'Esto permite detectar problemas antes de que sean costosos.',
+      'Las organizaciones que usan bien sus datos toman decisiones más rápidas y coherentes.',
+    ],
+  },
+  {
+    title: 'Conceptos clave',
+    lines: [
+      'Un tablero es una pantalla que muestra de un vistazo las cifras más importantes de un equipo.',
+      'Los analistas combinan varias muestras pequeñas en una sola muestra mayor.',
+      'Esta técnica se conoce como agrupación de datos.',
+      'Lucía Paz es una investigadora que diseñó la primera versión del portal de datos.',
+      'Ejemplo: Una tienda que cuenta a sus visitantes cada hora del día.',
+      'Resultado: La respuesta que el análisis da a la pregunta original.',
+    ],
+  },
+  {
+    title: 'En resumen',
+    lines: ['• El análisis de datos convierte hechos en respuestas útiles para decidir.', '• Una buena pregunta facilita cada paso posterior del análisis.'],
+  },
+  { lines: ['2. Preparar y limpiar los datos antes de', 'construir un modelo'] },
+  {
+    title: 'Limpieza de los datos',
+    lines: [
+      'El proceso de revisar los registros para encontrar errores antes del análisis se denomina limpieza de datos.',
+      'Algunos equipos completan los valores faltantes con herramientas estadísticas llamadas imputación estadística.',
+      'Un valor atípico es un dato que se aleja mucho de la mayoría de los demás valores.',
+    ],
+  },
+  {
+    title: 'Exploración de los datos',
+    lines: [
+      'Los analistas revisan cada columna para conocer su rango, sus vacíos y sus valores raros.',
+      'Este examen se conoce como exploración de datos.',
+      'Un conjunto de validación es una parte de los datos que se reserva para probar el modelo.',
+    ],
+  },
+  {
+    title: 'Exploración de los datos',
+    lines: ['Ellos comparan los resultados antes de publicar un modelo.', 'Un conjunto de prueba es una parte de los datos que se usa solo una vez al final.'],
+  },
+  {
+    title: 'Resumen',
+    lines: ['• Los datos limpios son la base de todo modelo confiable.', '• La exploración revela vacíos y valores atípicos a tiempo.'],
+  },
+  {
+    title: 'Recursos adicionales',
+    lines: ['Ana Torres : Cómo hacer mejores preguntas a tus datos', 'Marcos León : Por qué importan los datos limpios', 'Lucía Paz : De las hojas de cálculo a los tableros'],
+  },
+  { lines: ['¡Gracias por aprender con nosotros!', 'Esperamos que este curso te ayude en tu próximo proyecto.'] },
+  { lines: ['Síguenos en redes sociales para recibir nuevas lecciones.'] },
+];
+
+/** The English slide-deck manual: 40 text-only pages, three chapters, with the expectations the tests check. */
+export function slideDeckManual() {
+  return {
+    segments: manualSegments(EN_MANUAL, 'Northwind Learning · Data Skills Program'),
+    chapters: ['1. Recognise Everyday Uses of Data Analysis', '2. Prepare and Clean Your Data Before Building a Model', '3. Take it Further: Keep Learning About Data Analysis'],
+    frontMatterPages: [1, 2, 3, 4],
+    backMatterPages: [37, 38, 39, 40],
+    recapFirst: ['Data analysis turns raw facts into answers that support real decisions.', 'Clean data is the foundation of every reliable model.', 'Responsible data work protects the people behind every record.'],
+    reverseTerms: ['Data pooling', 'Data cleaning', 'Statistical imputation', 'Fine-tuning', 'Data exploration'],
+    patternTerms: ['Data analysis', 'Outliers', 'Data labelling', 'Feature selection', 'Model evaluation', 'High error rate', 'Online communities'],
+    rejectedTerms: ['Elena Ruiz', 'Ana Torres', 'Step 1', 'Step n-3', 'Result', 'Example', 'Accuracy', 'Define the goal', 'Collect the data', 'Data quality', 'Image recognition', 'Speech recognition', 'Data analysis simply', 'Recognition'],
+  };
+}
+
+/** The Spanish slide-deck manual: 15 text-only pages, two chapters ("Capítulo 1" and a numbered title). */
+export function slideDeckManualEs() {
+  return {
+    segments: manualSegments(ES_MANUAL, 'Editorial Norte · Programa de Datos'),
+    chapters: ['Capítulo 1 Fundamentos del análisis de datos', '2. Preparar y limpiar los datos antes de construir un modelo'],
+    frontMatterPages: [1, 2],
+    backMatterPages: [13, 14, 15],
+    recapFirst: ['El análisis de datos convierte hechos en respuestas útiles para decidir.', 'Los datos limpios son la base de todo modelo confiable.'],
+    reverseTerms: ['Agrupación de datos', 'Limpieza de datos', 'Imputación estadística', 'Exploración de datos'],
+    patternTerms: ['Análisis de datos', 'Tablero', 'Valor atípico'],
+    rejectedTerms: ['Lucía Paz', 'Ana Torres', 'Ejemplo', 'Resultado', 'Análisis de datos simplemente', 'Reconocimiento'],
+  };
+}

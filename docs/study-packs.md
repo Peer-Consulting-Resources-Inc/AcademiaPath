@@ -36,13 +36,26 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
   pages, except full sentences of more than 8 words; bare page numbers there; TOC pages (dot leaders); front matter =
   pages before the first chapter (outline or "Module/Chapter/Capítulo/Unidad…" heading) when it starts within the
   first 30 %; back matter = from a References/Bibliography/Index page after the middle to the next chapter; lines with
-  URLs, emails, phone numbers, legal notices (©, ISBN, trademarks, all rights reserved) or marketing
+  URLs, emails, phone numbers, legal notices (©, ISBN, "… are trademarks of …", all rights reserved) or marketing
   ("Congratulations", "Visit…", second-person exclamations). Every removal is recorded (pages restorable; repeated
   lines once with a count). Language en/es by function words.
+  **1.1.0 (AP-STUDY-05):** a line wrapped inside a paragraph is never dropped for what it contains (a ® or a web
+  address in a sentence); only a line that is nothing but an address, or that starts a legal notice, goes. Back matter
+  also covers "Additional Resources / Resources / References / Bibliography / Recursos adicionales" pages after the
+  first chapter, short closing "Thanks / Thank you / Gracias…" and "Follow us / Síguenos…" pages (not "Thanks to…"), and
+  pages of "Person Name : talk title" lines.
 - **C. Structure** (`structure.ts`): modules from outline level 1 (≥2 chapters), else headings (numbering, larger
   font, emphasis, DOCX styles, slide titles, Title Case fallback), else one module named after the file. Sections are
   the next level. Caps: 20 modules, 15 sections per module (neighbours merged evenly, no text dropped). Wrapped lines
   joined, end-of-line hyphenation fixed, bullets (• ▪ – - *) and numbered items kept as list items.
+  **1.1.0 text-only path** (documents extracted before AP-STUDY-01, no outline or font hints): a page whose whole
+  text (headers, footers and page numbers aside) is a numbered title of ≤20 words, or "Chapter/Capítulo/Módulo/Unidad
+  N", starts a module; its 2–3 wrapped lines are joined; chapter numbers must increase (at least two chapters), and
+  pages before chapter 1 are front matter. When ≥30 % of pages end with a short title line (slides exported to PDF),
+  that line is the page's section title. A heading is ≤10 words, has no trailing comma or connector, is not a sentence,
+  and never continues the previous line (no terminal punctuation and a lowercase start, or a line ending with
+  of/the/and/to/in/a/de/la/el/y). The same title on consecutive pages is one section; "Let's Recap!", "Recap",
+  "Summary", "Resumen" and "En resumen" pages are not sections: their bullets feed the module's key points.
 - **D. Content** (`content.ts`): smart blocks only when clear — "Term: description" lists of 2–6 → cards, numbered
   1, 2, 3… → steps, "A vs B" + one paragraph each → comparison, pipe rows → table; else paragraphs. Reading cards ≤120
   words at block boundaries (long paragraphs split at sentences). Key takeaway + 5–8 key points per module, 2–4 per
@@ -51,10 +64,26 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
   "se define como", "se refiere a(l)", "consiste en", "significa"), glossary lines; term 1–6 words, definition 6–40;
   duplicates removed, glossary wins; examples from "For example / e.g. / Por ejemplo" within the next two sentences.
   Flashcards ≤30 per module: term, cloze, example, definition.
+  **1.1.0:** adverbs between term and verb are dropped ("The cloud simply means…" → "Cloud"; also just, basically,
+  actually, really, simplemente); new patterns: plural "X are <plural noun> that/which/who…", "can refer to",
+  "involves", "indicates (that)", "is about", ES "puede referirse a", "implica"; reverse definitions "… is/are known
+  as / called X", "a technique known as X", ES "se conoce como", "se denomina", "llamado X" (the definition is the
+  text before the marker, or the previous sentence when that starts with a pronoun; "X or Y" keeps X). Rejected:
+  "Name : talk title" lines and person names (2–3 capitalised words the document never writes in lowercase); labels
+  ("Step 4", "Step n-3") and definitions that are mostly labels or colons; generic one-word terms (Result, Example,
+  Goal, Answer, Idea, Option, Thing, Ejemplo, Resultado…); imperative bullet headings ("Define the goal: …");
+  definitions that start with a pronoun or demonstrative, or only evaluate ("An important consideration…", "A major
+  research topic…", "One of the oldest…"; a classifying "one of the outer bands that…" stays). Among several
+  definitions of a term: the glossary, then a sentence that does not start with a pronoun, then the earliest.
+  Key points and takeaways never start with a pronoun or demonstrative that points back (They, These, This, It, That,
+  Those, Ellos, Estos, Esto…) and are never questions. Module key points: the recap bullets first, then the definition
+  sentences, then the best-ranked sentences; the takeaway is the first recap bullet, else the first definition
+  sentence.
 - **E. MCQ gates** (`questions.ts`): kinds `term_for_definition`, `definition_for_term`, `cloze`. Exactly 4 options,
   one correct, backed by a quoted sentence and page. Distractors: other terms (or definitions) of the module, else the
   pack; similar length; same form; never equal, substring, abbreviation or synonym (near-identical definition) of the
-  answer; never named in the stem. No "all/none of the above", no NOT/EXCEPT. Rejections counted per gate:
+  answer; never named in the stem; (1.1.0) always the answer's kind, never a person's name or a label for a concept.
+  No "all/none of the above", no NOT/EXCEPT. Rejections counted per gate:
   `too_few_distractors`, `answer_in_prompt`, `distractor_in_prompt`, `duplicate_option`, `negative_wording`,
   `length_mismatch`, `duplicate_question`. Correct positions balanced per block of four (seeded). Explanations for
   every option (correct: quote + page; wrong: that option's own definition). ≤36 questions per module. Quick check: one
@@ -62,7 +91,9 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
   `few_questions`, `no_terms`, `one_practice_test`, `no_practice_test`); no question in both. Mock exam config:
   min(40, bank), 60 min, 65 %.
 - **F. Determinism.** Seeded by the document SHA-256 (mulberry32); no clock. Same file + generator version → identical
-  JSON (tested by hash). Stats per pack: pages kept/removed, lines removed, modules, sections, key points, terms,
+  JSON (tested by hash; the AP-STUDY-05 slide-deck fixtures pin their pack hashes, updated on purpose with each rule
+  change). Generator `rules-v1` **1.1.0** since AP-STUDY-05; a stored pack keeps the version it was built with until
+  staff click Rebuild. Stats per pack: pages kept/removed, lines removed, modules, sections, key points, terms,
   flashcards, questions, quick checks, practice tests, rejected per gate.
 - **G. Schema.** `StudyPack` v1 in `packages/contract/openapi.yaml` (tag "Study packs", contract 0.52.0): modules →
   sections → reading cards → blocks; keyTerms; flashcards; questions; practiceTests; bankIds; mockExam; removed;
