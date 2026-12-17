@@ -12,8 +12,12 @@ import { PACK_LIMITS, type SourceRef } from './types.js';
 
 export type Para = { kind: 'text' | 'bullet' | 'numbered' | 'heading'; text: string; number: number | null; source: SourceRef };
 export type RawSection = { title: string | null; source: SourceRef; paras: Para[] };
-export type RawModule = { title: string; source: SourceRef; sections: RawSection[] };
+/** `recap`: the paragraphs of the module's recap pages ("Let's Recap!", "Summary", "Resumen"…), not a section. */
+export type RawModule = { title: string; source: SourceRef; sections: RawSection[]; recap: Para[] };
 export type Structured = { source: 'outline' | 'headings' | 'single'; modules: RawModule[] };
+
+/** AP-STUDY-05: recap headings; their pages feed the module's key points instead of being a section. */
+const RECAP_TITLE = /^(?:let'?s recap|recap|summary|in summary|resumen|en resumen)[\s!.:]*$/i;
 
 const NOT_A_CHAPTER =
   /^(?:cover|title page|copyright|preface|foreword|acknowledg|about (?:the|this)|who is|dedication|contents|table of contents|references|bibliography|index|glossary of abbreviations|portada|cr[eé]ditos|prefacio|pr[oó]logo|agradecimientos|dedicatoria|acerca de|[ií]ndice|contenidos?|referencias|bibliograf[ií]a)\b/i;
@@ -104,17 +108,20 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
   const modules: RawModule[] = [];
   let module: RawModule | null = null;
   let section: RawSection | null = null;
+  /** While inside a recap page: its paragraphs go to the module's recap list. */
+  let recap: { paras: Para[] } | null = null;
   let lastLine = '';
   let currentModuleStart = -1;
   const ensureModule = (line: Line) => {
     if (!module) {
-      module = { title: title || 'Document', source: sourceOf(line.segment), sections: [] };
+      module = { title: title || 'Document', source: sourceOf(line.segment), sections: [], recap: [] };
       modules.push(module);
     }
     return module;
   };
-  const ensureSection = (line: Line) => {
+  const ensureSection = (line: Line): { paras: Para[] } => {
     const owner = ensureModule(line);
+    if (recap) return recap;
     if (!section) {
       section = { title: null, source: sourceOf(line.segment), paras: [] };
       owner.sections.push(section);
@@ -140,12 +147,23 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
     } else if (source === 'single' && level === 1) level = 2;
 
     if (level === 1) {
-      module = { title: headingTitle, source: sourceOf(line.segment), sections: [] };
+      module = { title: headingTitle, source: sourceOf(line.segment), sections: [], recap: [] };
       modules.push(module);
       section = null;
+      recap = null;
+    } else if (level === 2 && RECAP_TITLE.test(headingTitle.trim())) {
+      // AP-STUDY-05: a recap page is not a section; its bullets feed the module's key points.
+      recap = { paras: ensureModule(line).recap };
+      section = null;
+    } else if (level === 2 && section?.title && !recap && phraseKey(section.title) === phraseKey(headingTitle)) {
+      // AP-STUDY-05: the same title on consecutive pages ("Why are they important?") is one section.
     } else if (level === 2) {
+      recap = null;
       section = { title: headingTitle, source: sourceOf(line.segment), paras: [] };
       ensureModule(line).sections.push(section);
+    } else if (level === 3 && recap) {
+      lastLine = '';
+      return;
     } else if (level === 3) {
       ensureSection(line).paras.push({ kind: 'heading', text: line.text, number: null, source: sourceOf(line.segment) });
       lastLine = '';
@@ -181,6 +199,7 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
     sections: group.flatMap((entry, position) =>
       entry.sections.map((part, index) => (position > 0 && index === 0 && part.title === null ? { ...part, title: entry.title } : part)),
     ),
+    recap: group.flatMap((entry) => entry.recap),
   }));
   return {
     source,

@@ -3,11 +3,12 @@
  * matches this definition, which definition matches this term, which term completes this sentence (cloze). Exactly four
  * options and one correct; distractors are other key terms (or their definitions) from the same module, else the same
  * pack, of similar length and the same form, never the answer's synonym, abbreviation or substring, never named in the
- * stem. No "all/none of the above", no negative or trick wording. Every option has an explanation: the correct one
+ * stem, and (AP-STUDY-05) always the answer's kind: never a person's name or a label when the answer is a concept. No
+ * "all/none of the above", no negative or trick wording. Every option has an explanation: the correct one
  * quotes its source; a wrong one gives that option's own definition. A question that fails a gate is dropped and
  * counted; nothing is padded. Correct positions are balanced across A–D with a seeded order.
  */
-import { bareOf, blankOut } from './content.js';
+import { bareOf, blankOut, termKind } from './content.js';
 import { containsPhrase, fold, overlapRatio, phraseKey, shuffle, significant } from './text.js';
 import type { KeyTerm, OptionExplanation, QualityGate, Question, QuestionKind } from './types.js';
 
@@ -54,7 +55,15 @@ function tooClose(answer: KeyTerm, other: KeyTerm): boolean {
 type Draft = Omit<Question, 'id' | 'correct' | 'options' | 'explanations'> & { answer: string; distractors: KeyTerm[]; answerTerm: KeyTerm };
 
 /** Picks three distractors or names the gate that failed. */
-function distractorsFor(kind: QuestionKind, term: KeyTerm, prompt: string, pool: KeyTerm[], moduleIds: Set<string>, random: () => number): KeyTerm[] | QualityGate {
+function distractorsFor(
+  kind: QuestionKind,
+  term: KeyTerm,
+  prompt: string,
+  pool: KeyTerm[],
+  moduleIds: Set<string>,
+  random: () => number,
+  vocabulary: Set<string> | null,
+): KeyTerm[] | QualityGate {
   const answerText = kind === 'definition_for_term' ? term.definition : term.term;
   const textOf = (other: KeyTerm) => (kind === 'definition_for_term' ? other.definition : other.term);
   const formOf = (value: string) => (kind === 'definition_for_term' ? ARTICLE_START.test(value) : /\)$/.test(value));
@@ -62,8 +71,10 @@ function distractorsFor(kind: QuestionKind, term: KeyTerm, prompt: string, pool:
   let inPrompt = 0;
   let lengthOff = 0;
   const ranked: Array<{ other: KeyTerm; rank: number[] }> = [];
+  // AP-STUDY-05: a distractor is the answer's kind (never a person's name or a label for a concept).
+  const answerKind = termKind(term.term, vocabulary);
   for (const other of pool) {
-    if (other.id === term.id || other.excluded || tooClose(term, other)) continue;
+    if (other.id === term.id || other.excluded || tooClose(term, other) || termKind(other.term, vocabulary) !== answerKind) continue;
     const text = textOf(other);
     // A distractor named in the stem (or, for definitions, one that names the asked term) would read as the answer.
     if (kind === 'definition_for_term' ? containsPhrase(text, bareOf(term.term)) : containsPhrase(prompt, bareOf(other.term))) {
@@ -96,7 +107,13 @@ function distractorsFor(kind: QuestionKind, term: KeyTerm, prompt: string, pool:
  * covers many terms before repeating one); capped at 36. Returns accepted questions (ids, options and correct
  * positions assigned) and the rejection count of each gate.
  */
-export function buildQuestions(moduleId: string, terms: KeyTerm[], packTerms: KeyTerm[], random: () => number): { questions: Question[]; rejected: Record<QualityGate, number> } {
+export function buildQuestions(
+  moduleId: string,
+  terms: KeyTerm[],
+  packTerms: KeyTerm[],
+  random: () => number,
+  vocabulary: Set<string> | null = null,
+): { questions: Question[]; rejected: Record<QualityGate, number> } {
   const rejected = emptyRejections();
   const moduleIds = new Set(terms.map((term) => term.id));
   // Pool: this module's terms first, then the rest of the pack (each term once).
@@ -126,7 +143,7 @@ export function buildQuestions(moduleId: string, terms: KeyTerm[], packTerms: Ke
         rejected.answer_in_prompt += 1;
         return;
       }
-      const picked = distractorsFor(kind, term, prompt, pool, moduleIds, random);
+      const picked = distractorsFor(kind, term, prompt, pool, moduleIds, random, vocabulary);
       if (typeof picked === 'string') {
         rejected[picked] += 1;
         return;
