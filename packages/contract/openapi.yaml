@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.55.0
+  version: 0.56.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -1484,6 +1484,113 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/course-templates/{templateId}/syllabus/preview:
+    post:
+      operationId: previewSubjectSyllabus
+      summary: Propose a structure from a syllabus file (subject)
+      description: |
+        Administrators and managers of the subject's program (the people who can save its versions).
+        Proposes a course structure from a syllabus (AP-SETUP-01) by fixed rules, with no AI model: module headings
+        ("Module/Módulo/Unit/Unidad/Chapter/Capítulo/Week/Semana/Session/Sesión N" followed by `:`, `.` or `-` and a
+        title, also when extraction joined the heading into a body line), each with its topics (the lines and bullets
+        after it, wrapped lines joined, run-together topics split at sentence ends or where a capitalised word follows
+        a lowercase word with at least 3 words on each side; at most 20). Sessions listed inside a module are kept as
+        its topics. The syllabus's own parts (introduction, audience, prerequisites, certification, exam…) are
+        returned in `unused` so staff can include one. Send `multipart/form-data` with exactly one `file` part (PDF,
+        DOCX or PPTX): the same size limit, format checks, malware scanning and extraction as document uploads apply,
+        and refusals are audited as `document.upload_rejected` (on the course, or on the subject's latest version). The file is never stored
+        and nothing changes; apply the edited structure with the matching `apply` endpoint.
+      tags:
+        - Courses
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/SyllabusUpload"
+            encoding:
+              file:
+                contentType: application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.openxmlformats-officedocument.presentationml.presentation, application/octet-stream
+      responses:
+        "200":
+          description: The proposed modules, their topics and the parts not used. Nothing was stored.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyllabusPreview"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "503":
+          description: |
+            With strict malware-scan enforcement, the file could not be verified (`MALWARE_SCAN_UNAVAILABLE`), or
+            processing did not finish in time (`UPLOAD_TIMEOUT`). Nothing was stored; the request can be retried.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/course-templates/{templateId}/syllabus/apply:
+    post:
+      operationId: applySubjectSyllabus
+      summary: Save a new subject version with one section per module of an edited syllabus structure
+      description: |
+        Administrators and managers of the subject's program. Saves a new version of the subject (like
+        `POST /api/v1/course-templates`) with its current sections unchanged, followed by one visible section per
+        module: titled "Module N: Title" (`language` `en`) or "Módulo N: Título" (`es`), with the module's topics,
+        one per line, as its `summary`. `baseVersion` must still be the latest version (`409
+        TEMPLATE_VERSION_CONFLICT` otherwise), and a subject has at most 100 sections (`422 TOO_MANY_SECTIONS`).
+        Existing offerings keep their version. Audited as `syllabus.applied`.
+      tags:
+        - Academic structure
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyllabusApplySubject"
+      responses:
+        "201":
+          description: The new subject version, after the `existingCount` sections the subject already had.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyllabusAppliedSubject"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
   /api/v1/course-templates/{templateId}/versions:
     get:
       operationId: listCourseTemplateVersions
@@ -2039,6 +2146,110 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/syllabus/preview:
+    post:
+      operationId: previewCourseSyllabus
+      summary: Propose a structure from a syllabus file (course)
+      description: |
+        Requires `content.edit` (instructor, design team) or the administrator role.
+        Proposes a course structure from a syllabus (AP-SETUP-01) by fixed rules, with no AI model: module headings
+        ("Module/Módulo/Unit/Unidad/Chapter/Capítulo/Week/Semana/Session/Sesión N" followed by `:`, `.` or `-` and a
+        title, also when extraction joined the heading into a body line), each with its topics (the lines and bullets
+        after it, wrapped lines joined, run-together topics split at sentence ends or where a capitalised word follows
+        a lowercase word with at least 3 words on each side; at most 20). Sessions listed inside a module are kept as
+        its topics. The syllabus's own parts (introduction, audience, prerequisites, certification, exam…) are
+        returned in `unused` so staff can include one. Send `multipart/form-data` with exactly one `file` part (PDF,
+        DOCX or PPTX): the same size limit, format checks, malware scanning and extraction as document uploads apply,
+        and refusals are audited as `document.upload_rejected` (on the course, or on the subject's latest version). The file is never stored
+        and nothing changes; apply the edited structure with the matching `apply` endpoint.
+      tags:
+        - Courses
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/SyllabusUpload"
+            encoding:
+              file:
+                contentType: application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.openxmlformats-officedocument.presentationml.presentation, application/octet-stream
+      responses:
+        "200":
+          description: The proposed modules, their topics and the parts not used. Nothing was stored.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyllabusPreview"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "503":
+          description: |
+            With strict malware-scan enforcement, the file could not be verified (`MALWARE_SCAN_UNAVAILABLE`), or
+            processing did not finish in time (`UPLOAD_TIMEOUT`). Nothing was stored; the request can be retried.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/courses/{id}/syllabus/apply:
+    post:
+      operationId: applyCourseSyllabus
+      summary: Add one section per module of an edited syllabus structure
+      description: |
+        Requires `content.edit` (instructor, design team) or the administrator role. Creates one visible section per
+        module, in order, after the course's existing sections (which are never deleted or changed): titled
+        "Module N: Title" (`language` `en`) or "Módulo N: Título" (`es`), N counting the modules sent, with the
+        module's topics, one per line, as the section's `summary` (at most 2000 characters). Audited as
+        `syllabus.applied` (the course, the number of sections before and the sections added).
+      tags:
+        - Courses
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyllabusApply"
+      responses:
+        "201":
+          description: The sections added, after the `existingCount` sections the course already had.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyllabusAppliedCourse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
   /api/v1/courses/{id}/sections/order:
     put:
       operationId: reorderCourseSections
@@ -11557,6 +11768,155 @@ components:
     DocumentFormat:
       type: string
       enum: [pdf, docx, pptx]
+    SyllabusUpload:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          contentMediaType: application/octet-stream
+          description: One PDF, DOCX or PPTX syllabus. It is read and never stored.
+    SyllabusModuleKind:
+      type: string
+      enum: [module, unit, chapter, week, session]
+    SyllabusModule:
+      type: object
+      required: [number, kind, title, topics, truncated, page]
+      additionalProperties: false
+      properties:
+        number:
+          type: [integer, "null"]
+          description: The number in the heading ("Module 3" → 3; Roman numerals are read).
+        kind:
+          $ref: "#/components/schemas/SyllabusModuleKind"
+        title:
+          type: string
+        topics:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+        truncated:
+          type: boolean
+          description: True when the module listed more than 20 topics (only the first 20 are returned).
+        page:
+          type: [integer, "null"]
+          description: The page or slide of the heading (null for DOCX).
+    SyllabusPart:
+      type: object
+      required: [title, lines, page]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+        lines:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+        page:
+          type: [integer, "null"]
+    SyllabusPreview:
+      type: object
+      required: [fileName, language, existingSections, modules, unused]
+      additionalProperties: false
+      properties:
+        fileName:
+          type: string
+        language:
+          type: string
+          enum: [en, es]
+        existingSections:
+          type: integer
+          minimum: 0
+          description: Sections the course (or the subject's latest version) already has; applied modules go after them.
+        modules:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/SyllabusModule"
+        unused:
+          type: array
+          maxItems: 30
+          description: The syllabus's own parts (introduction, audience, prerequisites, certification, exam…), not used unless staff include one.
+          items:
+            $ref: "#/components/schemas/SyllabusPart"
+    SyllabusApplyModule:
+      type: object
+      required: [title, topics]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 180
+          pattern: \S
+        topics:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 300
+            pattern: \S
+    SyllabusApply:
+      type: object
+      required: [language, modules]
+      additionalProperties: false
+      properties:
+        language:
+          type: string
+          enum: [en, es]
+          description: The word used in the section titles ("Module" or "Módulo").
+        modules:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/SyllabusApplyModule"
+    SyllabusApplySubject:
+      type: object
+      required: [baseVersion, language, modules]
+      additionalProperties: false
+      properties:
+        baseVersion:
+          type: integer
+          minimum: 1
+          description: The latest version the caller saw.
+        language:
+          type: string
+          enum: [en, es]
+        modules:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/SyllabusApplyModule"
+    SyllabusAppliedCourse:
+      type: object
+      required: [existingCount, sections]
+      additionalProperties: false
+      properties:
+        existingCount:
+          type: integer
+          minimum: 0
+        sections:
+          type: array
+          items:
+            $ref: "#/components/schemas/Section"
+    SyllabusAppliedSubject:
+      type: object
+      required: [existingCount, addedCount, version]
+      additionalProperties: false
+      properties:
+        existingCount:
+          type: integer
+          minimum: 0
+        addedCount:
+          type: integer
+          minimum: 1
+        version:
+          $ref: "#/components/schemas/CourseTemplateVersion"
     DocumentUpload:
       type: object
       required: [file]
@@ -16892,6 +17252,7 @@ components:
         - study_pack.regenerated
         - study_pack.returned
         - study_pack.submitted
+        - syllabus.applied
         - term.created
         - term.updated
         - user.created

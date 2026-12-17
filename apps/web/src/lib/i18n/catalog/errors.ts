@@ -82,6 +82,9 @@ const en = {
     COURSE_CODE_TAKEN: 'A course with this code already exists in the term.',
     TEMPLATE_CODE_TAKEN: 'A subject with this code already exists.',
     TEMPLATE_VERSION_CONFLICT: 'Someone saved a newer version in the meantime. Reload and try again.',
+    // AP-SETUP-01: applying a structure from a syllabus.
+    SYLLABUS_TOPICS_TOO_LONG: 'The topics of a module are too long for its description (2000 characters). Shorten or remove some.',
+    TOO_MANY_SECTIONS: 'A subject can have at most 100 sections. Apply fewer modules.',
     ENROLLMENT_EXISTS: 'This user is already enrolled in the course.',
     INVALID_TERM_DATES: 'The term cannot end before it starts.',
     TERM_YEAR_MISMATCH: 'The term code must start with its academic year.',
@@ -292,6 +295,8 @@ const es: ErrorMessages = {
     COURSE_CODE_TAKEN: 'Ya existe un curso con este código en el periodo.',
     TEMPLATE_CODE_TAKEN: 'Ya existe una asignatura con este código.',
     TEMPLATE_VERSION_CONFLICT: 'Alguien guardó una versión más reciente mientras tanto. Recarga e inténtalo de nuevo.',
+    SYLLABUS_TOPICS_TOO_LONG: 'Los temas de un módulo son demasiado largos para su descripción (2000 caracteres). Acorta o quita algunos.',
+    TOO_MANY_SECTIONS: 'Una asignatura puede tener como máximo 100 secciones. Aplica menos módulos.',
     ENROLLMENT_EXISTS: 'Esta persona ya está matriculada en el curso.',
     INVALID_TERM_DATES: 'El periodo no puede terminar antes de empezar.',
     TERM_YEAR_MISMATCH: 'El código del periodo debe empezar con su año académico.',

@@ -180,6 +180,10 @@ import type {
   CourseArchiveImportAvailability,
   CourseArchiveImportRequest,
   CourseArchiveImportResult,
+  SyllabusAppliedCourse,
+  SyllabusAppliedSubject,
+  SyllabusApply,
+  SyllabusPreview,
 } from './types';
 
 export type PageRequest = { cursor?: string | null; limit?: number };
@@ -275,6 +279,23 @@ export const api = {
     apiRequest<void>('DELETE', `/programs/${encodeURIComponent(programId)}/managers/${encodeURIComponent(userId)}`, { csrfToken }),
   createCourseTemplate: (body: CourseTemplateCreate, csrfToken: string) =>
     apiRequest<CourseTemplateVersion>('POST', '/course-templates', { body, csrfToken }),
+  /** AP-SETUP-01: reads a syllabus file (never stored) and proposes modules with their topics. */
+  previewCourseSyllabus: (courseId: string, file: File, csrfToken: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiUpload<SyllabusPreview>(`${course(courseId)}/syllabus/preview`, form, csrfToken);
+  },
+  /** AP-SETUP-01: adds one section per module after the course's existing sections. */
+  applyCourseSyllabus: (courseId: string, body: SyllabusApply, csrfToken: string) =>
+    apiRequest<SyllabusAppliedCourse>('POST', `${course(courseId)}/syllabus/apply`, { body, csrfToken }),
+  previewSubjectSyllabus: (templateId: string, file: File, csrfToken: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiUpload<SyllabusPreview>(`/course-templates/${encodeURIComponent(templateId)}/syllabus/preview`, form, csrfToken);
+  },
+  /** AP-SETUP-01: saves a new subject version with one section per module after its current sections. */
+  applySubjectSyllabus: (templateId: string, body: SyllabusApply & { baseVersion: number }, csrfToken: string) =>
+    apiRequest<SyllabusAppliedSubject>('POST', `/course-templates/${encodeURIComponent(templateId)}/syllabus/apply`, { body, csrfToken }),
   createCourse: (body: CourseCreate, csrfToken: string) => apiRequest<Course>('POST', '/courses', { body, csrfToken }),
   listEnrollments: (courseId: string, page?: PageRequest) => apiRequest<EnrollmentPage>('GET', withPage(`${course(courseId)}/enrollments`, page)),
   createEnrollment: (courseId: string, body: EnrollmentCreate, csrfToken: string) =>

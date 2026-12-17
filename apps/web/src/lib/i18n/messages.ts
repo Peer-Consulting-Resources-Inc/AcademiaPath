@@ -12,6 +12,7 @@ import { meta } from './catalog/meta';
 import { programs } from './catalog/programs';
 import { quiz } from './catalog/quiz';
 import { setup } from './catalog/setup';
+import { syllabus } from './catalog/syllabus';
 import { tutor } from './catalog/tutor';
 import { progress } from './catalog/progress';
 import { atRisk } from './catalog/atRisk';
@@ -355,6 +356,7 @@ const en = {
   quiz: quiz.en,
   assignments: assignments.en,
   setup: setup.en,
+  syllabus: syllabus.en,
   documents: documents.en,
   tutor: tutor.en,
   errors: errors.en,
@@ -927,6 +929,7 @@ const es: Messages = {
   quiz: quiz.es,
   assignments: assignments.es,
   setup: setup.es,
+  syllabus: syllabus.es,
   documents: documents.es,
   tutor: tutor.es,
   errors: errors.es,
