@@ -7,7 +7,7 @@ export type AuditGroup = 'accounts' | 'academics' | 'content' | 'assessment' | '
 export function auditGroupOf(action: AuditAction): AuditGroup {
   const prefix = action.split('.')[0]!;
   if (['account', 'auth', 'user'].includes(prefix)) return 'accounts';
-  if (['program', 'program_manager', 'term', 'course', 'course_template', 'section', 'sections', 'enrollment', 'enrollments', 'group'].includes(prefix)) return 'academics';
+  if (['program', 'program_manager', 'term', 'course', 'course_template', 'section', 'sections', 'syllabus', 'enrollment', 'enrollments', 'group'].includes(prefix)) return 'academics';
   if (['activity', 'quiz', 'resource_folder', 'rubric_template', 'document', 'storage', 'study_pack'].includes(prefix)) return 'content';
   if (['assignment', 'grade', 'grades', 'gradebook', 'grading_policy', 'certificate', 'certificate_policy', 'course_risk', 'course_risk_thresholds'].includes(prefix)) return 'assessment';
   if (prefix === 'audit_log') return 'audit';
@@ -124,6 +124,7 @@ const actionsEn: Record<AuditAction, string> = {
   'study_pack.regenerated': 'Study pack rebuilt',
   'study_pack.returned': 'Study pack returned',
   'study_pack.submitted': 'Study pack submitted for review',
+  'syllabus.applied': 'Structure created from a syllabus',
   'term.created': 'Term created',
   'term.updated': 'Term updated',
   'user.created': 'User created',
@@ -243,6 +244,7 @@ const actionsEs: Record<AuditAction, string> = {
   'study_pack.regenerated': 'Paquete de estudio regenerado',
   'study_pack.returned': 'Paquete de estudio devuelto',
   'study_pack.submitted': 'Paquete de estudio enviado a revisión',
+  'syllabus.applied': 'Estructura creada desde un sílabo',
   'term.created': 'Periodo creado',
   'term.updated': 'Periodo actualizado',
   'user.created': 'Usuario creado',

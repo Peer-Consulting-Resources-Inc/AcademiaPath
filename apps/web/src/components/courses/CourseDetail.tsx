@@ -24,6 +24,7 @@ import { LocalizedCourseStatusBadge as CourseStatusBadge } from '@/components/co
 import { CourseArchiveButton, CourseExportButton, menuRowClass, type CourseActionTone } from '@/components/courses/CourseExportButton';
 import { CourseActionsMenu } from '@/components/courses/CourseActionsMenu';
 import { CourseStudyPacks } from '@/components/study/CourseStudyPacks';
+import { SyllabusStructure } from '@/components/syllabus/SyllabusStructure';
 import { CourseHomeAnnouncements } from '@/components/communications/CourseHomeAnnouncements';
 
 /** Upper bound on pages fetched per list (100 items per page). */
@@ -140,6 +141,18 @@ function CourseDetailContent({ courseId, user }: { courseId: string; user: Curre
       const progress = state.progress ? await loadStudentProgress(courseId) : null;
       const [activities, folders] = await Promise.all([loadActivities(courseId, state.sections, lockedIn(progress)), loadFolders(courseId, state.sections, lockedIn(progress))]);
       setState({ ...state, activities, folders, progress });
+    } catch (error) {
+      if (isApiError(error, 401)) handleUnauthorized();
+    }
+  }, [courseId, state, handleUnauthorized]);
+
+  /** AP-SETUP-01: sections added from a syllabus appear without reloading the page (the confirmation stays visible). */
+  const refreshSections = useCallback(async () => {
+    if (state.status !== 'ready') return;
+    try {
+      const sections = await loadAll((cursor) => api.listSections(courseId, { limit: 100, cursor }));
+      const [activities, folders] = await Promise.all([loadActivities(courseId, sections, lockedIn(state.progress)), loadFolders(courseId, sections, lockedIn(state.progress))]);
+      setState({ ...state, sections, activities, folders });
     } catch (error) {
       if (isApiError(error, 401)) handleUnauthorized();
     }
@@ -328,6 +341,11 @@ function CourseDetailContent({ courseId, user }: { courseId: string; user: Curre
         <h2 id="sections-heading" className="text-xl font-semibold tracking-tight text-brand-600">
           {t.courses.sections}
         </h2>
+        {abilities.edit ? (
+          <div className="mt-3">
+            <SyllabusStructure target={{ kind: 'course', courseId: course.id }} onApplied={refreshSections} />
+          </div>
+        ) : null}
         {sections.length === 0 ? (
           <EmptyState className="mt-4" title={t.courses.noSections} description={t.courses.noSectionsDescription} />
         ) : (
@@ -347,7 +365,7 @@ function CourseDetailContent({ courseId, user }: { courseId: string; user: Curre
                       {mine && !mine.locked && mine.state === 'completed' ? <Badge tone="success">✓ {t.progress.completed}</Badge> : null}
                     </div>
                   </div>
-                  {section.summary ? <p className="mt-2 text-sm text-slate-600">{section.summary}</p> : null}
+                  {section.summary ? <p className="mt-2 text-sm whitespace-pre-line text-slate-600">{section.summary}</p> : null}
                   {mine && mine.percent !== null ? (
                     <div className="mt-3">
                       <ProgressBar figures={mine} label={t.progress.progressOf(section.title)} compact />

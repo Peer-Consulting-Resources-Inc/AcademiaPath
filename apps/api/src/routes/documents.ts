@@ -18,7 +18,7 @@ import {
 import { buildStudyBrief } from '../documents/brief.js';
 import { readDocumentConfig, type DocumentConfig } from '../documents/model.js';
 import { acceptsUploads } from '../documents/readiness.js';
-import { decideScan, type MalwareScanner, type MalwareScanResult, type ScanOptions } from '../documents/scanner.js';
+import { decideScan, scanWithin, type MalwareScanner } from '../documents/scanner.js';
 import type { DocumentStorage } from '../documents/storage.js';
 import { openStorageJournal, StorageJournalError } from '../documents/storage-journal.js';
 import { UploadBudget } from '../documents/upload-budget.js';
@@ -27,6 +27,7 @@ import { buildAudit, insertRevision } from '../study-packs/store.js';
 import type { DocumentSummaryProvider } from '../documents/summary.js';
 import { ApiProblem } from '../http/errors.js';
 import { readUploadedFile } from '../http/uploads.js';
+import { registerSyllabusRoutes } from './syllabus.js';
 import { courseActivityParamsSchema, courseSectionParamsSchema } from './activity-schemas.js';
 import { findActivity } from './activities.js';
 import { documentDetailSchema, studyBriefSchema } from './document-schemas.js';
@@ -55,33 +56,6 @@ class UploadReplay extends Error {
   constructor(readonly found: { activity: typeof activities.$inferSelect; document: DocumentRow; summary: SummaryRow | null }) {
     super('The same upload was committed meanwhile');
   }
-}
-
-/**
- * AP-SEC-05A: waits for a scan, but never past `deadline` nor after `signal` aborts. A scanner that does not stop in
- * time is not waited for, and the result is then a timeout: never a verdict.
- */
-function scanWithin(scanner: MalwareScanner, bytes: Uint8Array, file: Parameters<MalwareScanner['scan']>[1], options: Required<ScanOptions>): Promise<MalwareScanResult> {
-  return new Promise((resolve, reject) => {
-    const stop = () => {
-      clearTimeout(timer);
-      resolve({ status: 'timeout', scanner: scanner.name ?? 'scanner', reason: 'deadline' });
-    };
-    const timer = setTimeout(stop, Math.max(0, options.deadline - Date.now()));
-    options.signal.addEventListener('abort', stop, { once: true });
-    scanner.scan(bytes, file, options).then(
-      (result) => {
-        clearTimeout(timer);
-        options.signal.removeEventListener('abort', stop);
-        resolve(result);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        options.signal.removeEventListener('abort', stop);
-        reject(error);
-      },
-    );
-  });
 }
 
 const notFound = (what: string) => new ApiProblem(404, 'NOT_FOUND', `${what} not found.`);
@@ -180,6 +154,9 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
     reply.header('cache-control', 'no-store');
     return payload;
   });
+
+  // AP-SETUP-01: syllabus previews read the file with the same multipart limits, scanner and extraction (never stored).
+  await registerSyllabusRoutes(app, { scanner, extract });
 
   async function courseAccess(request: FastifyRequest, courseId: string): Promise<CourseAccess> {
     const access = await getCourseAccess(db, getAuth(request).user, courseId);

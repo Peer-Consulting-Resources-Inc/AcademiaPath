@@ -219,7 +219,7 @@ function increasing<T extends { number: number }>(items: T[]): T[] {
 }
 
 /** Lines repeated at the top or bottom of at least 30 % of the pages (digits ignored): running headers and footers. */
-function repeatedEdgeLines(lines: Line[], pageCount: number): Set<string> {
+export function repeatedEdgeLines(lines: Line[], pageCount: number): Set<string> {
   const repeated = new Set<string>();
   if (pageCount < 5) return repeated;
   const pagesByKey = new Map<string, Set<number>>();
@@ -238,7 +238,7 @@ function repeatedEdgeLines(lines: Line[], pageCount: number): Set<string> {
 }
 
 /** Why a line is dropped by its position on the page (a page number, a running header or footer), or null. */
-function positionNoise(line: Line, repeated: Set<string>): 'page_number' | 'header_footer' | null {
+export function positionNoise(line: Line, repeated: Set<string>): 'page_number' | 'header_footer' | null {
   if (!isEdge(line)) return null;
   if (PAGE_NUMBER.test(line.text)) return 'page_number';
   if (repeated.has(repeatKey(line.text)) && !(endsSentence(line.text) && wordCount(line.text) > 8)) return 'header_footer';

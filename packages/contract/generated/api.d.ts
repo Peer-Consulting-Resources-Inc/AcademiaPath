@@ -676,6 +676,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/course-templates/{templateId}/syllabus/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose a structure from a syllabus file (subject)
+         * @description Administrators and managers of the subject's program (the people who can save its versions).
+         *     Proposes a course structure from a syllabus (AP-SETUP-01) by fixed rules, with no AI model: module headings
+         *     ("Module/Módulo/Unit/Unidad/Chapter/Capítulo/Week/Semana/Session/Sesión N" followed by `:`, `.` or `-` and a
+         *     title, also when extraction joined the heading into a body line), each with its topics (the lines and bullets
+         *     after it, wrapped lines joined, run-together topics split at sentence ends or where a capitalised word follows
+         *     a lowercase word with at least 3 words on each side; at most 20). Sessions listed inside a module are kept as
+         *     its topics. The syllabus's own parts (introduction, audience, prerequisites, certification, exam…) are
+         *     returned in `unused` so staff can include one. Send `multipart/form-data` with exactly one `file` part (PDF,
+         *     DOCX or PPTX): the same size limit, format checks, malware scanning and extraction as document uploads apply,
+         *     and refusals are audited as `document.upload_rejected` (on the course, or on the subject's latest version). The file is never stored
+         *     and nothing changes; apply the edited structure with the matching `apply` endpoint.
+         */
+        post: operations["previewSubjectSyllabus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/course-templates/{templateId}/syllabus/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save a new subject version with one section per module of an edited syllabus structure
+         * @description Administrators and managers of the subject's program. Saves a new version of the subject (like
+         *     `POST /api/v1/course-templates`) with its current sections unchanged, followed by one visible section per
+         *     module: titled "Module N: Title" (`language` `en`) or "Módulo N: Título" (`es`), with the module's topics,
+         *     one per line, as its `summary`. `baseVersion` must still be the latest version (`409
+         *     TEMPLATE_VERSION_CONFLICT` otherwise), and a subject has at most 100 sections (`422 TOO_MANY_SECTIONS`).
+         *     Existing offerings keep their version. Audited as `syllabus.applied`.
+         */
+        post: operations["applySubjectSyllabus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/course-templates/{templateId}/versions": {
         parameters: {
             query?: never;
@@ -951,6 +1006,60 @@ export interface paths {
          *     activities are never shown to students. Audited as `section.created`.
          */
         post: operations["createCourseSection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/syllabus/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose a structure from a syllabus file (course)
+         * @description Requires `content.edit` (instructor, design team) or the administrator role.
+         *     Proposes a course structure from a syllabus (AP-SETUP-01) by fixed rules, with no AI model: module headings
+         *     ("Module/Módulo/Unit/Unidad/Chapter/Capítulo/Week/Semana/Session/Sesión N" followed by `:`, `.` or `-` and a
+         *     title, also when extraction joined the heading into a body line), each with its topics (the lines and bullets
+         *     after it, wrapped lines joined, run-together topics split at sentence ends or where a capitalised word follows
+         *     a lowercase word with at least 3 words on each side; at most 20). Sessions listed inside a module are kept as
+         *     its topics. The syllabus's own parts (introduction, audience, prerequisites, certification, exam…) are
+         *     returned in `unused` so staff can include one. Send `multipart/form-data` with exactly one `file` part (PDF,
+         *     DOCX or PPTX): the same size limit, format checks, malware scanning and extraction as document uploads apply,
+         *     and refusals are audited as `document.upload_rejected` (on the course, or on the subject's latest version). The file is never stored
+         *     and nothing changes; apply the edited structure with the matching `apply` endpoint.
+         */
+        post: operations["previewCourseSyllabus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/syllabus/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add one section per module of an edited syllabus structure
+         * @description Requires `content.edit` (instructor, design team) or the administrator role. Creates one visible section per
+         *     module, in order, after the course's existing sections (which are never deleted or changed): titled
+         *     "Module N: Title" (`language` `en`) or "Módulo N: Título" (`es`), N counting the modules sent, with the
+         *     module's topics, one per line, as the section's `summary` (at most 2000 characters). Audited as
+         *     `syllabus.applied` (the course, the number of sections before and the sections added).
+         */
+        post: operations["applyCourseSyllabus"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5995,6 +6104,66 @@ export interface components {
         };
         /** @enum {string} */
         DocumentFormat: "pdf" | "docx" | "pptx";
+        SyllabusUpload: {
+            /** @description One PDF, DOCX or PPTX syllabus. It is read and never stored. */
+            file: string;
+        };
+        /** @enum {string} */
+        SyllabusModuleKind: "module" | "unit" | "chapter" | "week" | "session";
+        SyllabusModule: {
+            /** @description The number in the heading ("Module 3" → 3; Roman numerals are read). */
+            number: number | null;
+            kind: components["schemas"]["SyllabusModuleKind"];
+            title: string;
+            topics: string[];
+            /** @description True when the module listed more than 20 topics (only the first 20 are returned). */
+            truncated: boolean;
+            /** @description The page or slide of the heading (null for DOCX). */
+            page: number | null;
+        };
+        SyllabusPart: {
+            title: string;
+            lines: string[];
+            page: number | null;
+        };
+        SyllabusPreview: {
+            fileName: string;
+            /** @enum {string} */
+            language: "en" | "es";
+            /** @description Sections the course (or the subject's latest version) already has; applied modules go after them. */
+            existingSections: number;
+            modules: components["schemas"]["SyllabusModule"][];
+            /** @description The syllabus's own parts (introduction, audience, prerequisites, certification, exam…), not used unless staff include one. */
+            unused: components["schemas"]["SyllabusPart"][];
+        };
+        SyllabusApplyModule: {
+            title: string;
+            topics: string[];
+        };
+        SyllabusApply: {
+            /**
+             * @description The word used in the section titles ("Module" or "Módulo").
+             * @enum {string}
+             */
+            language: "en" | "es";
+            modules: components["schemas"]["SyllabusApplyModule"][];
+        };
+        SyllabusApplySubject: {
+            /** @description The latest version the caller saw. */
+            baseVersion: number;
+            /** @enum {string} */
+            language: "en" | "es";
+            modules: components["schemas"]["SyllabusApplyModule"][];
+        };
+        SyllabusAppliedCourse: {
+            existingCount: number;
+            sections: components["schemas"]["Section"][];
+        };
+        SyllabusAppliedSubject: {
+            existingCount: number;
+            addedCount: number;
+            version: components["schemas"]["CourseTemplateVersion"];
+        };
         DocumentUpload: {
             /** @description Optional display title (send before `file`). Defaults to the file name without its extension. */
             title?: string;
@@ -8472,7 +8641,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "message.hidden" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "message.hidden" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -11064,6 +11233,84 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    previewSubjectSyllabus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                templateId: components["parameters"]["TemplateId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["SyllabusUpload"];
+            };
+        };
+        responses: {
+            /** @description The proposed modules, their topics and the parts not used. Nothing was stored. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyllabusPreview"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableContent"];
+            /**
+             * @description With strict malware-scan enforcement, the file could not be verified (`MALWARE_SCAN_UNAVAILABLE`), or
+             *     processing did not finish in time (`UPLOAD_TIMEOUT`). Nothing was stored; the request can be retried.
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    applySubjectSyllabus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                templateId: components["parameters"]["TemplateId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyllabusApplySubject"];
+            };
+        };
+        responses: {
+            /** @description The new subject version, after the `existingCount` sections the subject already had. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyllabusAppliedSubject"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
     listCourseTemplateVersions: {
         parameters: {
             query?: never;
@@ -11508,6 +11755,83 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    previewCourseSyllabus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["SyllabusUpload"];
+            };
+        };
+        responses: {
+            /** @description The proposed modules, their topics and the parts not used. Nothing was stored. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyllabusPreview"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableContent"];
+            /**
+             * @description With strict malware-scan enforcement, the file could not be verified (`MALWARE_SCAN_UNAVAILABLE`), or
+             *     processing did not finish in time (`UPLOAD_TIMEOUT`). Nothing was stored; the request can be retried.
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    applyCourseSyllabus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyllabusApply"];
+            };
+        };
+        responses: {
+            /** @description The sections added, after the `existingCount` sections the course already had. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyllabusAppliedCourse"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableContent"];
         };
     };
     reorderCourseSections: {

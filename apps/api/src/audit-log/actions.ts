@@ -112,6 +112,7 @@ export const AUDIT_ACTIONS = [
   'study_pack.regenerated',
   'study_pack.returned',
   'study_pack.submitted',
+  'syllabus.applied',
   'term.created',
   'term.updated',
   'user.created',

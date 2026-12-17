@@ -109,3 +109,30 @@ export function decideScan(result: MalwareScanResult, enforcement: ScanEnforceme
     }
   }
 }
+
+/**
+ * AP-SEC-05A: waits for a scan, but never past `deadline` nor after `signal` aborts. A scanner that does not stop in
+ * time is not waited for, and the result is then a timeout: never a verdict.
+ */
+export function scanWithin(scanner: MalwareScanner, bytes: Uint8Array, file: Parameters<MalwareScanner['scan']>[1], options: Required<ScanOptions>): Promise<MalwareScanResult> {
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      resolve({ status: 'timeout', scanner: scanner.name ?? 'scanner', reason: 'deadline' });
+    };
+    const timer = setTimeout(stop, Math.max(0, options.deadline - Date.now()));
+    options.signal.addEventListener('abort', stop, { once: true });
+    scanner.scan(bytes, file, options).then(
+      (result) => {
+        clearTimeout(timer);
+        options.signal.removeEventListener('abort', stop);
+        resolve(result);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        options.signal.removeEventListener('abort', stop);
+        reject(error);
+      },
+    );
+  });
+}

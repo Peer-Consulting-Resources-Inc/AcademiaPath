@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useLocalizedState } from '@/components/i18n/useLocalizedState';
 import { LocalizedCourseStatusBadge as CourseStatusBadge } from '@/components/courses/LocalizedCourseStatusBadge';
@@ -16,6 +16,7 @@ import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { Course, CourseTemplate, CourseTemplateDetail, Program, Term } from '@/lib/api/types';
 import { defaultTermName, formatDate, localizeTermName, type Messages } from '@/lib/i18n/messages';
+import { SyllabusStructure } from '@/components/syllabus/SyllabusStructure';
 import { ProgramManagersPanel } from './ProgramManagers';
 
 const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -450,6 +451,18 @@ export function SubjectForm({ mode, onSaved }: { mode: SubjectFormMode; onSaved:
   const f = t.setup.fields;
   const baseVersion = detail ? (detail.latestVersion?.version ?? 0) : 0;
 
+  // AP-SETUP-01: a version saved elsewhere (a syllabus applied) refreshes the fields, so the next save builds on it.
+  const latest = useRef(detail);
+  latest.current = detail;
+  const latestVersionId = detail?.latestVersion?.id;
+  useEffect(() => {
+    const current = latest.current;
+    if (!current) return;
+    setTitle(current.latestVersion?.title ?? current.title);
+    setDescription(current.latestVersion?.description ?? '');
+    setSections((current.latestVersion?.sections ?? []).map((section) => section.title).join('\n'));
+  }, [latestVersionId]);
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     // Built with the catalog shown at render, so the messages follow the EN/ES switch (AP-I18N-01).
@@ -471,8 +484,10 @@ export function SubjectForm({ mode, onSaved }: { mode: SubjectFormMode; onSaved:
     if (Object.keys(next).length) return;
     const lines = sectionLines(sections);
     const programId = detail ? detail.programId : mode.kind === 'create' ? mode.programId : null;
-    // A new version keeps each existing section's visibility (matched by title); new sections are visible.
+    // A new version keeps each existing section's visibility and (AP-SETUP-01) description, matched by title; new
+    // sections are visible.
     const visibility = new Map((detail?.latestVersion?.sections ?? []).map((section) => [section.title, section.isVisible]));
+    const summaries = new Map((detail?.latestVersion?.sections ?? []).map((section) => [section.title, section.summary]));
     const saved = await run(
       (csrf) =>
         api.createCourseTemplate(
@@ -482,7 +497,10 @@ export function SubjectForm({ mode, onSaved }: { mode: SubjectFormMode; onSaved:
             title: title.trim(),
             ...(description.trim() ? { description: description.trim() } : {}),
             baseVersion,
-            sections: lines.map((line) => ({ title: line, isVisible: visibility.get(line) ?? true })),
+            sections: lines.map((line) => {
+              const summary = summaries.get(line);
+              return { title: line, ...(summary ? { summary } : {}), isVisible: visibility.get(line) ?? true };
+            }),
           },
           csrf,
         ),
@@ -501,21 +519,28 @@ export function SubjectForm({ mode, onSaved }: { mode: SubjectFormMode; onSaved:
 
   const idp = detail ? 'edit-subject' : 'subject';
   return (
-    <form noValidate onSubmit={submit} className="space-y-4 border-t border-slate-200 pt-4" aria-labelledby={`${idp}-heading`}>
-      <h4 id={`${idp}-heading`} className="font-semibold text-slate-900">
-        {detail ? h.editSubject(baseVersion + 1) : h.newSubject}
-      </h4>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {detail ? null : <TextField id={`${idp}-code`} label={f.code} value={code} onChange={(e) => setCode(e.target.value)} error={errors.code} placeholder="ITIL-F" />}
-        <TextField id={`${idp}-title`} label={f.title} value={title} onChange={(e) => setTitle(e.target.value)} error={errors.title} placeholder="ITIL Foundation" className={detail ? 'sm:col-span-2' : undefined} />
-      </div>
-      <Textarea id={`${idp}-description`} label={f.descriptionOptional} value={description} onChange={setDescription} error={errors.description} rows={2} />
-      <Textarea id={`${idp}-sections`} label={h.sections} value={sections} onChange={setSections} error={errors.sections} hint={h.sectionsHint} rows={4} />
-      {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
-      <Button type="submit" variant={detail ? 'secondary' : 'primary'} disabled={pending}>
-        {pending ? f.saving : detail ? h.saveVersion : h.createSubject}
-      </Button>
-    </form>
+    <>
+      {detail?.latestVersion ? (
+        <div className="border-t border-slate-200 pt-4">
+          <SyllabusStructure target={{ kind: 'subject', templateId: detail.id, baseVersion: detail.latestVersion.version }} onApplied={onSaved} />
+        </div>
+      ) : null}
+      <form noValidate onSubmit={submit} className="space-y-4 border-t border-slate-200 pt-4" aria-labelledby={`${idp}-heading`}>
+        <h4 id={`${idp}-heading`} className="font-semibold text-slate-900">
+          {detail ? h.editSubject(baseVersion + 1) : h.newSubject}
+        </h4>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {detail ? null : <TextField id={`${idp}-code`} label={f.code} value={code} onChange={(e) => setCode(e.target.value)} error={errors.code} placeholder="ITIL-F" />}
+          <TextField id={`${idp}-title`} label={f.title} value={title} onChange={(e) => setTitle(e.target.value)} error={errors.title} placeholder="ITIL Foundation" className={detail ? 'sm:col-span-2' : undefined} />
+        </div>
+        <Textarea id={`${idp}-description`} label={f.descriptionOptional} value={description} onChange={setDescription} error={errors.description} rows={2} />
+        <Textarea id={`${idp}-sections`} label={h.sections} value={sections} onChange={setSections} error={errors.sections} hint={h.sectionsHint} rows={4} />
+        {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
+        <Button type="submit" variant={detail ? 'secondary' : 'primary'} disabled={pending}>
+          {pending ? f.saving : detail ? h.saveVersion : h.createSubject}
+        </Button>
+      </form>
+    </>
   );
 }
 

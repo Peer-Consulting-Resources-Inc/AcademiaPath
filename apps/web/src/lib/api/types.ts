@@ -7,6 +7,13 @@ import type { components } from '@academiapath/contract/types';
 type Schemas = components['schemas'];
 
 export type ProblemDetails = Schemas['ProblemDetails'];
+/** AP-SETUP-01: a course structure proposed from a syllabus, and its apply requests and results. */
+export type SyllabusPreview = Schemas['SyllabusPreview'];
+export type SyllabusModule = Schemas['SyllabusModule'];
+export type SyllabusPart = Schemas['SyllabusPart'];
+export type SyllabusApply = Schemas['SyllabusApply'];
+export type SyllabusAppliedCourse = Schemas['SyllabusAppliedCourse'];
+export type SyllabusAppliedSubject = Schemas['SyllabusAppliedSubject'];
 export type CurrentUser = Schemas['CurrentUser'];
 export type CourseEmailRecipients = Schemas['CourseEmailRecipients'];
 export type CourseImportPreview = Schemas['CourseImportPreview'];
