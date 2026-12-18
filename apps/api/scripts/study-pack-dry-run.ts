@@ -39,13 +39,13 @@ function report(name: string, pack: StudyPack, timings: { extractMs: number; bui
   const removedPages = pack.removed.filter((entry) => entry.scope === 'page');
   if (removedPages.length) lines.push(`removed pages: ${removedPages.map((entry) => `${entry.source.label} (${entry.reason})`).join(', ')}`);
   const cards = pack.modules.flatMap((module) => module.flashcards).slice(0, 5);
-  if (cards.length) lines.push('sample flashcards:', ...cards.map((card) => `  [${card.kind}] ${card.front}  →  ${card.back}  (${card.source.label})`));
+  if (cards.length) lines.push('sample flashcards:', ...cards.map((card) => `  [${card.kind}] ${card.front}  →  ${card.back}  (${card.source?.label ?? '—'})`));
   const questions = pack.modules.flatMap((module) => module.questions).slice(0, 3);
   for (const question of questions) {
     lines.push(`sample question [${question.kind}] ${question.prompt}`);
     question.options.forEach((option, index) => {
       const explanation = question.explanations[index]!;
-      lines.push(`  ${LETTERS[index]}${index === question.correct ? '*' : ' '} ${option}`, `      ${explanation.term ?? ''}: ${explanation.quote} (${explanation.source.label})`);
+      lines.push(`  ${LETTERS[index]}${index === question.correct ? '*' : ' '} ${option}`, `      ${explanation.term ?? ''}: ${explanation.quote} (${explanation.source?.label ?? '—'})`);
     });
   }
   return lines.join('\n');

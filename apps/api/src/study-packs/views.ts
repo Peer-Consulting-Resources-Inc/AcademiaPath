@@ -6,14 +6,30 @@
 import { PACK_LIMITS, type Module, type Question, type StudyPack, type TextItem } from './types.js';
 
 const studentItem = (item: TextItem) => ({ id: item.id, text: item.text, source: item.source, edited: item.edited });
-/** A question as students receive it: never `correct`, never `explanations`, never the term it is about. */
-export const studentQuestion = (question: Question) => ({ id: question.id, kind: question.kind, prompt: question.prompt, options: [...question.options], sectionId: question.sectionId, edited: question.edited });
+/**
+ * A question as students receive it: never `correct`, never `explanations`, never the term it is about. AP-STUDY-07B:
+ * `team` marks a question the course team added.
+ */
+export const studentQuestion = (question: Question) => ({
+  id: question.id,
+  kind: question.kind,
+  prompt: question.prompt,
+  options: [...question.options],
+  sectionId: question.sectionId,
+  edited: question.edited,
+  team: question.origin === 'team',
+});
+
+/** AP-STUDY-07B: the mock-exam bank's questions students can be asked (team questions only in the mock exam). */
+export const EXAM_BANK_MODULE = 'exam';
+const visibleExamBank = (pack: StudyPack) => (pack.examBank ?? []).filter((question) => !question.excluded);
 
 function visible(module: Module) {
   const terms = module.keyTerms.filter((term) => !term.excluded);
   const termIds = new Set(terms.map((term) => term.id));
   const sections = module.sections.filter((section) => !section.excluded);
-  const questions = module.questions.filter((question) => !question.excluded && termIds.has(question.termId));
+  // AP-STUDY-07B: a team question is about no key term (termId null); a generated one goes with its term.
+  const questions = module.questions.filter((question) => !question.excluded && (question.termId === null || termIds.has(question.termId)));
   const questionIds = new Set(questions.map((question) => question.id));
   const practiceTests = module.practiceTests
     .map((test) => ({ id: test.id, questionIds: test.questionIds.filter((id) => questionIds.has(id)) }))
@@ -41,7 +57,7 @@ export function studentOutline(pack: StudyPack) {
       practiceTests: shown.practiceTests.map((test) => ({ id: test.id, questionCount: test.questionIds.length })),
     };
   });
-  const bank = modules.reduce((sum, module) => sum + module.questionCount, 0);
+  const bank = modules.reduce((sum, module) => sum + module.questionCount, 0) + visibleExamBank(pack).length;
   return {
     language: pack.language,
     generator: pack.generator,
@@ -76,8 +92,8 @@ export function studentModule(pack: StudyPack, moduleId: string) {
         quickCheck: check ? studentQuestion(check) : null,
       };
     }),
-    keyTerms: shown.terms.map((term) => ({ id: term.id, term: term.term, definition: term.definition, source: term.source, example: term.example, edited: term.edited })),
-    flashcards: shown.flashcards.map((card) => ({ id: card.id, kind: card.kind, front: card.front, back: card.back, source: card.source, edited: card.edited })),
+    keyTerms: shown.terms.map((term) => ({ id: term.id, term: term.term, definition: term.definition, source: term.source, example: term.example, edited: term.edited, team: term.origin === 'team' })),
+    flashcards: shown.flashcards.map((card) => ({ id: card.id, kind: card.kind, front: card.front, back: card.back, source: card.source, edited: card.edited, team: card.origin === 'team' })),
     questions: shown.questions.map(studentQuestion),
     practiceTests: shown.practiceTests,
   };
@@ -85,8 +101,8 @@ export function studentModule(pack: StudyPack, moduleId: string) {
 
 /** Checks one answer; null when the question is not visible to students. */
 export function checkAnswer(pack: StudyPack, questionId: string, choice: number) {
-  for (const module of visibleModules(pack)) {
-    const question = visible(module).questions.find((entry) => entry.id === questionId);
+  for (const questions of [...visibleModules(pack).map((module) => visible(module).questions), visibleExamBank(pack)]) {
+    const question = questions.find((entry) => entry.id === questionId);
     if (question) return { questionId, correct: choice === question.correct, correctIndex: question.correct, explanations: question.explanations };
   }
   return null;
@@ -105,6 +121,8 @@ export function practiceIndex(pack: StudyPack) {
   const tests = new Map<string, { moduleId: string; questionIds: string[] }>();
   const cards = new Map<string, string>();
   const cardTerms = new Map<string, string>();
+  // AP-STUDY-07B: the mock-exam bank's questions, under the pseudo-module "exam" (never in practice tests).
+  for (const question of visibleExamBank(pack)) questions.set(question.id, { question, moduleId: EXAM_BANK_MODULE });
   for (const module of visibleModules(pack)) {
     const shown = visible(module);
     for (const question of shown.questions) questions.set(question.id, { question, moduleId: module.id });

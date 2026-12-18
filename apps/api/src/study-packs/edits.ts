@@ -56,6 +56,8 @@ function index(pack: StudyPack) {
     for (const card of module.flashcards) items.set(`flashcard:${card.id}`, { target: 'flashcard', item: card });
     for (const question of module.questions) items.set(`question:${question.id}`, { target: 'question', item: question });
   }
+  // AP-STUDY-07B: the mock-exam bank's team questions are edited like any other question.
+  for (const question of pack.examBank ?? []) items.set(`question:${question.id}`, { target: 'question', item: question });
   return items;
 }
 

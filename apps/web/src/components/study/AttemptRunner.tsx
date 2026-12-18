@@ -217,7 +217,8 @@ export function AttemptRunner({
           </div>
           <fieldset className="space-y-2" disabled={pending || (feedbackMode && answer.feedback !== null)}>
             <legend className="text-sm text-slate-600">
-              {t.studyPacks.questionFrames[question.kind]}
+              {t.studyPacks.questionFrames[question.kind] || null}
+              {question.team ? <span className="ml-1 text-xs text-slate-500">({t.studyPacks.team.badge})</span> : null}
               <span lang={language} className="mt-1 block text-lg font-semibold break-words text-slate-900">
                 {question.prompt}
               </span>

@@ -15,8 +15,8 @@ import { buildInWorker, studyPackInput } from '../study-packs/build.js';
 import { applyEdits, StudyPackEditError, type StudyPackEdit } from '../study-packs/edits.js';
 import { buildAudit, insertRevision, packRevisions, type StudyPackRow } from '../study-packs/store.js';
 import { storeMainBuild } from '../study-packs/main-document.js';
-import { PACK_LIMITS, type StudyPack } from '../study-packs/types.js';
-import { checkAnswer, practiceIndex, studentModule, studentOutline, studentQuestion, visibleSectionIds } from '../study-packs/views.js';
+import { PACK_LIMITS, type SourceRef, type StudyPack } from '../study-packs/types.js';
+import { checkAnswer, EXAM_BANK_MODULE, practiceIndex, studentModule, studentOutline, studentQuestion, visibleSectionIds } from '../study-packs/views.js';
 import { moduleState, reviewCard, scoreAttempt, selectMockQuestions } from '../study-packs/practice.js';
 import { moduleInsights, practiceMistakeCards, readerSummary } from '../study-packs/insights.js';
 import { lockedSectionsFor } from '../progress/model.js';
@@ -58,7 +58,16 @@ import {
   studyPackCourseSummarySchema,
   studyPackInsightsSchema,
   studyPackCourseSummaryQuerySchema,
+  studyPackInReviewSchema,
+  studyPackQuestionImportSchema,
+  studyPackTeamQuestionSchema,
+  studyPackTeamTermSchema,
+  studyPackUnplacedMoveSchema,
+  studyPackUnplacedParamsSchema,
 } from './study-pack-schemas.js';
+import { questionTextImportResultSchema } from './quiz-schemas.js';
+import { IMPORT_LIMITS, parseAiken, parseQuestionCsv } from '../quizzes/question-import.js';
+import { addTeamQuestions, addTeamTerm, EXAM_TARGET, importedInput, moveUnplaced, packImportErrors, TeamItemError } from '../study-packs/team.js';
 
 type Params = { id: string; activityId: string };
 type Version = { version?: 'approved' | 'working' };
@@ -307,6 +316,136 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         await tx.update(studyPacks).set({ pack: result.pack, packBytes: bytes, updatedAt: new Date() }).where(eq(studyPacks.id, working.id));
         await recordAudit(tx, request, { action: 'study_pack.edited', entityType: 'activity', entityId: activity.id, before: null, after: { revision: working.revision, edits: result.summary } });
       });
+      return staffView(request, access, activity.id, pointer.documentId);
+    },
+  );
+
+  // ---- AP-STUDY-07B course-team terms and questions (drafts only, through the usual review) ----
+
+  /**
+   * Changes the current draft with `change` (a pure function of the pack): only a draft, only the revision the editor
+   * loaded (when given), within the size cap. Audited as `study_pack.edited` with ids and counts, never text.
+   */
+  async function changeDraft(request: FastifyRequest, access: CourseAccess, activityId: string, revision: number | undefined, change: (pack: StudyPack) => { pack: StudyPack; audit: Record<string, unknown> }) {
+    await db.transaction(async (tx) => {
+      await findActivity(tx, access, activityId, true);
+      const { working } = await packRevisions(tx, activityId, true);
+      if (!working || working.status !== 'draft' || !working.pack) throw new ApiProblem(409, 'STUDY_PACK_NOT_EDITABLE', 'Only a draft study pack can be edited.');
+      if (revision !== undefined && working.revision !== revision) throw new ApiProblem(409, 'STUDY_PACK_STALE', 'The study pack changed since it was loaded. Reload and try again.');
+      let result: { pack: StudyPack; audit: Record<string, unknown> };
+      try {
+        result = change(working.pack);
+      } catch (error) {
+        if (error instanceof TeamItemError) throw new ApiProblem(422, 'STUDY_PACK_EDIT_INVALID', error.message);
+        throw error;
+      }
+      const bytes = Buffer.byteLength(JSON.stringify(result.pack));
+      if (bytes > PACK_LIMITS.maxBytes) throw new ApiProblem(422, 'STUDY_PACK_TOO_LARGE', 'The study pack would be larger than 2 MB.');
+      await tx.update(studyPacks).set({ pack: result.pack, packBytes: bytes, updatedAt: new Date() }).where(eq(studyPacks.id, working.id));
+      await recordAudit(tx, request, { action: 'study_pack.edited', entityType: 'activity', entityId: activityId, before: null, after: { revision: working.revision, ...result.audit } });
+    });
+  }
+
+  /** The source of a page (or slide) of the document a team item names; null without a page. */
+  async function pageSource(documentId: string, page: number | undefined): Promise<SourceRef | null> {
+    if (page === undefined) return null;
+    const labels = [`Page ${page}`, `Slide ${page}`];
+    const result = await db.execute<{ index: number; label: string }>(
+      sql`SELECT (segment->>'index')::int AS index, segment->>'label' AS label FROM ${courseDocuments}, jsonb_array_elements(${courseDocuments.segments}) AS segment WHERE ${courseDocuments.id} = ${documentId} AND segment->>'label' IN (${labels[0]}, ${labels[1]}) LIMIT 1`,
+    );
+    const [row] = result.rows;
+    if (!row) throw new ApiProblem(422, 'STUDY_PACK_EDIT_INVALID', `The document has no page ${page}.`);
+    return { segmentIndex: Number(row.index), label: row.label, page };
+  }
+
+  app.post<{ Params: Params; Body: { revision: number; moduleId: string; term: string; definition: string; page?: number } }>(
+    '/courses/:id/activities/:activityId/study-pack/terms',
+    { ...authenticatedWrite, schema: { params: courseActivityParamsSchema, body: studyPackTeamTermSchema, response: { 201: studyPackStaffViewSchema } } },
+    async (request, reply) => {
+      const { access, activity, pointer } = await staffDocument(request, request.params, 'content.edit');
+      const { revision, moduleId, term, definition, page } = request.body;
+      const source = await pageSource(pointer.documentId, page);
+      await changeDraft(request, access, activity.id, revision, (pack) => {
+        const added = addTeamTerm(pack, { moduleId, term, definition, source });
+        return { pack: added.pack, audit: { added: { kind: 'term', id: added.id, moduleId } } };
+      });
+      return reply.code(201).send(await staffView(request, access, activity.id, pointer.documentId));
+    },
+  );
+
+  app.post<{ Params: Params; Body: { revision: number; target: string; prompt: string; options: string[]; correct: number; explanations?: Array<string | null>; page?: number } }>(
+    '/courses/:id/activities/:activityId/study-pack/questions',
+    { ...authenticatedWrite, schema: { params: courseActivityParamsSchema, body: studyPackTeamQuestionSchema, response: { 201: studyPackStaffViewSchema } } },
+    async (request, reply) => {
+      const { access, activity, pointer } = await staffDocument(request, request.params, 'content.edit');
+      const { revision, target, prompt, options, correct, explanations, page } = request.body;
+      const source = await pageSource(pointer.documentId, page);
+      await changeDraft(request, access, activity.id, revision, (pack) => {
+        const added = addTeamQuestions(pack, target, [{ prompt, options, correct, ...(explanations ? { explanations } : {}), source }]);
+        return { pack: added.pack, audit: { added: { kind: 'question', id: added.ids[0], target } } };
+      });
+      return reply.code(201).send(await staffView(request, access, activity.id, pointer.documentId));
+    },
+  );
+
+  /**
+   * AP-STUDY-07B: course-team questions from Aiken or CSV text (the AP-QUIZ-02 parsers), into a module or the mock-exam
+   * bank. `preview` changes nothing; `apply` is all-or-nothing, like quiz imports.
+   */
+  app.post<{ Params: Params; Body: { mode: 'preview' | 'apply'; format: 'aiken' | 'csv'; text: string; target: string; revision?: number } }>(
+    '/courses/:id/activities/:activityId/study-pack/questions/import',
+    {
+      ...authenticatedWrite,
+      bodyLimit: 3 * IMPORT_LIMITS.bytes,
+      schema: { params: courseActivityParamsSchema, body: studyPackQuestionImportSchema, response: { 200: questionTextImportResultSchema } },
+    },
+    async (request) => {
+      const { access, activity } = await staffDocument(request, request.params, 'content.edit');
+      const { mode, format, text, target, revision } = request.body;
+      if (Buffer.byteLength(text, 'utf8') > IMPORT_LIMITS.bytes) throw new ApiProblem(413, 'PAYLOAD_TOO_LARGE', `The file exceeds the ${IMPORT_LIMITS.bytes / (1024 * 1024)} MB import limit.`);
+      const parsed = format === 'aiken' ? parseAiken(text) : parseQuestionCsv(text);
+      if (parsed.questions.length > IMPORT_LIMITS.questions) throw new ApiProblem(422, 'QUESTION_IMPORT_TOO_MANY', `A file can have at most ${IMPORT_LIMITS.questions} questions.`);
+      // A study pack question has four different options and one correct answer.
+      const questions = parsed.questions.map((question) => {
+        const extra = packImportErrors(question);
+        return extra.length ? { ...question, errors: [...question.errors, ...extra], input: null } : question;
+      });
+      const valid = questions.filter((question) => question.input !== null);
+      const { working } = await packRevisions(db, activity.id);
+      if (!working || working.status !== 'draft' || !working.pack) throw new ApiProblem(409, 'STUDY_PACK_NOT_EDITABLE', 'Only a draft study pack can be edited.');
+      const module = target === EXAM_TARGET ? null : working.pack.modules.find((entry) => entry.id === target);
+      if (target !== EXAM_TARGET && !module) throw new ApiProblem(422, 'STUDY_PACK_EDIT_INVALID', `Unknown module "${target}".`);
+      const existing = module ? module.questions.length : (working.pack.examBank?.length ?? 0);
+      const result = (applied: boolean) => ({
+        mode,
+        format,
+        questions: questions.map(({ line, type, prompt, points, options, errors }) => ({ line, type, prompt, points, options, errors })),
+        fileErrors: parsed.fileErrors,
+        summary: { total: questions.length, valid: valid.length, withErrors: questions.length - valid.length },
+        existingQuestions: existing,
+        questionLimit: IMPORT_LIMITS.questions,
+        applied,
+      });
+      if (mode === 'preview') return result(false);
+      if (revision === undefined) throw new ApiProblem(400, 'VALIDATION_ERROR', 'revision is required to apply an import.');
+      if (parsed.fileErrors.length || !questions.length || valid.length !== questions.length) {
+        throw new ApiProblem(422, 'QUESTION_IMPORT_HAS_ERRORS', 'The file has errors; nothing was imported. Fix every error shown in the preview and try again.');
+      }
+      await changeDraft(request, access, activity.id, revision, (pack) => {
+        const added = addTeamQuestions(pack, target, valid.map(importedInput));
+        return { pack: added.pack, audit: { imported: { source: format, target, questions: added.ids.length } } };
+      });
+      return result(true);
+    },
+  );
+
+  app.post<{ Params: Params & { itemId: string }; Body: { revision: number; target: string } }>(
+    '/courses/:id/activities/:activityId/study-pack/unplaced/:itemId/move',
+    { ...authenticatedWrite, schema: { params: studyPackUnplacedParamsSchema, body: studyPackUnplacedMoveSchema, response: { 200: studyPackStaffViewSchema } } },
+    async (request) => {
+      const { access, activity, pointer } = await staffDocument(request, request.params, 'content.edit');
+      const { revision, target } = request.body;
+      await changeDraft(request, access, activity.id, revision, (pack) => ({ pack: moveUnplaced(pack, request.params.itemId, target), audit: { moved: { id: request.params.itemId, target } } }));
       return staffView(request, access, activity.id, pointer.documentId);
     },
   );
@@ -639,6 +778,25 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
   /** The course's approved study packs the caller may read, in course order (at most this many). */
   const COURSE_SUMMARY_LIMIT = 20;
 
+  // ---- AP-STUDY-07B the course home's "Waiting for review": study packs submitted for review ----
+
+  app.get<{ Params: { id: string } }>(
+    '/courses/:id/study-packs/in-review',
+    { ...authenticated, schema: { params: courseIdParamsSchema, response: { 200: studyPackInReviewSchema } } },
+    async (request) => {
+      const access = await courseAccess(request, request.params.id);
+      if (!canInCourse(access, 'content.review')) throw forbidden();
+      const rows = await db
+        .select({ activityId: activities.id, title: activities.title, sectionId: sections.id, sectionTitle: sections.title, revision: studyPacks.revision, submittedAt: studyPacks.submittedAt })
+        .from(studyPacks)
+        .innerJoin(activities, eq(activities.id, studyPacks.activityId))
+        .innerJoin(sections, eq(sections.id, activities.sectionId))
+        .where(and(eq(sections.courseId, access.course.id), eq(studyPacks.status, 'submitted')))
+        .orderBy(asc(sections.position), asc(activities.position), asc(activities.id));
+      return { items: rows.map((row) => ({ ...row, submittedAt: iso(row.submittedAt) })) };
+    },
+  );
+
   app.get<{ Params: { id: string }; Querystring: { activityId?: string } }>(
     '/courses/:id/study-packs/me',
     { ...authenticated, schema: { params: courseIdParamsSchema, querystring: studyPackCourseSummaryQuerySchema, response: { 200: studyPackCourseSummarySchema } } },
@@ -767,7 +925,11 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
   type AttemptRow = typeof studyPackAttempts.$inferSelect;
   /** Every question of a pack revision by id (an attempt keeps its questions even if staff exclude one later). */
   const questionLookup = (pack: StudyPack) =>
-    new Map(pack.modules.flatMap((module) => module.questions.map((question) => [question.id, { question, moduleId: module.id }] as const)));
+    new Map([
+      ...pack.modules.flatMap((module) => module.questions.map((question) => [question.id, { question, moduleId: module.id }] as const)),
+      // AP-STUDY-07B: the mock-exam bank's questions.
+      ...(pack.examBank ?? []).map((question) => [question.id, { question, moduleId: EXAM_BANK_MODULE }] as const),
+    ]);
 
   async function packOf(attempt: AttemptRow) {
     const [row] = await db.select().from(studyPacks).where(eq(studyPacks.id, attempt.packId));

@@ -179,9 +179,12 @@ export function startsWithPronoun(text: string): boolean {
 
 const isQuestion = (text: string) => /\?["')\]]?$/.test(text.trim()) || /^¿/.test(text.trim());
 
-/** AP-STUDY-06: transition lines ("In the next chapter…", "You now know…"), never key points or takeaways (EN/ES). */
+/**
+ * AP-STUDY-06: transition lines ("In the next chapter…", "You now know…"), never key points or takeaways (EN/ES).
+ * AP-STUDY-07B (1.3.0): recap and takeaway lines that start "Let's …" ("Vamos a …", "Veamos …") are transitions too.
+ */
 const TRANSITION_LINE =
-  /^(?:in the (?:next|following) (?:chapter|section|part|module|lesson|unit)|in this (?:chapter|section|part|module|lesson|unit)|you (?:now|have now) (?:know|understand|learned|learnt)|you have (?:learned|learnt|seen|covered)|you've (?:learned|learnt|seen)|now you (?:know|understand)|en (?:el|la) (?:pr[oó]xim[oa]|siguiente) (?:cap[ií]tulo|secci[oó]n|parte|m[oó]dulo|lecci[oó]n|unidad)|en (?:este|esta) (?:cap[ií]tulo|secci[oó]n|parte|m[oó]dulo|lecci[oó]n|unidad)|ahora (?:ya )?(?:sabes|conoces|entiendes)|ya (?:sabes|conoces)|has aprendido)\b/i;
+  /^(?:let'?s|let us|vamos a|veamos|in the (?:next|following) (?:chapter|section|part|module|lesson|unit)|in this (?:chapter|section|part|module|lesson|unit)|you (?:now|have now) (?:know|understand|learned|learnt)|you have (?:learned|learnt|seen|covered)|you've (?:learned|learnt|seen)|now you (?:know|understand)|en (?:el|la) (?:pr[oó]xim[oa]|siguiente) (?:cap[ií]tulo|secci[oó]n|parte|m[oó]dulo|lecci[oó]n|unidad)|en (?:este|esta) (?:cap[ií]tulo|secci[oó]n|parte|m[oó]dulo|lecci[oó]n|unidad)|ahora (?:ya )?(?:sabes|conoces|entiendes)|ya (?:sabes|conoces)|has aprendido)\b/i;
 
 /** A sentence fit to stand alone as a key point: complete, 6–40 words, not an example, a fragment, a question or a back-reference. */
 function keyPointCandidate(record: SentenceRecord): boolean {
@@ -461,11 +464,27 @@ const VERBS = new Set(
 );
 
 /**
+ * AP-STUDY-07B (1.3.0): the last noun phrase of a clause, for "X, which is a Y": the words after its last article,
+ * determiner or preposition ("Others are operated using an API" gives "API"; "of"/"de" stay inside the phrase).
+ */
+const PHRASE_BREAK = new Set(
+  'a an the this that these those its their our your his her my some any each every is are was were be been being use uses used using operate operates operated operating with by via through for to into onto on in at from as than con por para mediante usando sin en un una unos unas el la los las lo este esta estos estas ese esa esos esas su sus nuestro nuestra es son usa usan utiliza utilizan desde hacia entre'.split(' '),
+);
+export function lastNounPhrase(clause: string): string {
+  const list = clause.trim().split(/\s+/);
+  let start = 0;
+  list.forEach((word, index) => {
+    if (index < list.length - 1 && PHRASE_BREAK.has(fold(word.replace(/[^\p{L}'-]/gu, '')))) start = index + 1;
+  });
+  return list.slice(start).join(' ');
+}
+
+/**
  * AP-STUDY-06 definition shapes: "X, also known as Y, …" (one term with both names), "X, meaning Y", "X, which is a
  * Y" / "X, que es un Y", and "A technology/technique/tool known as X <verb> …" (the rest of that sentence).
  */
 export function shapeDefinitionOf(sentence: string): { term: string; alias: string | null; definition: string } | null {
-  if (!endsSentence(sentence) || EXAMPLE_START.test(sentence)) return null;
+  if (!endsSentence(sentence) || EXAMPLE_START.test(sentence) || REASON_WHY.test(stripConnector(sentence))) return null;
   const text = stripConnector(sentence);
   const accept = (term: string, alias: string | null, definition: string) =>
     validTerm(term.trim()) && (alias === null || validTerm(alias.trim())) && validDefinition(definition) ? { term: term.trim(), alias: alias?.trim() ?? null, definition: definition.trim() } : null;
@@ -488,7 +507,8 @@ export function shapeDefinitionOf(sentence: string): { term: string; alias: stri
   if (meaning) return accept(meaning[1]!, null, meaning[2]!);
   for (const pattern of WHICH_IS) {
     const which = pattern.exec(text);
-    if (which) return accept(which[1]!, null, which[2]!);
+    // AP-STUDY-07B: the term is the last noun phrase before ", which is" ("… using an API, which is a tool" gives "API").
+    if (which) return accept(lastNounPhrase(which[1]!), null, which[2]!);
   }
   return null;
 }
@@ -525,9 +545,12 @@ export function termKind(term: string, vocabulary: Set<string> | null): 'name' |
 
 type TermDraft = Omit<KeyTerm, 'id' | 'excluded' | 'edited'> & { bare: string };
 
+/** AP-STUDY-07B (1.3.0): "The reason why X is …" explains, it never defines ("La razón por la que …"). */
+const REASON_WHY = /^(?:(?:the|one|a)\s+)?(?:main\s+)?reasons?\s+(?:why|that|for which)\b|^(?:la|una)\s+(?:principal\s+)?raz[oó]n\s+(?:por\s+(?:la|el)\s+(?:que|cual)|de\s+que)\b|^el\s+motivo\s+por\s+el\s+(?:que|cual)\b/i;
+
 /** A definition sentence ("X is a…", "X refers to…", "X es un…", "X se define como…") as a term, or null. */
 export function definitionOf(sentence: string): { term: string; abbreviation: string | null; definition: string } | null {
-  if (!endsSentence(sentence) || EXAMPLE_START.test(sentence)) return null;
+  if (!endsSentence(sentence) || EXAMPLE_START.test(sentence) || REASON_WHY.test(stripConnector(sentence))) return null;
   for (const [index, pattern] of DEFINITION_PATTERNS.entries()) {
     const match = pattern.exec(sentence);
     if (!match) continue;
@@ -569,6 +592,20 @@ function aboutSubject(subject: string, previous: string): boolean {
   return [...significant(previous)].some((word) => stem(word) === stem(head));
 }
 
+/**
+ * AP-STUDY-07B (1.3.0): what comes before "called X" / "known as X" may open with a transition ("To do this, …") and
+ * first-person phrasing ("we will use …", "usaremos …"): neither defines anything, so both are dropped.
+ */
+const LEAD_TRANSITION =
+  /^(?:to do (?:this|that|so)|to (?:solve|fix|handle|achieve|avoid) (?:this|that|it)|for this(?: (?:purpose|reason|task))?|in this case|in (?:this|that) way|para (?:ello|eso|esto|hacer esto|lograrlo|resolverlo)|en este caso|de esta (?:forma|manera)),\s+/i;
+const FIRST_PERSON =
+  /^(?:(?:we|i|let'?s|let us)\s+(?:(?:will|can|could|might|should|must|would|are going to|am going to|need to|want to|'ll)\s+)?(?:use|employ|build|train|apply|need|choose|pick|try|create|add|have|get|introduce)|(?:usaremos|usamos|utilizamos|utilizaremos|empleamos|emplearemos|necesitamos|creamos|crearemos|introducimos|vamos\s+a\s+(?:usar|utilizar|emplear|crear)|podemos\s+(?:usar|utilizar|emplear)))\s+/i;
+export function stripLeadIn(subject: string): string {
+  let text = subject.trim();
+  for (let round = 0; round < 2; round += 1) text = text.replace(LEAD_TRANSITION, '').replace(FIRST_PERSON, '').trim();
+  return text;
+}
+
 export function reverseDefinitionOf(sentence: string, previous: string | null): { term: string; definition: string; quote: string } | null {
   if (!endsSentence(sentence) || isQuestion(sentence) || EXAMPLE_START.test(sentence)) return null;
   for (const pattern of REVERSE_PATTERNS) {
@@ -577,7 +614,13 @@ export function reverseDefinitionOf(sentence: string, previous: string | null): 
     const term = match[2]!.split(TERM_END)[0]!.replace(LEADING_ARTICLE, '').trim();
     // AP-STUDY-06: a title of a work ("a guide called Clear Data For Busy Teams") is not a term.
     if (!validTerm(term) || workTitle(term)) return null;
-    const subject = stripConnector(match[1]!.trim().replace(/,$/, ''));
+    const written = stripConnector(match[1]!.trim().replace(/,$/, ''));
+    const subject = stripLeadIn(written);
+    // AP-STUDY-07B: once the transition and first-person phrasing are gone, what is left must still define the term.
+    if (subject !== written) {
+      const definition = `${capitalize(subject)}.`;
+      return subject && !startsWithPronoun(subject) && validDefinition(definition) ? { term, definition, quote: sentence } : null;
+    }
     if (wordCount(subject) >= 4 && !startsWithPronoun(subject)) {
       const definition = `${capitalize(subject)}.`;
       return validDefinition(definition) ? { term, definition, quote: sentence } : null;
@@ -697,3 +740,41 @@ export function buildFlashcards(terms: KeyTerm[], moduleId: string): Flashcard[]
   for (const term of terms) drafts.push({ ...base, kind: 'definition', termId: term.id, front: term.definition, back: term.term, source: term.source });
   return drafts.slice(0, PACK_LIMITS.maxFlashcardsPerModule).map((draft, index) => ({ ...draft, id: `${moduleId}-fc${index + 1}` }));
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// AP-STUDY-07B (1.3.0): key terms are about the module
+
+/** What a named thing of an anecdote is: a show, a game, a product, a brand (EN/ES, folded). */
+const NAMED_THING = new Set(
+  'show shows series programme program game games videogame movie film product products app application brand company book novel band song album platform website channel podcast toy character franchise sitcom programa serie juego juegos videojuego pelicula producto aplicacion marca empresa libro novela banda cancion album plataforma sitio canal personaje'.split(' '),
+);
+
+/**
+ * A proper noun: every significant word capitalised (never an acronym), and either a word the document never writes in
+ * lowercase or a definition that says it is a show, a game, a product or similar. One word needs both.
+ */
+export function properNounTerm(bare: string, definition: string, vocabulary: Set<string>): boolean {
+  if (isAcronym(bare)) return false;
+  const words = bare.trim().split(/\s+/).filter((word) => !SMALL_WORDS.has(word.toLowerCase()));
+  if (!words.length || !words.every((word) => /^\p{Lu}/u.test(word))) return false;
+  const head = definition
+    .replace(/^(?:an?|the|un|una|el|la)\s+/i, '')
+    .split(/\s+/)
+    .slice(0, 3)
+    .map((word) => fold(word.replace(/[^\p{L}]/gu, '')));
+  const namedThing = head.some((word) => NAMED_THING.has(word));
+  const unknown = words.some((word) => !vocabulary.has(fold(word)));
+  return words.length >= 2 ? unknown || namedThing : unknown && namedThing;
+}
+
+/** How often `phrase` appears in the texts (whole words, any case). */
+export const mentionCount = (texts: string[], phrase: string) => texts.reduce((sum, text) => sum + blankOut(text, phrase).count, 0);
+
+/**
+ * AP-STUDY-07B (1.3.0): a definition of a proper noun the module mentions only once (a TV show or a game in an
+ * anecdote) is not about the module: neither a key term nor a key point.
+ */
+export function offTopicTerm(term: { bare: string; definition: string; glossary: boolean }, moduleTexts: string[], vocabulary: Set<string>): boolean {
+  return !term.glossary && properNounTerm(term.bare, term.definition, vocabulary) && mentionCount(moduleTexts, term.bare) <= 1;
+}
+

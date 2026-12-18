@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.57.0
+  version: 0.58.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -3754,7 +3754,9 @@ paths:
         revision's restored pages are kept. A failed build is stored as a `failed` revision with its reason and
         never affects the document. The approved revision stays live. Rate limited per person (`429`). Audited as
         `study_pack.regenerated`. AP-STUDY-07A: only the section's main study document gets a study pack; for any other
-        document this answers `409 STUDY_PACK_NOT_MAIN_DOCUMENT`.
+        document this answers `409 STUDY_PACK_NOT_MAIN_DOCUMENT`. AP-STUDY-07B: every build keeps the items the course
+        team added to the latest revision: each goes to the module with the same number, else the same title, else to
+        `unplaced`; the mock-exam bank stays as it was.
       tags:
         - Study packs
       security:
@@ -3791,6 +3793,198 @@ paths:
           $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/terms:
+    post:
+      operationId: addStudyPackTerm
+      summary: Add a key term written by the course team to the draft study pack
+      description: |
+        AP-STUDY-07B. Requires `content.edit` or the administrator role. Only a `draft` working revision changes
+        (`409 STUDY_PACK_NOT_EDITABLE`; `409 STUDY_PACK_STALE` when `revision` is not the current draft). The term (with
+        its definition and an optional page of the document) joins the chosen module with two flashcards (term → definition,
+        definition → term). It is marked "added by the course team", reaches students only through the usual review,
+        and is kept when the pack is rebuilt (see the rebuild rule in `POST .../study-pack/build`). Audited as
+        `study_pack.edited` (ids only, never text).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackTeamTermRequest"
+      responses:
+        "201":
+          description: Added to the draft; the study pack as staff see it.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStaffView"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/questions:
+    post:
+      operationId: addStudyPackQuestion
+      summary: Add a multiple-choice question written by the course team to the draft study pack
+      description: |
+        AP-STUDY-07B. Requires `content.edit` or the administrator role; drafts only (as for terms). Four different
+        options, the correct one and an optional explanation per option. `target` is a module id (the question joins that
+        module's questions and practice tests: a module with 5 or more questions gets a practice test) or `exam` (the
+        mock-exam bank only). Marked "added by the course team"; never filtered by the rules that check generated
+        questions. Audited as `study_pack.edited`.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackTeamQuestionRequest"
+      responses:
+        "201":
+          description: Added to the draft; the study pack as staff see it.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStaffView"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/questions/import:
+    post:
+      operationId: importStudyPackQuestions
+      summary: Import course-team questions from Aiken or CSV text into the draft study pack
+      description: |
+        AP-STUDY-07B. Requires `content.edit` or the administrator role; drafts only. The Aiken and CSV rules of quiz
+        imports (AP-QUIZ-02) apply, and a study pack question must also have exactly four options and one correct answer
+        (`NEEDS_FOUR_OPTIONS`, `NEEDS_ONE_ANSWER`). `preview` parses and reports every question and error (with its line)
+        and changes nothing. `apply` (with the draft's `revision`) is all-or-nothing: any error refuses the whole text
+        (`422 QUESTION_IMPORT_HAS_ERRORS`); otherwise every question joins `target` (a module or `exam`), marked "added by
+        the course team". Audited as `study_pack.edited` with counts only.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackQuestionImportRequest"
+      responses:
+        "200":
+          description: The preview, or what was imported (`applied`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuestionTextImportResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/unplaced/{itemId}/move:
+    post:
+      operationId: moveStudyPackUnplacedItem
+      summary: Move an unplaced course-team item to a module (or a question to the mock-exam bank)
+      description: |
+        AP-STUDY-07B. Requires `content.edit` or the administrator role; drafts only. After a rebuild, team-added items
+        whose module is gone wait in `unplaced`; this places one in `target` (a module id; `exam` for questions only).
+        Audited as `study_pack.edited`.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9-]{1,40}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackUnplacedMoveRequest"
+      responses:
+        "200":
+          description: Moved; the study pack as staff see it.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStaffView"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
   /api/v1/courses/{id}/activities/{activityId}/study-pack/submit:
     post:
       operationId: submitStudyPack
@@ -4170,6 +4364,37 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/study-packs/in-review:
+    get:
+      operationId: listStudyPacksInReview
+      summary: The course's study packs waiting for review (course home "Waiting for review")
+      description: |
+        AP-STUDY-07B. Requires `content.review` or the administrator role (403 otherwise). Each study pack submitted for
+        review, with its document's activity (to open its document page), section and revision, in course order.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: Study packs in review.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackInReviewList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/courses/{id}/study-packs/me:
     get:
       operationId: getMyCourseStudyPacks
@@ -4298,7 +4523,7 @@ paths:
           required: true
           schema:
             type: string
-            pattern: "^m[0-9]{1,2}-fc[0-9]{1,3}$"
+            pattern: "^(?:m[0-9]{1,2}-fc[0-9]{1,3}|team-card-[0-9]{1,5})$"
       requestBody:
         required: true
         content:
@@ -9373,7 +9598,7 @@ components:
       required: true
       schema:
         type: string
-        pattern: "^m[0-9]{1,2}-q[0-9]{1,3}$"
+        pattern: "^(?:m[0-9]{1,2}-q[0-9]{1,3}|team-q-[0-9]{1,5})$"
     Limit:
       name: limit
       in: query
@@ -13158,9 +13383,14 @@ components:
           type: string
         quote:
           type: string
-          description: The full sentence (or glossary line) the definition comes from.
+          description: The full sentence (or glossary line) the definition comes from (a team term's own definition).
         source:
-          $ref: "#/components/schemas/StudyPackSource"
+          description: Where it comes from in the document; null for a team-added term without a page.
+          oneOf:
+            - $ref: "#/components/schemas/StudyPackSource"
+            - type: "null"
+        origin:
+          $ref: "#/components/schemas/StudyPackOrigin"
         sectionId:
           type: string
         example:
@@ -13192,15 +13422,26 @@ components:
         back:
           type: string
         source:
-          $ref: "#/components/schemas/StudyPackSource"
+          oneOf:
+            - $ref: "#/components/schemas/StudyPackSource"
+            - type: "null"
+        origin:
+          $ref: "#/components/schemas/StudyPackOrigin"
         excluded:
           type: boolean
         edited:
           type: boolean
     StudyPackQuestionKind:
       type: string
-      description: "The interface phrases the frame: which term matches this definition, which definition matches this term, which term completes this sentence."
-      enum: [term_for_definition, definition_for_term, cloze]
+      description: |
+        The interface phrases the frame: which term matches this definition, which definition matches this term, which
+        term completes this sentence. AP-STUDY-07B `custom`: a question the course team wrote; its prompt is the whole
+        question.
+      enum: [term_for_definition, definition_for_term, cloze, custom]
+    StudyPackOrigin:
+      type: string
+      enum: [team]
+      description: AP-STUDY-07B present on items the course team added (shown as "added by the course team"); absent on items built from the document.
     StudyPackOptionExplanation:
       type: object
       required: [term, quote, source]
@@ -13210,8 +13451,11 @@ components:
           type: [string, "null"]
         quote:
           type: string
+          description: The quoted source sentence, or for a team question the team's explanation of this option (may be empty).
         source:
-          $ref: "#/components/schemas/StudyPackSource"
+          oneOf:
+            - $ref: "#/components/schemas/StudyPackSource"
+            - type: "null"
     StudyPackQuestion:
       type: object
       description: A multiple-choice question with exactly four options and one correct (staff view only).
@@ -13241,15 +13485,50 @@ components:
           items:
             $ref: "#/components/schemas/StudyPackOptionExplanation"
         termId:
-          type: string
+          type: [string, "null"]
+          description: The key term the question is about; null for a team question.
         sectionId:
           type: string
         source:
-          $ref: "#/components/schemas/StudyPackSource"
+          oneOf:
+            - $ref: "#/components/schemas/StudyPackSource"
+            - type: "null"
+        origin:
+          $ref: "#/components/schemas/StudyPackOrigin"
         excluded:
           type: boolean
         edited:
           type: boolean
+    StudyPackUnplacedItem:
+      type: object
+      description: |
+        AP-STUDY-07B a team-added term (with its flashcards) or question whose module is gone after a rebuild (no module
+        with its number or title). Staff move it to a module (or a question to the mock-exam bank); students never see it.
+      required: [id, kind, from]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [term, question]
+        from:
+          type: object
+          required: [number, title]
+          additionalProperties: false
+          properties:
+            number:
+              type: integer
+            title:
+              type: string
+        term:
+          $ref: "#/components/schemas/StudyPackKeyTerm"
+        flashcards:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackFlashcard"
+        question:
+          $ref: "#/components/schemas/StudyPackQuestion"
     StudyPackPracticeTest:
       type: object
       required: [id, questionIds]
@@ -13463,6 +13742,16 @@ components:
             $ref: "#/components/schemas/StudyPackRemoval"
         stats:
           $ref: "#/components/schemas/StudyPackStats"
+        examBank:
+          type: array
+          description: AP-STUDY-07B team questions used only in the mock exam (absent in older packs).
+          items:
+            $ref: "#/components/schemas/StudyPackQuestion"
+        unplaced:
+          type: array
+          description: AP-STUDY-07B team items whose module is gone after a rebuild, for staff to move (absent in older packs).
+          items:
+            $ref: "#/components/schemas/StudyPackUnplacedItem"
     StudyPackStatus:
       type: string
       enum: [draft, submitted, approved, superseded, failed]
@@ -13694,8 +13983,8 @@ components:
           type: boolean
     StudyPackStudentQuestion:
       type: object
-      description: A question without its answer key (no correct option, no explanations).
-      required: [id, kind, prompt, options, sectionId, edited]
+      description: A question without its answer key (no correct option, no explanations). `team`, AP-STUDY-07B, marks a question the course team added.
+      required: [id, kind, prompt, options, sectionId, edited, team]
       additionalProperties: false
       properties:
         id:
@@ -13713,6 +14002,8 @@ components:
         sectionId:
           type: string
         edited:
+          type: boolean
+        team:
           type: boolean
     StudyPackStudentOutline:
       type: object
@@ -13864,7 +14155,7 @@ components:
               type: array
               items:
                 type: object
-                required: [id, term, definition, source, example, edited]
+                required: [id, term, definition, source, example, edited, team]
                 additionalProperties: false
                 properties:
                   id:
@@ -13874,18 +14165,23 @@ components:
                   definition:
                     type: string
                   source:
-                    $ref: "#/components/schemas/StudyPackSource"
+                    oneOf:
+                      - $ref: "#/components/schemas/StudyPackSource"
+                      - type: "null"
                   example:
                     oneOf:
                       - $ref: "#/components/schemas/StudyPackExample"
                       - type: "null"
                   edited:
                     type: boolean
+                  team:
+                    type: boolean
+                    description: AP-STUDY-07B added by the course team.
             flashcards:
               type: array
               items:
                 type: object
-                required: [id, kind, front, back, source, edited]
+                required: [id, kind, front, back, source, edited, team]
                 additionalProperties: false
                 properties:
                   id:
@@ -13897,8 +14193,12 @@ components:
                   back:
                     type: string
                   source:
-                    $ref: "#/components/schemas/StudyPackSource"
+                    oneOf:
+                      - $ref: "#/components/schemas/StudyPackSource"
+                      - type: "null"
                   edited:
+                    type: boolean
+                  team:
                     type: boolean
             questions:
               type: array
@@ -14269,6 +14569,133 @@ components:
           type: integer
           minimum: 0
           description: Documents of this mode (and course filter) still to build after this request.
+    StudyPackTeamTarget:
+      type: string
+      description: A module id (`m1`, `m2`, …) or `exam` (the mock-exam bank; questions only).
+      pattern: "^(?:m[0-9]{1,3}|exam)$"
+    StudyPackTeamTermRequest:
+      type: object
+      required: [revision, moduleId, term, definition]
+      additionalProperties: false
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+        moduleId:
+          type: string
+          pattern: "^m[0-9]{1,3}$"
+        term:
+          type: string
+          minLength: 1
+          maxLength: 120
+          pattern: "\\S"
+        definition:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          pattern: "\\S"
+        page:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          description: Optional page (or slide) of the document the term comes from.
+    StudyPackTeamQuestionRequest:
+      type: object
+      required: [revision, target, prompt, options, correct]
+      additionalProperties: false
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+        target:
+          $ref: "#/components/schemas/StudyPackTeamTarget"
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: "\\S"
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            type: string
+            minLength: 1
+            maxLength: 500
+            pattern: "\\S"
+        correct:
+          type: integer
+          minimum: 0
+          maximum: 3
+        explanations:
+          type: array
+          description: An optional explanation per option (null or empty for none).
+          minItems: 4
+          maxItems: 4
+          items:
+            type: [string, "null"]
+            maxLength: 1000
+        page:
+          type: integer
+          minimum: 1
+          maximum: 100000
+    StudyPackQuestionImportRequest:
+      type: object
+      required: [mode, format, text, target]
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [preview, apply]
+        format:
+          type: string
+          enum: [aiken, csv]
+        text:
+          type: string
+          minLength: 1
+        target:
+          $ref: "#/components/schemas/StudyPackTeamTarget"
+        revision:
+          type: integer
+          minimum: 1
+          description: Required to apply (the draft the preview was made against).
+    StudyPackUnplacedMoveRequest:
+      type: object
+      required: [revision, target]
+      additionalProperties: false
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+        target:
+          $ref: "#/components/schemas/StudyPackTeamTarget"
+    StudyPackInReviewList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [activityId, title, sectionId, sectionTitle, revision, submittedAt]
+            additionalProperties: false
+            properties:
+              activityId:
+                type: string
+                format: uuid
+              title:
+                type: string
+              sectionId:
+                type: string
+                format: uuid
+              sectionTitle:
+                type: string
+              revision:
+                type: integer
+              submittedAt:
+                type: [string, "null"]
+                format: date-time
     StudyPackCourseSummary:
       type: object
       description: |
@@ -14482,8 +14909,8 @@ components:
             $ref: "#/components/schemas/StudyPackAttemptSummary"
     StudyPackAttemptQuestion:
       type: object
-      description: A question without its answer key, with its module.
-      required: [id, kind, prompt, options, sectionId, edited, moduleId]
+      description: A question without its answer key, with its module (`exam` for a question of the mock-exam bank, AP-STUDY-07B).
+      required: [id, kind, prompt, options, sectionId, edited, team, moduleId]
       additionalProperties: false
       properties:
         id:
@@ -14501,6 +14928,8 @@ components:
         sectionId:
           type: string
         edited:
+          type: boolean
+        team:
           type: boolean
         moduleId:
           type: string
@@ -15141,6 +15570,8 @@ components:
             - INVALID_TYPE
             - INVALID_CORRECT
             - INVALID_POINTS
+            - NEEDS_FOUR_OPTIONS
+            - NEEDS_ONE_ANSWER
         field:
           type: string
           description: The CSV column (CSV only).

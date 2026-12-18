@@ -15,6 +15,7 @@ import type { DocumentDetail, StudyPack, StudyPackEdit, StudyPackModule, StudyPa
 import { segmentLabel } from './documentDisplay';
 import { StudyPackInsights } from './StudyPackInsights';
 import { StudyPackPreview } from './StudyPackPreview';
+import { StudyPackTeamItems } from './StudyPackTeamItems';
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; view: StudyPackStaffView };
 type Edit = (edit: StudyPackEdit) => Promise<boolean>;
@@ -305,7 +306,16 @@ export function StudyPackPanel({
                 {s.editor.heading}
               </h3>
               {!editable ? <p className="text-xs text-slate-500">{s.editor.readOnly}</p> : null}
+              {/* AP-STUDY-07B: the course team's own key terms and questions, and items a rebuild left without a module. */}
+              {editable ? <StudyPackTeamItems courseId={courseId} activityId={activityId} revision={shown.revision} pack={shown.pack} onView={(next) => apply(next)} reload={load} /> : null}
               <MockExamEditor mockExam={shown.pack.mockExam} editable={editable} onEdit={edit} />
+              {shown.pack.examBank?.length ? (
+                <ItemGroup title={s.team.examBankHeading(shown.pack.examBank.length)}>
+                  {shown.pack.examBank.map((question) => (
+                    <QuestionEditor key={question.id} question={question} editable={editable} onEdit={edit} />
+                  ))}
+                </ItemGroup>
+              ) : null}
               {shown.pack.modules.map((module) => (
                 <ModuleEditor key={module.id} module={module} editable={editable} onEdit={edit} />
               ))}
@@ -401,11 +411,16 @@ function RemovedList({ pack, restoredPages, canRestore, onRestore }: { pack: Stu
   );
 }
 
-/** Marks shown next to an item: "edited by the course team" and "Excluded". */
-function Marks({ edited, excluded }: { edited: boolean; excluded: boolean }) {
+/** Marks shown next to an item: "added by the course team" (AP-STUDY-07B), "edited by the course team" and "Excluded". */
+function Marks({ edited, excluded, team = false }: { edited: boolean; excluded: boolean; team?: boolean }) {
   const { t } = useLocale();
   return (
     <>
+      {team ? (
+        <Badge tone="brand" wrap>
+          {t.studyPacks.team.badge}
+        </Badge>
+      ) : null}
       {edited ? (
         <Badge tone="gold" wrap>
           {t.studyPacks.edited}
@@ -448,7 +463,8 @@ function ModuleEditor({ module, editable, onEdit }: { module: StudyPackModule; e
               key={term.id}
               labels={[e.term, e.definition]}
               values={[term.term, term.definition]}
-              source={term.source.label}
+              source={term.source?.label}
+              team={term.origin === 'team'}
               editable={editable}
               edited={term.edited}
               excluded={term.excluded}
@@ -464,7 +480,8 @@ function ModuleEditor({ module, editable, onEdit }: { module: StudyPackModule; e
               kind={t.studyPacks.flashcardKinds[card.kind]}
               labels={[e.front, e.back]}
               values={[card.front, card.back]}
-              source={card.source.label}
+              source={card.source?.label}
+              team={card.origin === 'team'}
               editable={editable}
               edited={card.edited}
               excluded={card.excluded}
@@ -637,7 +654,9 @@ function PairEditor(props: {
   kind?: string;
   labels: [string, string];
   values: [string, string];
-  source: string;
+  /** Null for a team item without a page (AP-STUDY-07B). */
+  source: string | undefined;
+  team?: boolean;
   editable: boolean;
   edited: boolean;
   excluded: boolean;
@@ -662,8 +681,8 @@ function PairEditor(props: {
             <dd className="text-slate-700">{props.values[1]}</dd>
           </dl>
           <span className="flex flex-wrap items-center gap-1">
-            <Marks edited={props.edited} excluded={props.excluded} />
-            <span className="text-xs text-slate-500">{t.studyPacks.source(sourceLabel(props.source))}</span>
+            <Marks edited={props.edited} excluded={props.excluded} team={props.team} />
+            {props.source ? <span className="text-xs text-slate-500">{t.studyPacks.source(sourceLabel(props.source))}</span> : null}
             {props.editable ? (
               <>
                 <Button size="sm" variant="ghost" onClick={() => setDraft([...props.values])}>
@@ -717,7 +736,7 @@ function QuestionEditor({ question, editable, onEdit }: { question: StudyPackMod
   };
   return (
     <div className={`rounded-md border border-slate-100 p-2 text-sm ${question.excluded ? 'bg-amber-50/60 text-slate-500' : ''}`}>
-      <p className="text-xs text-slate-500">{t.studyPacks.questionFrames[question.kind]}</p>
+      {t.studyPacks.questionFrames[question.kind] ? <p className="text-xs text-slate-500">{t.studyPacks.questionFrames[question.kind]}</p> : null}
       {draft === null ? (
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className={`min-w-0 flex-1 break-words ${question.excluded ? 'line-through' : ''}`}>
@@ -732,8 +751,8 @@ function QuestionEditor({ question, editable, onEdit }: { question: StudyPackMod
             </ol>
           </div>
           <span className="flex flex-wrap items-center gap-1">
-            <Marks edited={question.edited} excluded={question.excluded} />
-            <span className="text-xs text-slate-500">{t.studyPacks.source(sourceLabel(question.source.label))}</span>
+            <Marks edited={question.edited} excluded={question.excluded} team={question.origin === 'team'} />
+            {question.source ? <span className="text-xs text-slate-500">{t.studyPacks.source(sourceLabel(question.source.label))}</span> : null}
             {editable ? (
               <>
                 <Button size="sm" variant="ghost" onClick={() => setDraft({ prompt: question.prompt, options: [...question.options], correct: question.correct })}>

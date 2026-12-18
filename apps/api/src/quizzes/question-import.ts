@@ -48,6 +48,9 @@ export const QUESTION_ERROR_CODES = [
   'INVALID_TYPE',
   'INVALID_CORRECT',
   'INVALID_POINTS',
+  // AP-STUDY-07B: only from study pack imports (a study pack question has four options and one correct answer).
+  'NEEDS_FOUR_OPTIONS',
+  'NEEDS_ONE_ANSWER',
 ] as const;
 export const FILE_ERROR_CODES = ['NO_QUESTIONS', 'HEADER_INVALID', 'UNKNOWN_COLUMN'] as const;
 export type QuestionErrorCode = (typeof QUESTION_ERROR_CODES)[number];

@@ -11,6 +11,7 @@ import {
   extractTerms,
   isKeyPointCandidate,
   lowercaseVocabulary,
+  offTopicTerm,
   pickSentences,
   readingCards,
   recapRecords,
@@ -90,24 +91,30 @@ function build(input: StudyPackInput): StudyPack {
       order += records.length;
       return { id, raw: rawSection, cards, blocks, words, records };
     });
-    const terms: KeyTerm[] = extractTerms(
+    const extracted = extractTerms(
       sections.map((section) => ({ id: section.id, title: section.raw.title, blocks: section.blocks, records: section.records })),
       vocabulary,
-    ).map(
-      ({ bare: _bare, ...term }, index) => ({ ...term, id: `${moduleId}-term${index + 1}`, excluded: false, edited: false }),
     );
-    return { moduleId, raw, sections, terms };
+    // AP-STUDY-07B: a proper noun the module mentions only once (a show in an anecdote) is neither a term nor a key point.
+    const texts = sections.flatMap((section) => section.records.map((record) => record.text));
+    const offTopic = extracted.filter((term) => offTopicTerm(term, texts, vocabulary));
+    const offTopicTexts = new Set(offTopic.flatMap((term) => texts.filter((text) => term.quote.includes(text))).map(fold));
+    const terms: KeyTerm[] = extracted
+      .filter((term) => !offTopic.includes(term))
+      .map(({ bare: _bare, ...term }, index) => ({ ...term, id: `${moduleId}-term${index + 1}`, excluded: false, edited: false }));
+    return { moduleId, raw, sections, terms, offTopicTexts };
   });
   const packTerms = drafts.flatMap((draft) => draft.terms);
 
-  const modules: Module[] = drafts.map(({ moduleId, raw, sections, terms }, moduleIndex) => {
-    const records: SentenceRecord[] = sections.flatMap((section) => section.records);
+  const modules: Module[] = drafts.map(({ moduleId, raw, sections, terms, offTopicTexts }, moduleIndex) => {
+    const records: SentenceRecord[] = sections.flatMap((section) => section.records).filter((record) => !offTopicTexts.has(fold(record.text)));
     const definitions = new Set(terms.filter((term) => !term.glossary).map((term) => term.quote));
     const rank = scorer(records, definitions);
     const moduleCount = clamp(Math.round(candidatesOf(records) / 10), PACK_LIMITS.moduleKeyPoints[0], PACK_LIMITS.moduleKeyPoints[1]);
     const definitionRecords = terms
       .filter((term) => !term.glossary)
-      .map((term): SentenceRecord => records.find((record) => record.text === term.quote) ?? { text: term.quote, source: term.source, sectionId: term.sectionId, order: records.length, first: false, terms: significant(term.quote) })
+      // Generated terms always have a source (only team terms may not, and they are added later).
+      .map((term): SentenceRecord => records.find((record) => record.text === term.quote) ?? { text: term.quote, source: term.source!, sectionId: term.sectionId, order: records.length, first: false, terms: significant(term.quote) })
       .filter(isKeyPointCandidate);
     const highlights = moduleHighlights(recapRecords(raw.recap, records.length), definitionRecords, records, rank, moduleCount);
     const takeaway = highlights.takeaway;
@@ -130,7 +137,7 @@ function build(input: StudyPackInput): StudyPack {
         title: section.raw.title,
         source: section.raw.source,
         readingMinutes: minutes(section.words),
-        keyPoints: pickSentences(section.records, count, rank).map((record, index) => toItem(record, `${section.id}-kp${index + 1}`)),
+        keyPoints: pickSentences(section.records, count, rank, offTopicTexts).map((record, index) => toItem(record, `${section.id}-kp${index + 1}`)),
         cards: section.cards,
         quickCheckId: check?.id ?? null,
         excluded: false,
@@ -207,10 +214,14 @@ function build(input: StudyPackInput): StudyPack {
  * 1.2.0 (AP-STUDY-06): acronyms checked by initials, more definition shapes (also known as, meaning, which is a, a
  * technique known as X, refer to X as Y), short "a <noun> of …" definitions, guarded reverse definitions, fewer false
  * terms (titles of works, "X and Y", superlative judgements), transition lines out of key points, and wrapped slide
- * titles, single-word lines, diagram labels and line-wrap hyphens. Stored packs keep the version they were built with
- * until staff rebuild them.
+ * titles, single-word lines, diagram labels and line-wrap hyphens.
+ * 1.3.0 (AP-STUDY-07B): a definition taken from before "called/known as X" drops a leading transition and first-person
+ * phrasing (and the term goes when nothing defining is left); "X, which is a Y" names X's last noun phrase; "The reason
+ * why …" never defines; "Let's …" lines are transitions; a proper noun the module mentions only once (a show or a game
+ * in an anecdote) is neither a key term nor a key point. Stored packs keep the version they were built with until staff
+ * rebuild them.
  */
-export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.2.0', build };
+export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.3.0', build };
 
 export type StudyPackFailureCode = 'no_text' | 'no_content' | 'too_large';
 export class StudyPackBuildError extends Error {

@@ -26,8 +26,13 @@ const tableBlock = strict(['id', 'kind', 'header', 'rows', 'source'], {
   source,
 });
 const readingCard = strict(['id', 'words', 'blocks'], { id: { type: 'string' }, words: { type: 'integer' }, blocks: { type: 'array', items: { anyOf: [textBlock, listBlock, cardsBlock, tableBlock] } } });
-const questionKind = { type: 'string', enum: ['term_for_definition', 'definition_for_term', 'cloze'] } as const;
-const explanation = strict(['term', 'quote', 'source'], { term: { type: ['string', 'null'] }, quote: { type: 'string' }, source });
+// AP-STUDY-07B: `custom` questions and the ids of items the course team added (team-q-N, team-card-N).
+const questionKind = { type: 'string', enum: ['term_for_definition', 'definition_for_term', 'cloze', 'custom'] } as const;
+const QUESTION_ID = '^(?:m[0-9]{1,2}-q[0-9]{1,3}|team-q-[0-9]{1,5})$';
+const CARD_ID = '^(?:m[0-9]{1,2}-fc[0-9]{1,3}|team-card-[0-9]{1,5})$';
+/** A team item may have no page. */
+const nullableSource = nullable(source);
+const explanation = strict(['term', 'quote', 'source'], { term: { type: ['string', 'null'] }, quote: { type: 'string' }, source: nullableSource });
 const fourStrings = { type: 'array', minItems: 4, maxItems: 4, items: { type: 'string' } } as const;
 const statsSchema = {
   type: 'object',
@@ -131,10 +136,10 @@ export const studyPackVersionQuerySchema = {
 } as const;
 
 export const studyPackModuleParamsSchema = strict(['id', 'activityId', 'moduleId'], { id: uuid, activityId: uuid, moduleId: { type: 'string', pattern: '^m[0-9]{1,2}$' } });
-export const studyPackQuestionParamsSchema = strict(['id', 'activityId', 'questionId'], { id: uuid, activityId: uuid, questionId: { type: 'string', pattern: '^m[0-9]{1,2}-q[0-9]{1,3}$' } });
+export const studyPackQuestionParamsSchema = strict(['id', 'activityId', 'questionId'], { id: uuid, activityId: uuid, questionId: { type: 'string', pattern: QUESTION_ID } });
 
 const studentItem = strict(['id', 'text', 'source', 'edited'], { id: { type: 'string' }, text: { type: 'string' }, source, edited: { type: 'boolean' } });
-const studentQuestion = strict(['id', 'kind', 'prompt', 'options', 'sectionId', 'edited'], { id: { type: 'string' }, kind: questionKind, prompt: { type: 'string' }, options: fourStrings, sectionId: { type: 'string' }, edited: { type: 'boolean' } });
+const studentQuestion = strict(['id', 'kind', 'prompt', 'options', 'sectionId', 'edited', 'team'], { id: { type: 'string' }, kind: questionKind, prompt: { type: 'string' }, options: fourStrings, sectionId: { type: 'string' }, edited: { type: 'boolean' }, team: { type: 'boolean' } });
 
 export const studyPackOutlineSchema = strict(['activityId', 'version', 'revision', 'generator', 'generatorVersion', 'language', 'modules', 'mockExam'], {
   activityId: uuid,
@@ -190,17 +195,18 @@ export const studyPackModuleSchema = strict(['activityId', 'version', 'revision'
     },
     keyTerms: {
       type: 'array',
-      items: strict(['id', 'term', 'definition', 'source', 'example', 'edited'], { id: { type: 'string' }, term: { type: 'string' }, definition: { type: 'string' }, source, example: nullable(example), edited: { type: 'boolean' } }),
+      items: strict(['id', 'term', 'definition', 'source', 'example', 'edited', 'team'], { id: { type: 'string' }, term: { type: 'string' }, definition: { type: 'string' }, source: nullableSource, example: nullable(example), edited: { type: 'boolean' }, team: { type: 'boolean' } }),
     },
     flashcards: {
       type: 'array',
-      items: strict(['id', 'kind', 'front', 'back', 'source', 'edited'], {
+      items: strict(['id', 'kind', 'front', 'back', 'source', 'edited', 'team'], {
         id: { type: 'string' },
         kind: { type: 'string', enum: ['term', 'definition', 'cloze', 'example'] },
         front: { type: 'string' },
         back: { type: 'string' },
-        source,
+        source: nullableSource,
         edited: { type: 'boolean' },
+        team: { type: 'boolean' },
       }),
     },
     questions: { type: 'array', items: studentQuestion },
@@ -268,7 +274,7 @@ export const studyPackCardStateListSchema = strict(['now', 'items', 'practiceMis
   // AP-STUDY-04: cards whose term was last answered wrong in a practice test or mock exam (and not known since).
   practiceMistakeCardIds: { type: 'array', items: { type: 'string' } },
 });
-export const studyPackCardParamsSchema = strict(['id', 'activityId', 'cardId'], { id: uuid, activityId: uuid, cardId: { type: 'string', pattern: '^m[0-9]{1,2}-fc[0-9]{1,3}$' } });
+export const studyPackCardParamsSchema = strict(['id', 'activityId', 'cardId'], { id: uuid, activityId: uuid, cardId: { type: 'string', pattern: CARD_ID } });
 export const studyPackCardReviewSchema = strict(['known'], { known: { type: 'boolean' } });
 
 export const studyPackAttemptStartSchema = strict(['kind'], {
@@ -282,19 +288,20 @@ export const studyPackAttemptAnswerParamsSchema = strict(['id', 'activityId', 'a
   id: uuid,
   activityId: uuid,
   attemptId: uuid,
-  questionId: { type: 'string', pattern: '^m[0-9]{1,2}-q[0-9]{1,3}$' },
+  questionId: { type: 'string', pattern: QUESTION_ID },
 });
 export const studyPackAttemptListQuerySchema = { type: 'object', additionalProperties: false, properties: { kind: { type: 'string', enum: ['practice', 'mock'] } } } as const;
 export const studyPackAnswerSaveSchema = strict(['choice'], { choice: { type: ['integer', 'null'], minimum: 0, maximum: 3 }, flagged: { type: 'boolean' } });
 
 const feedback = nullable(studyPackAnswerResultSchema);
-const attemptQuestion = strict(['id', 'kind', 'prompt', 'options', 'sectionId', 'edited', 'moduleId'], {
+const attemptQuestion = strict(['id', 'kind', 'prompt', 'options', 'sectionId', 'edited', 'team', 'moduleId'], {
   id: { type: 'string' },
   kind: questionKind,
   prompt: { type: 'string' },
   options: fourStrings,
   sectionId: { type: 'string' },
   edited: { type: 'boolean' },
+  team: { type: 'boolean' },
   moduleId: { type: 'string' },
 });
 export const studyPackAnswerOutcomeSchema = strict(['questionId', 'choice', 'flagged', 'feedback'], {
@@ -483,3 +490,53 @@ export const studyPackBatchResultSchema = strict(['mode', 'processed', 'remainin
 });
 
 export const studyPackActivityParamsSchema = strict(['activityId'], { activityId: uuid });
+
+// ---- AP-STUDY-07B course-team terms and questions ----
+
+const teamTarget = { type: 'string', pattern: '^(?:m[0-9]{1,3}|exam)$' } as const;
+const nonEmpty = (max: number) => ({ type: 'string', minLength: 1, maxLength: max, pattern: '\\S' }) as const;
+const pageNumber = { type: 'integer', minimum: 1, maximum: 100000 } as const;
+const draftRevision = { type: 'integer', minimum: 1 } as const;
+
+export const studyPackTeamTermSchema = strict(['revision', 'moduleId', 'term', 'definition'], {
+  revision: draftRevision,
+  moduleId: { type: 'string', pattern: '^m[0-9]{1,3}$' },
+  term: nonEmpty(120),
+  definition: nonEmpty(1000),
+  page: pageNumber,
+});
+
+export const studyPackTeamQuestionSchema = strict(['revision', 'target', 'prompt', 'options', 'correct'], {
+  revision: draftRevision,
+  target: teamTarget,
+  prompt: nonEmpty(2000),
+  options: { type: 'array', minItems: 4, maxItems: 4, items: nonEmpty(500) },
+  correct: { type: 'integer', minimum: 0, maximum: 3 },
+  explanations: { type: 'array', minItems: 4, maxItems: 4, items: { type: ['string', 'null'], maxLength: 1000 } },
+  page: pageNumber,
+});
+
+export const studyPackQuestionImportSchema = strict(['mode', 'format', 'text', 'target'], {
+  mode: { type: 'string', enum: ['preview', 'apply'] },
+  format: { type: 'string', enum: ['aiken', 'csv'] },
+  text: { type: 'string', minLength: 1 },
+  target: teamTarget,
+  revision: draftRevision,
+});
+
+export const studyPackUnplacedParamsSchema = strict(['id', 'activityId', 'itemId'], { id: uuid, activityId: uuid, itemId: { type: 'string', pattern: '^[A-Za-z0-9-]{1,40}$' } });
+export const studyPackUnplacedMoveSchema = strict(['revision', 'target'], { revision: draftRevision, target: teamTarget });
+
+export const studyPackInReviewSchema = strict(['items'], {
+  items: {
+    type: 'array',
+    items: strict(['activityId', 'title', 'sectionId', 'sectionTitle', 'revision', 'submittedAt'], {
+      activityId: uuid,
+      title: { type: 'string' },
+      sectionId: uuid,
+      sectionTitle: { type: 'string' },
+      revision: { type: 'integer' },
+      submittedAt: nullable(dateTime),
+    }),
+  },
+});

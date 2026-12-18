@@ -80,6 +80,8 @@ export function practiceMistakeCards(index: Index, answers: AnsweredQuestion[], 
     const entry = index.questions.get(answer.questionId);
     if (!entry) continue;
     const termId = entry.question.termId;
+    // AP-STUDY-07B: a team question is about no key term, so it has no flashcard to review.
+    if (!termId) continue;
     const previous = latest.get(termId);
     if (previous && (previous.at.getTime() > answer.at.getTime() || (previous.at.getTime() === answer.at.getTime() && previous.wrong))) continue;
     latest.set(termId, { wrong: answer.choice !== entry.question.correct, at: answer.at });
@@ -146,7 +148,8 @@ export function moduleInsights(
     for (const [questionId, answer] of Object.entries(attempt.answers)) {
       const entry = index.questions.get(questionId);
       if (!entry || answer.choice === null || answer.choice < 0 || answer.choice > 3) continue;
-      started.get(entry.moduleId)!.add(attempt.userId);
+      // AP-STUDY-07B: mock-exam bank questions (pseudo-module "exam") count for no module.
+      started.get(entry.moduleId)?.add(attempt.userId);
       if (!final) continue;
       const tally = tallies.get(questionId) ?? { answered: 0, wrong: 0, optionCounts: [0, 0, 0, 0] };
       tally.answered += 1;

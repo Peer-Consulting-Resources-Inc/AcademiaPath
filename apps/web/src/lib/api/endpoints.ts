@@ -188,6 +188,9 @@ import type {
   StudyPackOverviewPage,
   StudyPackBatchResult,
   StudyPackOverviewRow,
+  StudyPackTeamTermRequest,
+  StudyPackTeamQuestionRequest,
+  StudyPackInReviewList,
 } from './types';
 
 export type PageRequest = { cursor?: string | null; limit?: number };
@@ -738,6 +741,16 @@ export const api = {
   },
   runStudyPackBatch: (mode: 'missing' | 'outdated', courseId: string | undefined, csrfToken: string) =>
     apiRequest<StudyPackBatchResult>('POST', '/study-packs/batches', { csrfToken, body: courseId ? { mode, courseId } : { mode } }),
+  /** AP-STUDY-07B course-team terms and questions (drafts only). */
+  addStudyPackTerm: (courseId: string, activityId: string, body: StudyPackTeamTermRequest, csrfToken: string) =>
+    apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/study-pack/terms`, { csrfToken, body }),
+  addStudyPackQuestion: (courseId: string, activityId: string, body: StudyPackTeamQuestionRequest, csrfToken: string) =>
+    apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/study-pack/questions`, { csrfToken, body }),
+  importStudyPackQuestions: (courseId: string, activityId: string, body: QuestionTextImport & { target: string; revision?: number }, csrfToken: string) =>
+    apiRequest<QuestionTextImportResult>('POST', `${activity(courseId, activityId)}/study-pack/questions/import`, { csrfToken, body }),
+  moveStudyPackUnplaced: (courseId: string, activityId: string, itemId: string, body: { revision: number; target: string }, csrfToken: string) =>
+    apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/study-pack/unplaced/${encodeURIComponent(itemId)}/move`, { csrfToken, body }),
+  studyPacksInReview: (courseId: string) => apiRequest<StudyPackInReviewList>('GET', `/courses/${encodeURIComponent(courseId)}/study-packs/in-review`),
   retryStudyPackBuild: (activityId: string, csrfToken: string) =>
     apiRequest<StudyPackOverviewRow>('POST', `/study-packs/${encodeURIComponent(activityId)}/retry`, { csrfToken }),
   /** AP-STUDY-04: the course team's insights per module (teaching staff and administrators). */

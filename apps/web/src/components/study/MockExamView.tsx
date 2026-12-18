@@ -33,7 +33,8 @@ function MockExam({ base, courseId, activityId, onFinished }: { base: StudyBase;
   const id = useId();
   const { handleUnauthorized, getCsrfToken } = useSession();
   const { mockExam, language } = base.outline;
-  const moduleTitles = useMemo(() => new Map(base.outline.modules.map((module) => [module.id, module.title])), [base.outline.modules]);
+  // AP-STUDY-07B: the mock-exam bank's questions come under the pseudo-module "exam".
+  const moduleTitles = useMemo(() => new Map([...base.outline.modules.map((module) => [module.id, module.title] as const), ['exam', t.studyPacks.examBankModule] as const]), [base.outline.modules, t]);
   const [mode, setMode] = useState<Mode>('exam');
   const [attempts, setAttempts] = useState<StudyPackAttemptSummary[] | null>(null);
   const [attempt, setAttempt] = useState<StudyPackAttempt | null>(null);

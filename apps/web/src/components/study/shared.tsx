@@ -92,7 +92,8 @@ export function BlockView({ block, renderText }: { block: StudyPackBlock; render
   }
 }
 
-export type ReaderTerm = { id: string; term: string; definition: string; example: { text: string } | null; sourceLabel: string };
+/** AP-STUDY-07B: `sourceLabel` is null for a team term without a page; `team` marks a term the course team added. */
+export type ReaderTerm = { id: string; term: string; definition: string; example: { text: string } | null; sourceLabel: string | null; team?: boolean };
 export type TermPiece = string | { term: ReaderTerm; text: string };
 
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -191,7 +192,9 @@ export function TermButton({ term, text }: { term: ReaderTerm; text: string }) {
             </span>
           ) : null}
           <span className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-slate-500">{t.studyPacks.source(term.sourceLabel)}</span>
+            <span className="text-xs text-slate-500">
+              {[term.sourceLabel ? t.studyPacks.source(term.sourceLabel) : null, term.team ? t.studyPacks.team.badge : null].filter(Boolean).join(' · ')}
+            </span>
             <span className="flex gap-1">
               {askAssistant ? (
                 <button
@@ -282,10 +285,13 @@ export function ExplanationList({
             {index === result.correctIndex ? <Badge tone="success">{r.correctAnswer}</Badge> : null}
             {index === choice ? <Badge tone={index === result.correctIndex ? 'success' : 'warning'}>{r.yourAnswer}</Badge> : null}
           </p>
-          <p lang={language} className="mt-1 break-words text-slate-700">
-            {explanation.quote}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">{t.studyPacks.source(sourceLabel(t, explanation.source.label))}</p>
+          {/* AP-STUDY-07B: a team question's explanation may be empty and have no page. */}
+          {explanation.quote ? (
+            <p lang={language} className="mt-1 break-words text-slate-700">
+              {explanation.quote}
+            </p>
+          ) : null}
+          {explanation.source ? <p className="mt-1 text-xs text-slate-500">{t.studyPacks.source(sourceLabel(t, explanation.source.label))}</p> : null}
         </li>
       ))}
     </ol>

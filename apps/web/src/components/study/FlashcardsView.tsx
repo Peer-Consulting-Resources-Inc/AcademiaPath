@@ -255,8 +255,7 @@ function Deck({ base, courseId, activityId, initialModule, onReviewed }: { base:
                     {card.back}
                   </span>
                   <span className="mt-auto text-xs text-brand-100">
-                    {t.studyPacks.source(sourceLabel(t, card.source.label))}
-                    {card.edited ? ` · ${t.studyPacks.edited}` : ''}
+                    {[card.source ? t.studyPacks.source(sourceLabel(t, card.source.label)) : null, card.edited ? t.studyPacks.edited : null, card.team ? t.studyPacks.team.badge : null].filter(Boolean).join(' · ')}
                   </span>
                 </span>
               </span>

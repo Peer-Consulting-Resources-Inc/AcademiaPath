@@ -15,6 +15,11 @@ export type SourceRef = { segmentIndex: number; label: string; page: number | nu
 
 /** Staff edits: excluded items are hidden from students; rewritten items show "edited by the course team". */
 export type Reviewable = { excluded: boolean; edited: boolean };
+/**
+ * AP-STUDY-07B: items the course team added (key terms with their flashcards, questions) carry `origin: 'team'` and show
+ * "added by the course team". They are not from the document: their source is the page staff gave, or null.
+ */
+export type Origin = { origin?: 'team' };
 
 export type TextItem = Reviewable & { id: string; text: string; source: SourceRef };
 
@@ -46,13 +51,14 @@ export type Section = Reviewable & {
   quickCheckId: string | null;
 };
 
-export type KeyTerm = Reviewable & {
+export type KeyTerm = Reviewable & Origin & {
   id: string;
   term: string;
   definition: string;
-  /** The full sentence the definition was taken from. */
+  /** The full sentence the definition was taken from (a team term: its own definition). */
   quote: string;
-  source: SourceRef;
+  /** Null only for a team term given without a page. */
+  source: SourceRef | null;
   sectionId: string;
   example: { text: string; source: SourceRef } | null;
   /** From a glossary section ("Term: definition") rather than running text. */
@@ -60,12 +66,16 @@ export type KeyTerm = Reviewable & {
 };
 
 export type FlashcardKind = 'term' | 'definition' | 'cloze' | 'example';
-export type Flashcard = Reviewable & { id: string; kind: FlashcardKind; termId: string; front: string; back: string; source: SourceRef };
+export type Flashcard = Reviewable & Origin & { id: string; kind: FlashcardKind; termId: string; front: string; back: string; source: SourceRef | null };
 
-export type QuestionKind = 'term_for_definition' | 'definition_for_term' | 'cloze';
-/** One option's explanation: the correct one quotes its source; a wrong one gives that option's own definition. */
-export type OptionExplanation = { term: string | null; quote: string; source: SourceRef };
-export type Question = Reviewable & {
+/** AP-STUDY-07B `custom`: a question the course team wrote (its prompt is the whole question). */
+export type QuestionKind = 'term_for_definition' | 'definition_for_term' | 'cloze' | 'custom';
+/**
+ * One option's explanation: the correct one quotes its source; a wrong one gives that option's own definition. A team
+ * question's explanation is the team's own text (possibly empty), with the question's page or null.
+ */
+export type OptionExplanation = { term: string | null; quote: string; source: SourceRef | null };
+export type Question = Reviewable & Origin & {
   id: string;
   kind: QuestionKind;
   /** The quoted text the question asks about (a definition, a term, or a sentence with "_____"). */
@@ -73,10 +83,17 @@ export type Question = Reviewable & {
   options: [string, string, string, string];
   correct: 0 | 1 | 2 | 3;
   explanations: [OptionExplanation, OptionExplanation, OptionExplanation, OptionExplanation];
-  termId: string;
+  /** The key term the question is about; null for a team question. */
+  termId: string | null;
   sectionId: string;
-  source: SourceRef;
+  source: SourceRef | null;
 };
+
+/** AP-STUDY-07B: a team item whose module is gone after a rebuild, waiting for staff to move it. */
+export type UnplacedItem = { id: string; from: { number: number; title: string } } & (
+  | { kind: 'term'; term: KeyTerm; flashcards: Flashcard[] }
+  | { kind: 'question'; question: Question }
+);
 
 export type PracticeTest = { id: string; questionIds: string[] };
 
@@ -153,6 +170,10 @@ export type StudyPack = {
   mockExam: MockExamConfig;
   removed: Removal[];
   stats: PackStats;
+  /** AP-STUDY-07B: team questions used only in the mock exam (absent in older packs). */
+  examBank?: Question[];
+  /** AP-STUDY-07B: team items whose module is gone after a rebuild (absent in older packs). */
+  unplaced?: UnplacedItem[];
 };
 
 export type StudyPackInput = {

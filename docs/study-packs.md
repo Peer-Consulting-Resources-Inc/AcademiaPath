@@ -126,6 +126,13 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
   gets a draft). Administration › Study packs (`GET /study-packs`, `POST /study-packs/batches`,
   `POST /study-packs/{activityId}/retry`) builds missing or outdated packs of existing courses a few per request.
   Students never get the extracted text on the document page; staff check against it in the study pack panel.
+  AP-STUDY-07B: the course team adds its own key terms (with two flashcards each) and questions to a draft
+  (`POST …/study-pack/terms`, `…/questions`, `…/questions/import` with the AP-QUIZ-02 Aiken/CSV parsers; four options and
+  one correct answer), into a module or the mock-exam bank (`examBank`). They carry `origin: 'team'` ("added by the course
+  team"), skip the generated-question gates, come first in practice tests (5 questions make one), and every rebuild
+  keeps them (module number, else title, else `unplaced`, moved with `…/unplaced/{itemId}/move`). rules-v1 1.3.0 cleans
+  "called/known as" definitions, names X's last noun phrase in "X, which is a Y", never reads "The reason why…" as a
+  definition, treats "Let's…" lines as transitions, and drops proper nouns a module mentions only once (anecdotes).
 - **I. CLI.** `pnpm --filter api study-pack:dry-run <file.pdf>` prints stats, timings and samples and writes JSON to
   gitignored `apps/api/.study-pack-dry-run/`.
 

@@ -558,7 +558,7 @@ function SectionView({
   // Key terms of the module become popovers at their first appearance in this section's text.
   const pieces = useMemo(() => {
     if (!detail || !content) return new Map();
-    const terms: ReaderTerm[] = detail.keyTerms.map((term) => ({ id: term.id, term: term.term, definition: term.definition, example: term.example, sourceLabel: sourceLabel(t, term.source.label) }));
+    const terms: ReaderTerm[] = detail.keyTerms.map((term) => ({ id: term.id, term: term.term, definition: term.definition, example: term.example, sourceLabel: term.source ? sourceLabel(t, term.source.label) : null, team: term.team }));
     const texts: Array<[string, string]> = [];
     for (const card of content.cards) {
       for (const block of card.blocks) {
