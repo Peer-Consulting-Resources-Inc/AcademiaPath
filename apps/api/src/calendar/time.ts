@@ -59,3 +59,24 @@ export function nextDay(date: string): string {
 export function dateIn(instant: Date, timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(instant);
 }
+
+/**
+ * AP-TERM-01: the instant `days` calendar days after `instant` at the same wall-clock time in `timeZone` (so 09:00 stays
+ * 09:00 across a daylight-saving change). Used to move copied dates to a new term.
+ */
+export function shiftWallClock(instant: Date, days: number, timeZone: string): Date {
+  const time = instant.getTime();
+  if (!days) return new Date(time);
+  const moved = time + days * 86_400_000;
+  let shifted = moved + offsetMs(time, timeZone) - offsetMs(moved, timeZone);
+  // The offset at the corrected instant can differ again right at a transition: settle on it.
+  const settled = moved + offsetMs(time, timeZone) - offsetMs(shifted, timeZone);
+  if (settled !== shifted) shifted = settled;
+  return new Date(shifted);
+}
+
+/** AP-TERM-01: a YYYY-MM-DD date moved by whole days. */
+export function shiftDate(date: string, days: number): string {
+  const [year, month, day] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}

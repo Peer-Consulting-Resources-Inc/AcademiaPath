@@ -63,6 +63,15 @@ export type StudyPackTeamTermRequest = Schemas['StudyPackTeamTermRequest'];
 export type StudyPackTeamQuestionRequest = Schemas['StudyPackTeamQuestionRequest'];
 export type StudyPackUnplacedItem = Schemas['StudyPackUnplacedItem'];
 export type StudyPackInReviewList = Schemas['StudyPackInReviewList'];
+/** AP-TERM-01: copying another offering's content into a course. */
+export type CourseCopySource = Schemas['CourseCopySource'];
+export type CourseCopySourceList = Schemas['CourseCopySourceList'];
+export type CourseCopyPreview = Schemas['CourseCopyPreview'];
+export type CourseCopyCounts = Schemas['CourseCopyCounts'];
+export type CourseCopyDate = Schemas['CourseCopyDate'];
+export type CourseCopyStartRequest = Schemas['CourseCopyStartRequest'];
+export type CourseCopy = Schemas['CourseCopy'];
+export type CourseCopyState = Schemas['CourseCopyState'];
 export type LoginResponse = Schemas['LoginResponse'];
 export type MeResponse = Schemas['MeResponse'];
 export type CsrfTokenResponse = Schemas['CsrfTokenResponse'];

@@ -365,6 +365,13 @@
       "when": 1797538811859,
       "tag": "0051_study_07_main_document",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797604269777,
+      "tag": "0052_term_01_course_copy",
+      "breakpoints": true
     }
   ]
 }

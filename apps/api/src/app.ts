@@ -15,6 +15,7 @@ import { activityRoutes } from './routes/activities.js';
 import { qualityRoutes } from './routes/quality.js';
 import { authRoutes } from './routes/auth.js';
 import { courseRoutes } from './routes/courses.js';
+import { courseCopyRoutes } from './routes/course-copy.js';
 import { courseExportRoutes } from './routes/course-export.js';
 import { courseImportRoutes } from './routes/course-import.js';
 import { courseArchiveImportRoutes } from './routes/course-archive-import.js';
@@ -291,6 +292,7 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   app.register(scormRoutes, { prefix: API_PREFIX });
   app.register(cartridgeRoutes, { prefix: API_PREFIX });
   app.register(courseExportRoutes, { prefix: API_PREFIX, storage: documentStorage });
+  app.register(courseCopyRoutes, { prefix: API_PREFIX, storage: documentStorage });
   app.register(courseImportRoutes, { prefix: API_PREFIX });
   app.register(courseArchiveImportRoutes, { prefix: API_PREFIX });
   app.register(courseArchiveConfirmRoutes, {
