@@ -648,11 +648,34 @@ export interface paths {
         get?: never;
         /**
          * Update a program (administrators only)
-         * @description Changes the name, description and active flag. The code is the program's stable identifier
-         *     and cannot change. Programs are shared across academic years and terms. Audited as
-         *     `program.updated`.
+         * @description Changes the name, description and active flag, and (AP-PROG-01) the type when given. The code is the
+         *     program's stable identifier and cannot change. Programs are shared across academic years and terms. Audited
+         *     as `program.updated`.
          */
         put: operations["updateProgram"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/programs/{programId}/type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a program's type (administrators and the program's managers)
+         * @description AP-PROG-01. Sets the program to `certification` or `academic`. Administrators, and program managers for the
+         *     programs they manage (`403` otherwise). The program's courses take the new type at once. Switching to
+         *     `academic` stops new certificates (a saved policy no longer applies), but certificates already issued and their
+         *     verification pages stay valid. Audited as `program.updated` (type only).
+         */
+        put: operations["updateProgramType"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2271,7 +2294,8 @@ export interface paths {
          *     is added after the existing ones) and their prerequisites, resource folders, lessons, links, documents (new
          *     copies of the files), quizzes with their questions, assignments with their rubrics, the course's rubric
          *     templates, each main-document flag, each document's study pack (its approved revision and its working draft,
-         *     including items the course team added), and the certificate policy (unless the course has one); optionally
+         *     including items the course team added), and the certificate policy (AP-PROG-01: only into a certification course,
+         *     and unless the course has one); optionally
          *     announcements (not archived ones) and calendar events (not cancelled ones). Never copied: enrollments,
          *     submissions, attempts, grades, progress, notes, flashcard states, messages, forum posts, recordings, issued
          *     certificates and audit history. An item approved in the source stays approved (with its approved version);
@@ -3476,6 +3500,9 @@ export interface paths {
          *     the edit was based on (0 when none exists; otherwise `409 CERTIFICATE_POLICY_CONFLICT`). Certificates
          *     already issued keep the policy version they were issued under. Audited as `certificate_policy.updated`.
          *
+         *     AP-PROG-01: only a certification course (see `Course.programType`) can switch certificates on; turning them on
+         *     in an academic course gives `409 CERTIFICATES_NOT_AVAILABLE` (saving with `enabled: false` is allowed).
+         *
          *     AP-043: `signatories` (optional, 0–3, in print order) replaces the saved list; when it is left out the
          *     saved signatories are kept. Names and titles are tidied (spacing collapsed, trimmed) and must print
          *     exactly on the certificate (Latin letters, including Spanish accents); each person appears once
@@ -3554,6 +3581,7 @@ export interface paths {
          *     course, it is returned with `200` and nothing is created (repeated and concurrent requests are safe);
          *     otherwise `201`. The certificate stores a snapshot of the recipient name, course, program, term,
          *     issuer and policy. Students of other courses are `404`. Audited as `certificate.issued`.
+         *     AP-PROG-01: an academic course never issues certificates (`409 CERTIFICATES_NOT_AVAILABLE`).
          */
         post: operations["issueCertificate"];
         delete?: never;
@@ -5872,6 +5900,15 @@ export interface components {
         CourseRole: "design_team" | "instructor" | "non_editing_instructor" | "student";
         /** @enum {string} */
         CourseStatus: "draft" | "published" | "archived";
+        /**
+         * @description AP-PROG-01. `certification`: a certification program (its courses can issue certificates). `academic`: an
+         *     academic program (its courses never issue certificates). A course takes the type of its subject's program (or,
+         *     for a subject without one, of the course's own program). A course without any program (from before programs
+         *     were linked) is a certification course while its certificates are switched on or it has issued any, else
+         *     academic.
+         * @enum {string}
+         */
+        ProgramType: "academic" | "certification";
         Program: {
             /** Format: uuid */
             id: string;
@@ -5879,6 +5916,7 @@ export interface components {
             name: string;
             description: string | null;
             isActive: boolean;
+            type: components["schemas"]["ProgramType"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -5888,6 +5926,11 @@ export interface components {
             code: components["schemas"]["Code"];
             name: string;
             description?: string;
+            /**
+             * @description AP-PROG-01. Academic when left out.
+             * @default academic
+             */
+            type: components["schemas"]["ProgramType"];
         };
         ProgramPage: {
             items: components["schemas"]["Program"][];
@@ -6002,6 +6045,8 @@ export interface components {
             nextCursor: string | null;
         };
         Course: {
+            /** @description AP-PROG-01. The type of the course's program; only certification courses issue certificates. */
+            programType: components["schemas"]["ProgramType"];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -9304,6 +9349,11 @@ export interface components {
             description?: string | null;
             /** @description Inactive programs keep their subjects and courses but cannot receive new courses. */
             isActive: boolean;
+            /** @description AP-PROG-01. Left out to keep the current type. */
+            type?: components["schemas"]["ProgramType"];
+        };
+        ProgramTypeUpdate: {
+            type: components["schemas"]["ProgramType"];
         };
         TermUpdate: {
             name: string;
@@ -10139,6 +10189,7 @@ export interface components {
                 name: string;
                 description: string | null;
                 isActive: boolean;
+                type: components["schemas"]["ProgramType"];
                 subjectCount: number;
             }[];
         };
@@ -11885,6 +11936,36 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProgramUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated program. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Program"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateProgramType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: components["parameters"]["ProgramId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProgramTypeUpdate"];
             };
         };
         responses: {
@@ -16022,6 +16103,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableContent"];
         };
     };

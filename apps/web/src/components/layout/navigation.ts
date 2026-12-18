@@ -1,4 +1,4 @@
-import type { CourseRole, CurrentUser } from '@/lib/api/types';
+import type { CourseRole, CurrentUser, ProgramType } from '@/lib/api/types';
 import type { Messages } from '@/lib/i18n/messages';
 
 export type NavItem = {
@@ -103,7 +103,7 @@ export function discussionTabs(t: Messages, courseId: string, role: CourseRole |
   ];
 }
 
-function courseSections(t: Messages, courseId: string, role: CourseRole | null, isAdmin: boolean): NavSection[] {
+function courseSections(t: Messages, courseId: string, role: CourseRole | null, isAdmin: boolean, programType?: ProgramType): NavSection[] {
   const base = `/courses/${courseId}`;
   const can = coursePageAccess(role, isAdmin);
   const student = role === 'student';
@@ -120,7 +120,8 @@ function courseSections(t: Messages, courseId: string, role: CourseRole | null, 
   if (can.gradebook) teaching.push({ href: `${base}/grades`, label: t.nav.gradebook });
   if (can.atRisk) teaching.push({ href: `${base}/at-risk`, label: t.nav.atRisk });
   if (can.tutor) (student ? course : teaching).push({ href: `${base}/tutor`, label: t.nav.studyAssistant });
-  if (can.certificates) (student ? course : teaching).push({ href: `${base}/certificates`, label: t.nav.certificates });
+  // AP-PROG-01: only certification courses issue certificates (an academic course has no Certificates link).
+  if (can.certificates && programType !== 'academic') (student ? course : teaching).push({ href: `${base}/certificates`, label: t.nav.certificates });
   if (can.rubrics) admin.push({ href: `${base}/rubrics`, label: t.nav.rubrics });
   if (can.email) admin.push({ href: `${base}/email`, label: t.courseEmail.navLabel });
   return [
@@ -185,6 +186,8 @@ export function buildNavigation(
   user: Pick<CurrentUser, 'systemRole'> | null,
   pathname: string,
   roleByCourse: Map<string, CourseRole | null>,
+  /** AP-PROG-01: each visible course's program type (a course not listed keeps every link). */
+  programTypeByCourse: Map<string, ProgramType> = new Map(),
 ): NavSection[] {
   if (!user) {
     return [{ id: 'public', title: t.nav.main, items: [{ href: '/', label: t.nav.home }, { href: '/login', label: t.common.signIn }] }];
@@ -192,7 +195,7 @@ export function buildNavigation(
   const isAdmin = user.systemRole === 'administrator';
   const sections: NavSection[] = [];
   const courseId = currentCourseId(pathname);
-  if (courseId && (roleByCourse.has(courseId) || isAdmin)) sections.push(...courseSections(t, courseId, roleByCourse.get(courseId) ?? null, isAdmin));
+  if (courseId && (roleByCourse.has(courseId) || isAdmin)) sections.push(...courseSections(t, courseId, roleByCourse.get(courseId) ?? null, isAdmin, programTypeByCourse.get(courseId)));
   if (isAdmin) sections.push(...adminSections(t));
   return sections;
 }

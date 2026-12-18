@@ -169,4 +169,23 @@ describe('navigation (AP-UI-02)', () => {
     assert.deepEqual(discussionTabs(MESSAGES.en, C, null, true).map((i) => i.label), [t.forum, t.groups], 'administrators do not use course messages');
     assert.deepEqual(discussionTabs(MESSAGES.en, C, 'design_team', false), []);
   });
+
+  it('AP-PROG-01: Certificates appears only in certification courses (and when the type is not known yet)', () => {
+    const hrefs = (role: CourseRole | null, systemRole: 'user' | 'administrator', type?: 'academic' | 'certification') =>
+      buildNavigation(MESSAGES.en, { systemRole }, PATH, new Map(role ? [[C, role]] : []), type ? new Map([[C, type]]) : new Map())
+        .flatMap((section) => section.items.map((item) => norm(item.href)))
+        .filter((href) => href === '/courses/:id/certificates');
+    for (const [role, systemRole] of [
+      ['student', 'user'],
+      ['instructor', 'user'],
+      ['non_editing_instructor', 'user'],
+      [null, 'administrator'],
+    ] as const) {
+      assert.deepEqual(hrefs(role, systemRole, 'certification'), ['/courses/:id/certificates'], `${role ?? systemRole}: certification`);
+      assert.deepEqual(hrefs(role, systemRole, 'academic'), [], `${role ?? systemRole}: academic`);
+      assert.deepEqual(hrefs(role, systemRole), ['/courses/:id/certificates'], `${role ?? systemRole}: unknown`);
+    }
+    // Roles that never had the page keep not having it.
+    assert.deepEqual(hrefs('design_team', 'user', 'certification'), []);
+  });
 });

@@ -23,7 +23,8 @@ const policy = () => apiGet<Policy>('admin', `${url().replace('/certificates', '
 
 before(async () => {
   browser = await launch();
-  const program = (await apiGet<{ items: Array<{ id: string }> }>('admin', '/programs?limit=100')).items[0]!;
+  // AP-PROG-01: certificates are issued in certification courses (the seed's certification program).
+  const program = (await apiGet<{ items: Array<{ id: string; type: string }> }>('admin', '/programs?limit=100')).items.find((item) => item.type === 'certification')!;
   const term = (await apiGet<{ items: Array<{ id: string }> }>('admin', '/terms?limit=100')).items[0]!;
   const template = await apiWrite<{ templateId: string }>('admin', 'POST', '/course-templates', { code: 'ZZ-SIG-T', programId: program.id, title: 'Certificate Signatories Workshop', sections: [{ title: 'Unit 1' }] });
   courseId = (await apiWrite<{ id: string }>('admin', 'POST', '/courses', { programId: program.id, termId: term.id, templateId: template.templateId, code: 'ZZ-SIG-E2E', status: 'published' })).id;

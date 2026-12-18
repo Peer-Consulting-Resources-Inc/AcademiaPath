@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, inArray, max, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { assertCanManageProgram, canReadProgram, notProgramManager, readableProgramFilter } from '../academics/program-access.js';
 import { recordAudit } from '../audit.js';
+import { isAdministrator } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
 import { withUniqueConflict } from '../db/errors.js';
 import {
@@ -10,6 +11,7 @@ import {
   courseTemplates,
   programs,
   terms,
+  type ProgramType,
 } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
 import { decodeCursor, paginationQuerySchema, toPage, type PaginationQuery } from '../http/pagination.js';
@@ -24,6 +26,7 @@ import {
   programCreateSchema,
   programParamsSchema,
   programSchema,
+  programTypeUpdateSchema,
   programUpdateSchema,
   templateParamsSchema,
   termCreateSchema,
@@ -32,8 +35,8 @@ import {
   termUpdateSchema,
 } from './course-schemas.js';
 
-type ProgramCreateBody = { code: string; name: string; description?: string };
-type ProgramUpdateBody = { name: string; description?: string | null; isActive: boolean };
+type ProgramCreateBody = { code: string; name: string; description?: string; type?: ProgramType };
+type ProgramUpdateBody = { name: string; description?: string | null; isActive: boolean; type?: ProgramType };
 type TermCreateBody = { code: string; name: string; academicYear?: number; startsOn: string; endsOn: string };
 type TermUpdateBody = { name: string; startsOn: string; endsOn: string };
 type CourseTemplateCreateBody = {
@@ -117,9 +120,10 @@ export const academicRoutes: FastifyPluginAsync = async (app) => {
     { ...adminWrite, schema: { body: programCreateSchema, response: { 201: programSchema } } },
     async (request, reply) => {
       const { code, name, description } = request.body;
+      const type = request.body.type ?? 'academic';
       const program = await db.transaction(async (tx) => {
         const [row] = await withUniqueConflict(
-          () => tx.insert(programs).values({ code, name, description }).returning(),
+          () => tx.insert(programs).values({ code, name, description, type }).returning(),
           'programs_code_unique',
           'PROGRAM_CODE_TAKEN',
           'A program with this code already exists.',
@@ -130,7 +134,7 @@ export const academicRoutes: FastifyPluginAsync = async (app) => {
           entityType: 'program',
           entityId: row.id,
           before: null,
-          after: { code: row.code, name: row.name, description: row.description, isActive: row.isActive },
+          after: { code: row.code, name: row.name, description: row.description, isActive: row.isActive, type: row.type },
         });
         return row;
       });
@@ -148,15 +152,39 @@ export const academicRoutes: FastifyPluginAsync = async (app) => {
       return db.transaction(async (tx) => {
         const [current] = await tx.select().from(programs).where(eq(programs.id, request.params.programId)).for('update');
         if (!current) throw notFound('Program');
-        const [row] = await tx.update(programs).set({ name, description, isActive }).where(eq(programs.id, current.id)).returning();
+        const type = request.body.type ?? current.type;
+        const [row] = await tx.update(programs).set({ name, description, isActive, type }).where(eq(programs.id, current.id)).returning();
         if (!row) throw new Error('Program was not updated');
         await recordAudit(tx, request, {
           action: 'program.updated',
           entityType: 'program',
           entityId: row.id,
-          before: { name: current.name, description: current.description, isActive: current.isActive },
-          after: { name: row.name, description: row.description, isActive: row.isActive },
+          before: { name: current.name, description: current.description, isActive: current.isActive, type: current.type },
+          after: { name: row.name, description: row.description, isActive: row.isActive, type: row.type },
         });
+        return row;
+      });
+    },
+  );
+
+  // AP-PROG-01: the program's type, also for its program managers (who cannot change anything else about the program).
+  app.put<{ Params: { programId: string }; Body: { type: ProgramType } }>(
+    '/programs/:programId/type',
+    { preValidation: [app.requireAuth, app.requireCsrf], schema: { params: programParamsSchema, body: programTypeUpdateSchema, response: { 200: programSchema } } },
+    async (request) => {
+      const { user } = getAuth(request);
+      return db.transaction(async (tx) => {
+        const [current] = await tx.select().from(programs).where(eq(programs.id, request.params.programId)).for('update');
+        // A program the caller neither administers nor manages is refused without saying whether it exists.
+        if (!current) {
+          if (isAdministrator(user)) throw notFound('Program');
+          throw notProgramManager();
+        }
+        await assertCanManageProgram(tx, user, current.id);
+        if (current.type === request.body.type) return current;
+        const [row] = await tx.update(programs).set({ type: request.body.type }).where(eq(programs.id, current.id)).returning();
+        if (!row) throw new Error('Program was not updated');
+        await recordAudit(tx, request, { action: 'program.updated', entityType: 'program', entityId: row.id, before: { type: current.type }, after: { type: row.type } });
         return row;
       });
     },

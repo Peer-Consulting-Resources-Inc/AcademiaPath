@@ -42,6 +42,7 @@ import {
 import { readDocumentConfig } from '../documents/model.js';
 import type { DocumentStorage } from '../documents/storage.js';
 import { openStorageJournal, StorageJournalError, type StorageJournal } from '../documents/storage-journal.js';
+import { courseProgramType, issuesCertificates } from '../academics/program-type.js';
 import { hasCycle } from '../progress/model.js';
 import { shiftAssignmentDates, shiftEvent, shiftInstant } from './dates.js';
 import { copiedAnnouncements, copiedEvents, matchSections, targetSections } from './preview.js';
@@ -270,11 +271,11 @@ async function applyStructure(tx: Tx, deps: CopyRunDeps, copy: CopyRecord): Prom
   }
   await record(tx, copy.id, 'rubric_template', templatePairs);
 
-  // The certificate policy, unless the course already has its own.
+  // The certificate policy, unless the course already has its own; AP-PROG-01: only into a certification course.
   let certificatePolicy = 0;
   const [policy] = await tx.select().from(courseCertificatePolicies).where(eq(courseCertificatePolicies.courseId, copy.sourceCourseId));
   const [own] = await tx.select({ courseId: courseCertificatePolicies.courseId }).from(courseCertificatePolicies).where(eq(courseCertificatePolicies.courseId, target));
-  if (policy && !own) {
+  if (policy && !own && issuesCertificates(await courseProgramType(tx, target))) {
     await tx.insert(courseCertificatePolicies).values({
       courseId: target,
       enabled: policy.enabled,

@@ -16,6 +16,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { LoadingCards } from '@/components/ui/Skeleton';
 import type { CourseRole, CurrentUser } from '@/lib/api/types';
 import { LocalizedCourseStatusBadge as CourseStatusBadge } from '@/components/courses/LocalizedCourseStatusBadge';
+import { ProgramTypeBadge } from '@/components/courses/ProgramTypeBadge';
 
 const ROLES: CourseRole[] = ['student', 'instructor', 'non_editing_instructor', 'design_team'];
 
@@ -106,8 +107,9 @@ function CourseListContent({ user }: { user: CurrentUser }) {
                     </div>
                   </div>
                   {course.description ? <p className="line-clamp-3 text-sm text-slate-600">{course.description}</p> : null}
-                  <div className="mt-auto">
+                  <div className="mt-auto flex flex-wrap gap-2">
                     <Badge tone={course.viewerRole ? 'brand' : 'neutral'}>{course.viewerRole ? t.roles[course.viewerRole] : t.roles.adminAccess}</Badge>
+                    <ProgramTypeBadge type={course.programType} />
                   </div>
                 </Card>
               ))}

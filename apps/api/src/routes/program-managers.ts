@@ -52,7 +52,7 @@ const managedProgramListSchema = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['id', 'code', 'name', 'description', 'isActive', 'subjectCount'],
+        required: ['id', 'code', 'name', 'description', 'isActive', 'type', 'subjectCount'],
         additionalProperties: false,
         properties: {
           id: uuid,
@@ -60,6 +60,7 @@ const managedProgramListSchema = {
           name: { type: 'string' },
           description: { type: ['string', 'null'] },
           isActive: { type: 'boolean' },
+          type: { type: 'string', enum: ['academic', 'certification'] },
           subjectCount: { type: 'integer', minimum: 0 },
         },
       },
@@ -116,6 +117,7 @@ export const programManagerRoutes: FastifyPluginAsync = async (app) => {
         name: programs.name,
         description: programs.description,
         isActive: programs.isActive,
+        type: programs.type,
         // Correlated subquery: the outer column is written fully qualified (Drizzle renders single-table columns unqualified).
         subjectCount: sql<number>`(SELECT count(*)::int FROM course_templates ct WHERE ct.program_id = "programs"."id")`,
       })

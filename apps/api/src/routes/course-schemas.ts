@@ -1,4 +1,4 @@
-import { courseRoleEnum, courseStatusEnum, enrollmentStatusEnum } from '../db/schema/index.js';
+import { courseRoleEnum, courseStatusEnum, enrollmentStatusEnum, programTypeEnum } from '../db/schema/index.js';
 import { paginationQuerySchema } from '../http/pagination.js';
 
 // JSON schemas mirroring packages/contract/openapi.yaml. Response schemas list every allowed
@@ -10,6 +10,8 @@ const nullableString = { type: ['string', 'null'] } as const;
 const dateTime = { type: 'string', format: 'date-time' } as const;
 const name = { type: 'string', minLength: 1, maxLength: 200 } as const;
 const longText = { type: 'string', maxLength: 2000 } as const;
+/** AP-PROG-01. */
+export const programTypeSchema = { type: 'string', enum: programTypeEnum.enumValues } as const;
 
 export const codeSchema = { type: 'string', minLength: 1, maxLength: 32, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$' } as const;
 
@@ -30,7 +32,7 @@ export const courseIdParamsSchema = {
 
 export const programSchema = {
   type: 'object',
-  required: ['id', 'code', 'name', 'description', 'isActive', 'createdAt', 'updatedAt'],
+  required: ['id', 'code', 'name', 'description', 'isActive', 'type', 'createdAt', 'updatedAt'],
   additionalProperties: false,
   properties: {
     id: uuid,
@@ -38,6 +40,7 @@ export const programSchema = {
     name: { type: 'string' },
     description: nullableString,
     isActive: { type: 'boolean' },
+    type: programTypeSchema,
     createdAt: dateTime,
     updatedAt: dateTime,
   },
@@ -47,7 +50,7 @@ export const programCreateSchema = {
   type: 'object',
   required: ['code', 'name'],
   additionalProperties: false,
-  properties: { code: codeSchema, name, description: longText },
+  properties: { code: codeSchema, name, description: longText, type: { ...programTypeSchema, default: 'academic' } },
 } as const;
 
 export const termSchema = {
@@ -92,8 +95,11 @@ export const programUpdateSchema = {
   type: 'object',
   required: ['name', 'isActive'],
   additionalProperties: false,
-  properties: { name: requiredText, description: { type: ['string', 'null'], maxLength: 2000 }, isActive: { type: 'boolean' } },
+  properties: { name: requiredText, description: { type: ['string', 'null'], maxLength: 2000 }, isActive: { type: 'boolean' }, type: programTypeSchema },
 } as const;
+
+/** AP-PROG-01: PUT /programs/{programId}/type. */
+export const programTypeUpdateSchema = { type: 'object', required: ['type'], additionalProperties: false, properties: { type: programTypeSchema } } as const;
 
 export const programParamsSchema = { type: 'object', required: ['programId'], additionalProperties: false, properties: { programId: uuid } } as const;
 export const termParamsSchema = { type: 'object', required: ['termId'], additionalProperties: false, properties: { termId: uuid } } as const;
@@ -187,6 +193,7 @@ export const courseSchema = {
     'status',
     'viewerRole',
     'version',
+    'programType',
     'createdAt',
     'updatedAt',
   ],
@@ -203,6 +210,7 @@ export const courseSchema = {
     status: { type: 'string', enum: courseStatusEnum.enumValues },
     viewerRole: { type: ['string', 'null'], enum: [...courseRoleEnum.enumValues, null] },
     version: { type: 'integer', minimum: 1 },
+    programType: programTypeSchema,
     createdAt: dateTime,
     updatedAt: dateTime,
   },

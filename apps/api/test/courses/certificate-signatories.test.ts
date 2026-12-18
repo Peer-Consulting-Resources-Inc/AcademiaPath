@@ -114,7 +114,7 @@ describe('certificate signatories (PostgreSQL)', { skip: testServerUrl ? false :
       assert.equal(res.statusCode, 200, res.body);
       as[person] = { token: res.cookies.find((c) => c.name === 'ap_session')!.value, csrf: res.json().csrfToken, userId: res.json().user.id };
     }
-    const program = await ok('admin', 'POST', '/programs', { code: 'SIG', name: 'Programa de Firmantes' }, 201);
+    const program = await ok('admin', 'POST', '/programs', { code: 'SIG', name: 'Programa de Firmantes', type: 'certification' }, 201);
     const term = await ok('admin', 'POST', '/terms', { code: '2026-2', name: 'Semestre 2026-2', startsOn: '2026-08-17', endsOn: '2026-12-11' }, 201);
     const template = await ok('admin', 'POST', '/course-templates', { code: 'SIG-T', programId: program.id, title: 'Firmantes', sections: [{ title: 'Unidad 1' }] }, 201);
     const course = async (code: string) => (await ok('admin', 'POST', '/courses', { programId: program.id, termId: term.id, templateId: template.templateId, code, status: 'published' }, 201)).id as string;
