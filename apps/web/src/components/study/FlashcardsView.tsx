@@ -82,7 +82,9 @@ function Deck({ base, courseId, activityId, initialModule, onReviewed }: { base:
 
   const isDue = useCallback((card: Card) => {
     const state = states.get(card.id);
-    return !state || Date.parse(state.dueAt) <= Date.now() + offset;
+    // Box 1 is due again at once (its due time is the review's own instant on the server). Counting it by box keeps a card
+    // just marked "Not yet" in Due today however the request timings skew the clock offset.
+    return !state || state.box === 1 || Date.parse(state.dueAt) <= Date.now() + offset;
   }, [states, offset]);
   const isMistake = useCallback((card: Card) => states.get(card.id)?.lastResult === 'unknown' || practiceMistakes.has(card.id), [states, practiceMistakes]);
 
