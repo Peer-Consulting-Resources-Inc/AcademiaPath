@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { SubjectForm } from '@/components/admin/academics/AcademicPanels';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { RequireAuth } from '@/components/session/RequireAuth';
 import { useSession } from '@/components/session/SessionProvider';
-import { describeApiError } from '@/components/session/useCsrfAction';
+import { describeApiError, useCsrfAction } from '@/components/session/useCsrfAction';
+import { ProgramTypeBadge, ProgramTypeField } from '@/components/courses/ProgramTypeBadge';
 import { useWorkspace } from '@/components/session/WorkspaceProvider';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -17,7 +18,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { LoadingCards } from '@/components/ui/Skeleton';
 import { isApiError } from '@/lib/api/client';
 import { api, loadAll } from '@/lib/api/endpoints';
-import type { CourseTemplate, CourseTemplateDetail, CourseTemplateVersionList, ManagedProgramList } from '@/lib/api/types';
+import type { CourseTemplate, CourseTemplateDetail, CourseTemplateVersionList, ManagedProgramList, ProgramType } from '@/lib/api/types';
 import { formatDate } from '@/lib/i18n/messages';
 
 type ManagedProgram = ManagedProgramList['items'][number];
@@ -101,6 +102,9 @@ function WorkspaceContent() {
                   <span className="block text-xs text-slate-500">
                     {program.code} · {p.subjectCount(program.subjectCount)}
                   </span>
+                  <span className="mt-1 block">
+                    <ProgramTypeBadge type={program.type} />
+                  </span>
                   {program.isActive ? null : (
                     <Badge tone="warning" className="mt-1">
                       {p.inactiveProgram}
@@ -114,6 +118,33 @@ function WorkspaceContent() {
         <ProgramSubjects key={selected.id} program={selected} onChanged={load} />
       </div>
     </div>
+  );
+}
+
+/** AP-PROG-01: the program's type, which its managers (and administrators) may change. */
+function ProgramTypeCard({ program, onChanged }: { program: ManagedProgram; onChanged: () => Promise<void> }) {
+  const { t } = useLocale();
+  const p = t.programTypes;
+  const [type, setType] = useState<ProgramType>(program.type);
+  const save = useCsrfAction();
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const saved = await save.run(
+      (csrf) => api.setProgramType(program.id, type, csrf),
+      (value) => p.saved(value.name, p.types[value.type]),
+    );
+    if (saved) await onChanged();
+  };
+  return (
+    <Card as="section" className="space-y-3" data-testid="program-type-card">
+      <form noValidate onSubmit={submit} className="space-y-3" aria-label={p.label}>
+        <ProgramTypeField id="managed-program-type" value={type} onChange={setType} />
+        {save.result ? <Alert tone={save.result.tone}>{save.result.message}</Alert> : null}
+        <Button type="submit" variant="secondary" disabled={save.pending || type === program.type}>
+          {save.pending ? t.setup.fields.saving : p.save}
+        </Button>
+      </form>
+    </Card>
   );
 }
 
@@ -144,6 +175,7 @@ function ProgramSubjects({ program, onChanged }: { program: ManagedProgram; onCh
 
   return (
     <div className="min-w-0 space-y-6">
+      <ProgramTypeCard key={program.id} program={program} onChanged={onChanged} />
       <Card as="section" aria-labelledby="program-subjects-heading" className="space-y-4">
         <h2 id="program-subjects-heading" className="text-lg font-semibold text-brand-600">
           {p.subjectsIn(program.name)}

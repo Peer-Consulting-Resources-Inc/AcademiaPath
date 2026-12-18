@@ -26,13 +26,13 @@ export function useNavigationModel() {
   const pathname = usePathname();
   const { session } = useSession();
   const { t } = useLocale();
-  const { roleByCourse, managedPrograms } = useWorkspace();
+  const { roleByCourse, managedPrograms, courses } = useWorkspace();
   if (session.status === 'loading') return null;
   const user = session.status === 'authenticated' ? session.user : null;
   return {
     pathname,
     topBar: buildTopBar(t, user, roleByCourse, managedPrograms.length > 0),
-    sections: buildNavigation(t, user, pathname, roleByCourse),
+    sections: buildNavigation(t, user, pathname, roleByCourse, new Map(courses.map((course) => [course.id, course.programType]))),
   };
 }
 

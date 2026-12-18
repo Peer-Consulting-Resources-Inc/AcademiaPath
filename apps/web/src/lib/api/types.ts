@@ -85,6 +85,8 @@ export type Section = Schemas['Section'];
 export type SectionPage = Schemas['SectionPage'];
 
 export type Program = Schemas['Program'];
+/** AP-PROG-01. */
+export type ProgramType = Schemas['ProgramType'];
 export type ProgramCreate = Schemas['ProgramCreate'];
 export type ProgramPage = Schemas['ProgramPage'];
 export type Term = Schemas['Term'];

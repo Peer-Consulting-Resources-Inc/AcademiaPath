@@ -56,7 +56,11 @@ Students have **no Google accounts**, which is why recordings must be shared by 
    - (Student) **Comunicación** › **Mensajes** › one message to the instructor.
    - (Instructor) **Comunicación** › **Grupos** › check that the demo student is in a group, so **Mis grupos** (in the
      profile menu, behind the initials) lists it.
-6. **One certificate in a seeded course** (`PMF-2026-2-A`, where the demo student's graded work is released).
+6. **One certificate in a seeded course** (`PMF-2026-2-A`, where the demo student's graded work is released). Only
+   courses of a **certification** program issue certificates (AP-PROG-01); `PMF-2026-2-A` belongs to the program `GTI`.
+   - (Administrator) **Estructura académica** › `GTI`: **Tipo de programa** must be **Certificación** (the course page
+     shows a **Certificación** badge). If it says **Académico**, choose **Certificación** › **Guardar programa**. An
+     academic course has no **Certificados** link and its page says "Este curso no emite certificados".
    - As the instructor, open the course › **Certificados** (Certificates).
    - Policy: tick **Certificados activados**, untick completion, tick **Exigir una nota final del curso publicada**.
      Fill in the issuer name › **Guardar política**.
@@ -85,7 +89,9 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 ## UC1 — Academic structure (administrator, 4 min)
 
 1. **Estructura académica** (**Academic structure**) › choose the year › click term `2026-2`.
-2. Under **Nuevo programa** (New program): code and name › **Crear programa**. Expected: "Programa … creado."
+2. Under **Nuevo programa** (New program): code, name and **Tipo de programa** (**Certificación** for a certification
+   program such as a professional certificate, **Académico** for a degree) › **Crear programa**. Expected: "Programa …
+   creado."
 3. Click the program. Under **Nueva asignatura** (New subject):
    - Code and title.
    - **Secciones** (Sections), one per line, for example "Unidad 1 · Fundamentos" and "Unidad 2 · Práctica".
@@ -271,6 +277,9 @@ GCP.
 - Today's communication items in `ITIL4-F-2026-2-A`. The seed provides older announcements, events, a forum, groups
   and messages, if the deployed data was created by a seed run that included them.
 - A certificate policy and one issued certificate in `PMF-2026-2-A`: the seed creates none.
+- `GTI` as a **certification** program on the deployed data: a fresh seed creates it so (and `CDIA` academic). On
+  existing data, migration 0053 made a program certification only if one of its courses had certificates switched on
+  or had issued any; otherwise set it in "Prepare" step 6.
 - A PDF and a DOCX on the presenting laptop. For a rich study pack, the PDF should have headings and definitions or a
   glossary.
 - The seeded assignments' deadlines have passed, so submit only to the assignment created in UC3.

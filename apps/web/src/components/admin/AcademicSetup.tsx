@@ -13,7 +13,8 @@ import { SelectField, TextField } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { Course, CourseRole, CourseTemplate, Program, Term } from '@/lib/api/types';
+import type { Course, CourseRole, CourseTemplate, Program, ProgramType, Term } from '@/lib/api/types';
+import { ProgramTypeField } from '@/components/courses/ProgramTypeBadge';
 import { localizeTermName, type Messages } from '@/lib/i18n/messages';
 
 /** Lists show the first page only; enough for the demo setup. */
@@ -112,6 +113,7 @@ function ProgramStep({ onCreated }: { onCreated: () => Promise<void> }) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [type, setType] = useState<ProgramType>('academic');
   const [errors, setErrors] = useLocalizedState<Errors>({});
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -129,13 +131,14 @@ function ProgramStep({ onCreated }: { onCreated: () => Promise<void> }) {
     if (Object.keys(next).length) return;
 
     const created = await run(
-      (csrf) => api.createProgram({ code: code.trim(), name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}) }, csrf),
+      (csrf) => api.createProgram({ code: code.trim(), name: name.trim(), type, ...(description.trim() ? { description: description.trim() } : {}) }, csrf),
       (program) => s.programCreated(program.code),
     );
     if (created) {
       setCode('');
       setName('');
       setDescription('');
+      setType('academic');
       await onCreated();
     }
   };
@@ -146,6 +149,7 @@ function ProgramStep({ onCreated }: { onCreated: () => Promise<void> }) {
         <TextField id="program-code" label={f.code} value={code} onChange={(e) => setCode(e.target.value)} error={errors.code} hint={s.programCodeHint} required />
         <TextField id="program-name" label={f.name} value={name} onChange={(e) => setName(e.target.value)} error={errors.name} required />
         <TextField id="program-description" label={f.descriptionOptional} className="sm:col-span-2" value={description} onChange={(e) => setDescription(e.target.value)} />
+        <ProgramTypeField id="program-type" value={type} onChange={setType} className="sm:col-span-2" />
         <div className="space-y-3 sm:col-span-2">
           <ActionResultAlert result={result} />
           <Button type="submit" disabled={pending}>

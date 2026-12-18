@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { clientAddress } from '../http/client-address.js';
 import { recordAudit } from '../audit.js';
+import { COURSE_PROGRAM_TYPE, courseProgramType, issuesCertificates } from '../academics/program-type.js';
 import { notifyUsers } from '../messaging/notify.js';
 import { canAsCourseRole, canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
@@ -60,6 +61,8 @@ const notFound = (what: string) => new ApiProblem(404, 'NOT_FOUND', `${what} not
 const forbidden = (detail: string) => new ApiProblem(403, 'FORBIDDEN', detail);
 /** One answer for every unknown, malformed or foreign reference: nothing about other records is revealed. */
 const certificateNotFound = () => new ApiProblem(404, 'CERTIFICATE_NOT_FOUND', 'No certificate matches this reference.');
+/** AP-PROG-01: only certification courses issue certificates. */
+const notAvailable = () => new ApiProblem(409, 'CERTIFICATES_NOT_AVAILABLE', 'This course belongs to an academic program: it does not issue certificates.');
 const policyConflict = () => new ApiProblem(409, 'CERTIFICATE_POLICY_CONFLICT', 'The certificate policy was changed by someone else. Reload it and try again.');
 const DEFAULT_ISSUER = 'AcademiaPath';
 const studentColumns = { id: users.id, email: users.email, givenName: users.givenName, familyName: users.familyName };
@@ -194,6 +197,8 @@ export const certificateRoutes: FastifyPluginAsync = async (app) => {
       if (body.minimumGradePercent !== null && !body.requireFinalGrade) {
         throw new ApiProblem(422, 'CERTIFICATE_POLICY_INVALID', 'A minimum course grade can only be checked against a final released grade: also require a final grade.');
       }
+      // AP-PROG-01: certificates can be switched on only in a certification course (switching them off is always allowed).
+      if (body.enabled && !issuesCertificates(await courseProgramType(db, access.course.id))) throw notAvailable();
       const signatories = body.signatories === undefined ? undefined : checkSignatories(body.signatories);
       if (signatories && !signatories.ok) throw new ApiProblem(422, 'CERTIFICATE_SIGNATORIES_INVALID', signatories.detail);
       const { user } = getAuth(request);
@@ -246,7 +251,8 @@ export const certificateRoutes: FastifyPluginAsync = async (app) => {
       requirePermission(access, 'certificates.view', 'You cannot view certificate eligibility in this course.');
       return db.transaction(
         async (tx) => {
-          const context = await eligibilityContext(tx, access.course);
+          // AP-PROG-01: in an academic course a saved policy has no effect.
+          const context = await eligibilityContext(tx, access.course, issuesCertificates(await courseProgramType(tx, access.course.id)) ? undefined : null);
           const students = await tx
             .select(studentColumns)
             .from(enrollments)
@@ -281,7 +287,8 @@ export const certificateRoutes: FastifyPluginAsync = async (app) => {
       const { user } = getAuth(request);
       return db.transaction(
         async (tx) => {
-          const context = await eligibilityContext(tx, access.course);
+          // AP-PROG-01: in an academic course a saved policy has no effect.
+          const context = await eligibilityContext(tx, access.course, issuesCertificates(await courseProgramType(tx, access.course.id)) ? undefined : null);
           const own = await tx
             .select()
             .from(courseCertificates)
@@ -304,7 +311,7 @@ export const certificateRoutes: FastifyPluginAsync = async (app) => {
     const own = await db.select().from(courseCertificates).where(eq(courseCertificates.userId, user.id)).orderBy(desc(courseCertificates.issuedAt));
     // The courses the user studies (published, active student enrollment), with their certificate status.
     const studying = await db
-      .select({ course: courses, enabled: courseCertificatePolicies.enabled })
+      .select({ course: courses, enabled: courseCertificatePolicies.enabled, programType: COURSE_PROGRAM_TYPE })
       .from(enrollments)
       .innerJoin(courses, eq(courses.id, enrollments.courseId))
       .leftJoin(courseCertificatePolicies, eq(courseCertificatePolicies.courseId, courses.id))
@@ -312,7 +319,7 @@ export const certificateRoutes: FastifyPluginAsync = async (app) => {
       .orderBy(asc(courses.title), asc(courses.id));
     const items = [];
     for (const row of studying) {
-      const enabled = row.enabled === true;
+      const enabled = row.enabled === true && issuesCertificates(row.programType);
       const eligible = enabled ? (await evaluateEligibility(db, await eligibilityContext(db, row.course), user.id)).eligible : null;
       items.push({
         courseId: row.course.id,
@@ -353,6 +360,7 @@ export const certificateRoutes: FastifyPluginAsync = async (app) => {
           // every issuance for this student and course. Eligibility is then rechecked inside this transaction.
           const [course] = await tx.select().from(courses).where(eq(courses.id, access.course.id)).for('share');
           if (!course) throw notFound('Course');
+          if (!issuesCertificates(await courseProgramType(tx, course.id))) throw notAvailable();
           const [enrollment] = await tx
             .select()
             .from(enrollments)

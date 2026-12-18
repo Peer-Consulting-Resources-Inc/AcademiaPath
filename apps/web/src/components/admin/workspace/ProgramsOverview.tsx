@@ -5,6 +5,7 @@ import { useLocale } from '@/components/i18n/LocaleProvider';
 import { RequireAuth } from '@/components/session/RequireAuth';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
+import { ProgramTypeBadge } from '@/components/courses/ProgramTypeBadge';
 import { buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -66,7 +67,10 @@ function ProgramsContent() {
                       {program.code} · {t.admin.subjectCount(own.length)} · {courses.filter((c) => c.programId === program.id).length} {t.admin.courses.toLowerCase()}
                     </p>
                   </div>
-                  <Badge tone={program.isActive ? 'success' : 'warning'}>{program.isActive ? t.status.active : t.status.inactive}</Badge>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <ProgramTypeBadge type={program.type} />
+                    <Badge tone={program.isActive ? 'success' : 'warning'}>{program.isActive ? t.status.active : t.status.inactive}</Badge>
+                  </span>
                 </div>
                 {program.description ? <p className="text-sm text-slate-600">{program.description}</p> : null}
                 {own.length ? (

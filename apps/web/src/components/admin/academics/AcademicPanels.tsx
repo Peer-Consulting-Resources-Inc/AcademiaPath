@@ -14,7 +14,8 @@ import { Card } from '@/components/ui/Card';
 import { SelectField, TextField } from '@/components/ui/Field';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { Course, CourseTemplate, CourseTemplateDetail, Program, Term } from '@/lib/api/types';
+import type { Course, CourseTemplate, CourseTemplateDetail, Program, ProgramType, Term } from '@/lib/api/types';
+import { ProgramTypeBadge, ProgramTypeField } from '@/components/courses/ProgramTypeBadge';
 import { defaultTermName, formatDate, localizeTermName, type Messages } from '@/lib/i18n/messages';
 import { SyllabusStructure } from '@/components/syllabus/SyllabusStructure';
 import { ProgramManagersPanel } from './ProgramManagers';
@@ -280,6 +281,7 @@ function NewProgramForm({ onCreated }: { onCreated: () => Promise<void> }) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [type, setType] = useState<ProgramType>('academic');
   const [errors, setErrors] = useLocalizedState<Errors>({});
   const { run, pending, result } = useCsrfAction();
   const { t } = useLocale();
@@ -301,13 +303,14 @@ function NewProgramForm({ onCreated }: { onCreated: () => Promise<void> }) {
     setErrors(check);
     if (Object.keys(next).length) return;
     const created = await run(
-      (csrf) => api.createProgram({ code: code.trim(), name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}) }, csrf),
+      (csrf) => api.createProgram({ code: code.trim(), name: name.trim(), type, ...(description.trim() ? { description: description.trim() } : {}) }, csrf),
       (p) => h.programCreated(p.name),
     );
     if (created) {
       setCode('');
       setName('');
       setDescription('');
+      setType('academic');
       await onCreated();
     }
   };
@@ -321,6 +324,7 @@ function NewProgramForm({ onCreated }: { onCreated: () => Promise<void> }) {
         <TextField id="program-name" label={f.name} value={name} onChange={(e) => setName(e.target.value)} error={errors.name} placeholder={h.programNamePlaceholder} />
       </div>
       <Textarea id="program-description" label={f.descriptionOptional} value={description} onChange={setDescription} error={errors.description} rows={2} />
+      <ProgramTypeField id="program-type" value={type} onChange={setType} />
       {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
       <Button type="submit" variant="secondary" disabled={pending}>
         {pending ? f.saving : h.createProgram}
@@ -349,6 +353,7 @@ export function ProgramPanel({
   const [name, setName] = useState(program.name);
   const [description, setDescription] = useState(program.description ?? '');
   const [isActive, setIsActive] = useState(program.isActive);
+  const [type, setType] = useState<ProgramType>(program.type);
   const [errors, setErrors] = useLocalizedState<Errors>({});
   const edit = useCsrfAction();
   const { t } = useLocale();
@@ -369,7 +374,7 @@ export function ProgramPanel({
     setErrors(check);
     if (Object.keys(next).length) return;
     const saved = await edit.run(
-      (csrf) => api.updateProgram(program.id, { name: name.trim(), description: description.trim() || null, isActive }, csrf),
+      (csrf) => api.updateProgram(program.id, { name: name.trim(), description: description.trim() || null, isActive, type }, csrf),
       (p) => h.programSaved(p.name),
     );
     if (saved) await onChanged();
@@ -383,12 +388,18 @@ export function ProgramPanel({
             kicker={h.programKicker(term.code)}
             title={program.name}
             meta={program.code}
-            badge={program.isActive ? <Badge tone="success">{h.active}</Badge> : <Badge tone="warning">{h.inactive}</Badge>}
+            badge={
+              <span className="flex flex-wrap items-center gap-2">
+                <ProgramTypeBadge type={program.type} />
+                {program.isActive ? <Badge tone="success">{h.active}</Badge> : <Badge tone="warning">{h.inactive}</Badge>}
+              </span>
+            }
           />
         </div>
         <form noValidate onSubmit={save} className="space-y-4" aria-label={h.editProgram}>
           <TextField id="edit-program-name" label={f.name} value={name} onChange={(e) => setName(e.target.value)} error={errors.name} />
           <Textarea id="edit-program-description" label={f.descriptionOptional} value={description} onChange={setDescription} error={errors.description} rows={2} />
+          <ProgramTypeField id="edit-program-type" value={type} onChange={setType} />
           <label className="flex items-center gap-2 text-sm text-slate-800">
             <input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} />
             {h.activeLabel}

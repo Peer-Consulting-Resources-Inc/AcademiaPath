@@ -23,6 +23,7 @@ import {
   type CourseCopyStep,
   type CourseStatus,
 } from '../db/schema/index.js';
+import { courseProgramType, issuesCertificates } from '../academics/program-type.js';
 import { readDocumentConfig } from '../documents/model.js';
 import { shiftAssignmentDates, shiftEvent, shiftInstant } from './dates.js';
 
@@ -168,7 +169,8 @@ export async function previewCopy(db: Pick<Database, 'select' | 'selectDistinct'
   counts.rubricTemplates = (await db.select({ n: count() }).from(rubricTemplates).where(and(eq(rubricTemplates.scope, 'course'), eq(rubricTemplates.courseId, source.id))))[0]?.n ?? 0;
   const [sourcePolicy] = await db.select({ courseId: courseCertificatePolicies.courseId }).from(courseCertificatePolicies).where(eq(courseCertificatePolicies.courseId, source.id));
   const [targetPolicy] = await db.select({ courseId: courseCertificatePolicies.courseId }).from(courseCertificatePolicies).where(eq(courseCertificatePolicies.courseId, target.id));
-  counts.certificatePolicy = sourcePolicy && !targetPolicy ? 1 : 0;
+  // AP-PROG-01: a policy is only copied into a certification course.
+  counts.certificatePolicy = sourcePolicy && !targetPolicy && issuesCertificates(await courseProgramType(db, target.id)) ? 1 : 0;
 
   const rows = await sourceActivities(db, source.id);
   const quizIds = rows.filter((row) => row.type === 'quiz').map((row) => row.id);

@@ -185,7 +185,7 @@ describe('AP-TERM-01 copy a course into a new term', { skip: !testServerUrl }, (
       const body = expectStatus(res, 200);
       sessions.set(person, { token: res.cookies.find((cookie) => cookie.name === COOKIE)!.value, csrfToken: body.csrfToken });
     }
-    const program = await ok('admin', 'POST', '/programs', { code: 'CP-OPS', name: 'Copy program' }, 201);
+    const program = await ok('admin', 'POST', '/programs', { code: 'CP-OPS', name: 'Copy program', type: 'certification' }, 201);
     const spring = await ok('admin', 'POST', '/terms', { code: 'CP-2026-1', name: '2026-I', startsOn: '2026-03-02', endsOn: '2026-07-10' }, 201);
     const fall = await ok('admin', 'POST', '/terms', { code: 'CP-2026-2', name: '2026-II', startsOn: '2026-08-17', endsOn: '2026-12-11' }, 201);
     const subject = (await ok('admin', 'POST', '/course-templates', { code: 'CP-101', programId: program.id, title: 'Harbour operations', sections: [{ title: 'Unit 1' }, { title: 'Unit 2' }] }, 201)).templateId;

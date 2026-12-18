@@ -209,6 +209,8 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await page.getByText(h.newProgram, { exact: true }).first().waitFor();
       await page.locator('#program-code').fill(PROGRAM.code);
       await page.locator('#program-name').fill(PROGRAM.name);
+      // AP-PROG-01: a certification program, so the offering can issue the UC7 certificate.
+      await page.locator('#program-type').selectOption('certification');
       await page.getByRole('button', { name: h.createProgram }).click();
       await page.getByText(h.programCreated(PROGRAM.name)).waitFor();
       await tree.getByRole('button', { name: new RegExp(PROGRAM.name) }).click();

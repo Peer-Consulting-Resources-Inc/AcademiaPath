@@ -70,7 +70,12 @@ function Content({ courseId, user }: { courseId: string; user: CurrentUser }) {
         breadcrumbLabel={t.common.breadcrumb}
         breadcrumbs={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title, href: `/courses/${courseId}` }, { label: c.title }]}
       />
-      {abilities.viewCertificates ? (
+      {course.programType === 'academic' ? (
+        // AP-PROG-01: only certification courses issue certificates (those already issued stay valid and verifiable).
+        <div data-testid="certificates-not-available">
+          <EmptyState title={t.programTypes.noCertificatesTitle} description={t.programTypes.noCertificatesBody} />
+        </div>
+      ) : abilities.viewCertificates ? (
         <StaffCertificates courseId={courseId} canManage={abilities.manageCertificates} />
       ) : course.viewerRole === 'student' ? (
         <StudentCertificates courseId={courseId} />

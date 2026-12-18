@@ -141,7 +141,7 @@ export async function createWorld(
     sessions.set(person, { token, csrfToken: body.csrfToken, userId: body.user.id });
   }
 
-  const program = await ok('admin', 'POST', '/programs', 201, { payload: { code: 'QA-07', name: 'Authorization QA' } });
+  const program = await ok('admin', 'POST', '/programs', 201, { payload: { code: 'QA-07', name: 'Authorization QA', type: 'certification' } });
   const term = await ok('admin', 'POST', '/terms', 201, { payload: { code: '2026-2', name: '2026-II', startsOn: '2026-08-17', endsOn: '2026-12-11' } });
   const template = await ok('admin', 'POST', '/course-templates', 201, {
     payload: { code: 'AUTHZ', programId: program.id, title: 'Authorization', sections: [{ title: 'Unit 1' }] },

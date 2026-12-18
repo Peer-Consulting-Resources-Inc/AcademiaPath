@@ -25,8 +25,9 @@ export const DEMO_LEARNERS: ReadonlyArray<SyntheticUser> = [
 ];
 
 export const PROGRAMS = [
-  { code: 'GTI', name: 'IT Service and Project Management', description: 'Synthetic demo program: IT service management and project delivery.' },
-  { code: 'CDIA', name: 'Data Science and Artificial Intelligence', description: 'Synthetic demo program: data, machine learning and responsible AI.' },
+  // AP-PROG-01: certification courses (ITIL 4 Foundation, project management) issue certificates; academic ones never do.
+  { code: 'GTI', name: 'IT Service and Project Management', description: 'Synthetic demo program: IT service management and project delivery.', type: 'certification' },
+  { code: 'CDIA', name: 'Data Science and Artificial Intelligence', description: 'Synthetic demo program: data, machine learning and responsible AI.', type: 'academic' },
 ] as const;
 
 /**

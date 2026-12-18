@@ -26,6 +26,7 @@ import { CourseActionsMenu } from '@/components/courses/CourseActionsMenu';
 import { CourseStudyPacks } from '@/components/study/CourseStudyPacks';
 import { SyllabusStructure } from '@/components/syllabus/SyllabusStructure';
 import { CourseContentCopy } from '@/components/courses/CourseContentCopy';
+import { ProgramTypeBadge } from '@/components/courses/ProgramTypeBadge';
 import { CourseHomeAnnouncements } from '@/components/communications/CourseHomeAnnouncements';
 
 /** Upper bound on pages fetched per list (100 items per page). */
@@ -260,7 +261,10 @@ function CourseDetailContent({ courseId, user }: { courseId: string; user: Curre
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <h1 className="text-[1.75rem] leading-tight font-semibold break-words text-brand-700 sm:text-[2.1rem]">{course.title}</h1>
-                  <CourseStatusBadge status={course.status} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ProgramTypeBadge type={course.programType} />
+                    <CourseStatusBadge status={course.status} />
+                  </div>
                 </div>
                 <p className="mt-1 text-sm text-slate-600">
                   {course.code} · {t.courses.yourRoleLabel(t.roles.student)}
@@ -276,7 +280,10 @@ function CourseDetailContent({ courseId, user }: { courseId: string; user: Curre
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <h1 className="text-[1.75rem] leading-tight font-semibold break-words text-ivory sm:text-[2.1rem]">{course.title}</h1>
-                  <CourseStatusBadge status={course.status} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ProgramTypeBadge type={course.programType} />
+                    <CourseStatusBadge status={course.status} />
+                  </div>
                 </div>
                 <p className="mt-1 text-sm text-gold-200">
                   {course.code}

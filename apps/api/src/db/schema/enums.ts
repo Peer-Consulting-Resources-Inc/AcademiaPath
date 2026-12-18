@@ -46,6 +46,8 @@ export const gradingPolicyStatusEnum = pgEnum('grading_policy_status', ['draft',
 /** A course completion certificate (AP-024): issued, or revoked by authorized staff (never deleted). */
 export const certificateStatusEnum = pgEnum('certificate_status', ['issued', 'revoked']);
 /** Who an announcement or calendar event is for (AP-025): one course, or the whole institution. */
+/** AP-PROG-01: a certification program's courses can issue certificates; an academic program's never do. */
+export const programTypeEnum = pgEnum('program_type', ['academic', 'certification']);
 export const communicationScopeEnum = pgEnum('communication_scope', ['course', 'institution']);
 /** Announcement lifecycle: a draft, published (visible once `publish_at` is reached), or archived. */
 export const announcementStatusEnum = pgEnum('announcement_status', ['draft', 'published', 'archived']);
@@ -100,6 +102,7 @@ export const studyPackStatusEnum = pgEnum('study_pack_status', ['draft', 'submit
 export type SystemRole = (typeof systemRoleEnum.enumValues)[number];
 export type CourseRole = (typeof courseRoleEnum.enumValues)[number];
 export type CourseStatus = (typeof courseStatusEnum.enumValues)[number];
+export type ProgramType = (typeof programTypeEnum.enumValues)[number];
 export type EnrollmentStatus = (typeof enrollmentStatusEnum.enumValues)[number];
 export type ActivityType = (typeof activityTypeEnum.enumValues)[number];
 export type Locale = (typeof localeEnum.enumValues)[number];

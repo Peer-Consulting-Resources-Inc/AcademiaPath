@@ -139,7 +139,7 @@ describe('course completion certificates (PostgreSQL)', { skip: testServerUrl ? 
       assert.equal(res.statusCode, 200, res.body);
       as[person] = { token: res.cookies.find((c) => c.name === 'ap_session')!.value, csrf: res.json().csrfToken, userId: res.json().user.id };
     }
-    const program = await ok('admin', 'POST', '/programs', { code: 'CERT', name: 'Programa de Certificados' }, 201);
+    const program = await ok('admin', 'POST', '/programs', { code: 'CERT', name: 'Programa de Certificados', type: 'certification' }, 201);
     const term = await ok('admin', 'POST', '/terms', { code: '2026-2', name: 'Semestre 2026-2', startsOn: '2026-08-17', endsOn: '2026-12-11' }, 201);
     const template = await ok('admin', 'POST', '/course-templates', { code: 'CERT-T', programId: program.id, title: 'Certificados', sections: [{ title: 'Unidad 1' }] }, 201);
     const course = async (code: string, status: string) =>

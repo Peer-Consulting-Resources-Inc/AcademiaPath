@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
 import { primaryId, timestamps } from './columns.js';
+import { programTypeEnum } from './enums.js';
 import { users } from './users.js';
 
 /** Academic program (e.g. a degree such as Ingeniería de Sistemas). */
@@ -12,6 +13,12 @@ export const programs = pgTable(
     name: text('name').notNull(),
     description: text('description'),
     isActive: boolean('is_active').notNull().default(true),
+    /**
+     * AP-PROG-01: `certification` programs' courses can issue certificates; `academic` (the default) never do. A course
+     * takes the type of its subject's program (else of its own program); migration 0053 made every program whose courses
+     * already had certificates switched on, or had issued any, a certification program.
+     */
+    type: programTypeEnum('type').notNull().default('academic'),
     ...timestamps(),
   },
   (t) => [unique('programs_code_unique').on(t.code)],

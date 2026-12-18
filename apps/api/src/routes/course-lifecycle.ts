@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../audit.js';
+import { courseProgramType } from '../academics/program-type.js';
 import { getCourseAccess } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
 import type { Database } from '../db/client.js';
@@ -120,7 +121,7 @@ export const courseLifecycleRoutes: FastifyPluginAsync = async (app) => {
       const roles: CourseRole[] = ['design_team', 'instructor', 'non_editing_instructor', 'student'];
 
       return {
-        course: { ...course, viewerRole: await viewerRole(request, course.id) },
+        course: { ...course, viewerRole: await viewerRole(request, course.id), programType: await courseProgramType(db, course.id) },
         term: term!,
         template: template ?? null,
         sections: sectionRows.map(({ unapproved: _u, awaitingReview: _a, ...section }) => section),
@@ -186,7 +187,7 @@ export const courseLifecycleRoutes: FastifyPluginAsync = async (app) => {
         });
         return row;
       });
-      return { ...updated, viewerRole: await viewerRole(request, updated.id) };
+      return { ...updated, viewerRole: await viewerRole(request, updated.id), programType: await courseProgramType(db, updated.id) };
     },
   );
 
@@ -220,7 +221,7 @@ export const courseLifecycleRoutes: FastifyPluginAsync = async (app) => {
           });
           return row;
         });
-        return { ...updated, viewerRole: await viewerRole(request, updated.id) };
+        return { ...updated, viewerRole: await viewerRole(request, updated.id), programType: await courseProgramType(db, updated.id) };
       },
     );
   }

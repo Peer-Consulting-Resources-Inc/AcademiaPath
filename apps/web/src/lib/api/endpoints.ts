@@ -111,6 +111,7 @@ import type {
   NotificationPreference,
   NotificationPreferences,
   Program,
+  ProgramType,
   ProgramCreate,
   ProgramManager,
   ProgramManagerList,
@@ -284,6 +285,9 @@ export const api = {
 
   // Program-scoped academic management (grants are administrator-only; the API authorizes every subject change).
   myManagedPrograms: () => apiRequest<ManagedProgramList>('GET', '/me/managed-programs'),
+  /** AP-PROG-01: administrators and the program's managers. */
+  setProgramType: (programId: string, type: ProgramType, csrfToken: string) =>
+    apiRequest<Program>('PUT', `/programs/${encodeURIComponent(programId)}/type`, { body: { type }, csrfToken }),
   listProgramManagers: (programId: string) => apiRequest<ProgramManagerList>('GET', `/programs/${encodeURIComponent(programId)}/managers`),
   grantProgramManager: (programId: string, email: string, csrfToken: string) =>
     apiRequest<ProgramManager>('POST', `/programs/${encodeURIComponent(programId)}/managers`, { body: { email }, csrfToken }),

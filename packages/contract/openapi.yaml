@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.59.0
+  version: 0.60.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -1442,9 +1442,9 @@ paths:
       operationId: updateProgram
       summary: Update a program (administrators only)
       description: |
-        Changes the name, description and active flag. The code is the program's stable identifier
-        and cannot change. Programs are shared across academic years and terms. Audited as
-        `program.updated`.
+        Changes the name, description and active flag, and (AP-PROG-01) the type when given. The code is the
+        program's stable identifier and cannot change. Programs are shared across academic years and terms. Audited
+        as `program.updated`.
       tags: [Academic structure]
       security:
         - sessionCookie: []
@@ -1457,6 +1457,42 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ProgramUpdate"
+      responses:
+        "200":
+          description: The updated program.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Program"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/programs/{programId}/type:
+    put:
+      operationId: updateProgramType
+      summary: Set a program's type (administrators and the program's managers)
+      description: |
+        AP-PROG-01. Sets the program to `certification` or `academic`. Administrators, and program managers for the
+        programs they manage (`403` otherwise). The program's courses take the new type at once. Switching to
+        `academic` stops new certificates (a saved policy no longer applies), but certificates already issued and their
+        verification pages stay valid. Audited as `program.updated` (type only).
+      tags: [Academic structure]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/ProgramId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProgramTypeUpdate"
       responses:
         "200":
           description: The updated program.
@@ -4494,7 +4530,8 @@ paths:
         is added after the existing ones) and their prerequisites, resource folders, lessons, links, documents (new
         copies of the files), quizzes with their questions, assignments with their rubrics, the course's rubric
         templates, each main-document flag, each document's study pack (its approved revision and its working draft,
-        including items the course team added), and the certificate policy (unless the course has one); optionally
+        including items the course team added), and the certificate policy (AP-PROG-01: only into a certification course,
+        and unless the course has one); optionally
         announcements (not archived ones) and calendar events (not cancelled ones). Never copied: enrollments,
         submissions, attempts, grades, progress, notes, flashcard states, messages, forum posts, recordings, issued
         certificates and audit history. An item approved in the source stays approved (with its approved version);
@@ -6511,6 +6548,9 @@ paths:
         the edit was based on (0 when none exists; otherwise `409 CERTIFICATE_POLICY_CONFLICT`). Certificates
         already issued keep the policy version they were issued under. Audited as `certificate_policy.updated`.
 
+        AP-PROG-01: only a certification course (see `Course.programType`) can switch certificates on; turning them on
+        in an academic course gives `409 CERTIFICATES_NOT_AVAILABLE` (saving with `enabled: false` is allowed).
+
         AP-043: `signatories` (optional, 0–3, in print order) replaces the saved list; when it is left out the
         saved signatories are kept. Names and titles are tidied (spacing collapsed, trimmed) and must print
         exactly on the certificate (Latin letters, including Spanish accents); each person appears once
@@ -6631,6 +6671,7 @@ paths:
         course, it is returned with `200` and nothing is created (repeated and concurrent requests are safe);
         otherwise `201`. The certificate stores a snapshot of the recipient name, course, program, term,
         issuer and policy. Students of other courses are `404`. Audited as `certificate.issued`.
+        AP-PROG-01: an academic course never issues certificates (`409 CERTIFICATES_NOT_AVAILABLE`).
       tags: [Certificates]
       security:
         - sessionCookie: []
@@ -6664,6 +6705,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
   /api/v1/courses/{id}/certificates/{certificateId}/revoke:
@@ -11282,9 +11325,18 @@ components:
         - draft
         - published
         - archived
+    ProgramType:
+      type: string
+      enum: [academic, certification]
+      description: |
+        AP-PROG-01. `certification`: a certification program (its courses can issue certificates). `academic`: an
+        academic program (its courses never issue certificates). A course takes the type of its subject's program (or,
+        for a subject without one, of the course's own program). A course without any program (from before programs
+        were linked) is a certification course while its certificates are switched on or it has issued any, else
+        academic.
     Program:
       type: object
-      required: [id, code, name, description, isActive, createdAt, updatedAt]
+      required: [id, code, name, description, isActive, type, createdAt, updatedAt]
       additionalProperties: false
       properties:
         id:
@@ -11298,6 +11350,8 @@ components:
           type: [string, "null"]
         isActive:
           type: boolean
+        type:
+          $ref: "#/components/schemas/ProgramType"
         createdAt:
           type: string
           format: date-time
@@ -11318,6 +11372,11 @@ components:
         description:
           type: string
           maxLength: 2000
+        type:
+          allOf:
+            - $ref: "#/components/schemas/ProgramType"
+          default: academic
+          description: AP-PROG-01. Academic when left out.
     ProgramPage:
       type: object
       required: [items, nextCursor]
@@ -11550,10 +11609,15 @@ components:
         - status
         - viewerRole
         - version
+        - programType
         - createdAt
         - updatedAt
       additionalProperties: false
       properties:
+        programType:
+          allOf:
+            - $ref: "#/components/schemas/ProgramType"
+          description: AP-PROG-01. The type of the course's program; only certification courses issue certificates.
         id:
           type: string
           format: uuid
@@ -18426,6 +18490,17 @@ components:
         isActive:
           type: boolean
           description: Inactive programs keep their subjects and courses but cannot receive new courses.
+        type:
+          allOf:
+            - $ref: "#/components/schemas/ProgramType"
+          description: AP-PROG-01. Left out to keep the current type.
+    ProgramTypeUpdate:
+      type: object
+      required: [type]
+      additionalProperties: false
+      properties:
+        type:
+          $ref: "#/components/schemas/ProgramType"
     TermUpdate:
       type: object
       required: [name, startsOn, endsOn]
@@ -20195,7 +20270,7 @@ components:
           type: array
           items:
             type: object
-            required: [id, code, name, description, isActive, subjectCount]
+            required: [id, code, name, description, isActive, type, subjectCount]
             additionalProperties: false
             properties:
               id:
@@ -20209,6 +20284,8 @@ components:
                 type: [string, "null"]
               isActive:
                 type: boolean
+              type:
+                $ref: "#/components/schemas/ProgramType"
               subjectCount:
                 type: integer
                 minimum: 0

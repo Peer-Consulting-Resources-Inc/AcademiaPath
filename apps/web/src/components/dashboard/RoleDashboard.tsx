@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { LocalizedCourseStatusBadge as CourseStatusBadge } from '@/components/courses/LocalizedCourseStatusBadge';
+import { ProgramTypeBadge } from '@/components/courses/ProgramTypeBadge';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { RequireAuth } from '@/components/session/RequireAuth';
 import { useSession } from '@/components/session/SessionProvider';
@@ -281,7 +282,10 @@ function CardShell({ course, role, children, actions }: { course: Course; role: 
               {course.code} · {t.roles[role]}
             </p>
           </div>
-          <CourseStatusBadge status={course.status} />
+          <div className="flex flex-wrap items-center gap-2">
+            <ProgramTypeBadge type={course.programType} />
+            <CourseStatusBadge status={course.status} />
+          </div>
         </div>
       </div>
       <div className="flex-1 space-y-4 p-5 text-sm">{children}</div>

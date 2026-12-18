@@ -76,7 +76,8 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
 
 before(async () => {
   browser = await launch();
-  ids.program = (await apiGet<{ items: Array<{ id: string }> }>('admin', '/programs?limit=100')).items[0]!.id;
+  // AP-PROG-01: the walkthrough issues a certificate, so its offering belongs to a certification program.
+  ids.program = (await apiGet<{ items: Array<{ id: string; type: string }> }>('admin', '/programs?limit=100')).items.find((item) => item.type === 'certification')!.id;
   ids.term = (await apiGet<{ items: Array<{ id: string }> }>('admin', '/terms?limit=100')).items[0]!.id;
   const template = await apiWrite<{ templateId: string }>('admin', 'POST', '/course-templates', {
     code: 'ZZ-DEMO-T',

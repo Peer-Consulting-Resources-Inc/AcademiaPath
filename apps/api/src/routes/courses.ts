@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../audit.js';
+import { COURSE_PROGRAM_TYPE, courseProgramType } from '../academics/program-type.js';
 import {
   canInCourse,
   getCourseAccess,
@@ -22,6 +23,7 @@ import {
   terms,
   users,
   type CourseRole,
+  type ProgramType,
 } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
 import { decodeCursor, paginationQuerySchema, toPage, type PaginationQuery } from '../http/pagination.js';
@@ -51,8 +53,8 @@ type EnrollmentCreateBody = { userId?: string; email?: string; role: CourseRole 
 
 const courseNotFound = () => new ApiProblem(404, 'NOT_FOUND', 'Course not found.');
 
-function toCourse(course: CourseRecord, viewerRole: CourseRole | null) {
-  return { ...course, viewerRole };
+function toCourse(course: CourseRecord, viewerRole: CourseRole | null, programType: ProgramType) {
+  return { ...course, viewerRole, programType };
 }
 
 const enrollmentColumns = {
@@ -99,7 +101,7 @@ export const courseRoutes: FastifyPluginAsync = async (app) => {
           );
 
       const rows = await db
-        .select({ course: courses, viewerRole: enrollments.role })
+        .select({ course: courses, viewerRole: enrollments.role, programType: COURSE_PROGRAM_TYPE })
         .from(courses)
         .leftJoin(
           enrollments,
@@ -119,7 +121,7 @@ export const courseRoutes: FastifyPluginAsync = async (app) => {
         .limit(limit + 1);
 
       const page = toPage(rows, limit, (row) => [row.course.code, row.course.id]);
-      return { items: page.items.map((row) => toCourse(row.course, row.viewerRole)), nextCursor: page.nextCursor };
+      return { items: page.items.map((row) => toCourse(row.course, row.viewerRole, row.programType)), nextCursor: page.nextCursor };
     },
   );
 
@@ -128,7 +130,7 @@ export const courseRoutes: FastifyPluginAsync = async (app) => {
     { ...authenticated, schema: { params: courseIdParamsSchema, response: { 200: courseSchema } } },
     async (request) => {
       const access = await requireCourseAccess(request.params.id, request);
-      return toCourse(access.course, access.viewerRole);
+      return toCourse(access.course, access.viewerRole, await courseProgramType(db, access.course.id));
     },
   );
 
@@ -226,7 +228,7 @@ export const courseRoutes: FastifyPluginAsync = async (app) => {
         return created;
       });
 
-      return reply.code(201).send(toCourse(course, null));
+      return reply.code(201).send(toCourse(course, null, await courseProgramType(db, course.id)));
     },
   );
 
