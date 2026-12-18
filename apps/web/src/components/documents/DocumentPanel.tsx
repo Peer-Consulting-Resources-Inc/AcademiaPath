@@ -5,18 +5,17 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useSession } from '@/components/session/SessionProvider';
-import { useCsrfAction } from '@/components/session/useCsrfAction';
+import { StudyPackOverview } from '@/components/study/CourseStudyPacks';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
-import { Button, buttonClasses } from '@/components/ui/Button';
+import { buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { Activity, DocumentDetail, DocumentSummary } from '@/lib/api/types';
-import { formatDateTimeOrDash, type Messages } from '@/lib/i18n/messages';
+import type { Activity, DocumentDetail, StudyPackCourseSummaryItem } from '@/lib/api/types';
+import type { Messages } from '@/lib/i18n/messages';
 import { DocumentDownloadLink } from './DocumentDownloadLink';
-import { formatBytes, segmentCount, segmentLabel } from './documentDisplay';
-import { InfoPopover } from '@/components/ui/InfoPopover';
+import { formatBytes, segmentCount } from './documentDisplay';
 import { StudyPackPanel } from './StudyPackPanel';
 
 type PanelState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; detail: DocumentDetail };
@@ -35,16 +34,16 @@ function extractionNote(t: Messages, locale: 'en' | 'es', document: DocumentDeta
 }
 
 /**
- * Document view: file details and download, the mock AI summary with its evidence, and the extracted
- * text. Staff see the working copy (and how it differs from what students see); students see only the
- * approved version. All document text is rendered as plain text (React escapes it), never as HTML.
+ * Document view (AP-STUDY-07A): the document's file (open or download) for everyone, never its raw extracted text or
+ * the old summary. Staff manage the study pack below it, and can check the pack against the extracted text inside that
+ * panel. Students see, for the section's main study document, its approved study pack (modules, states,
+ * Start/Continue) or "Study pack coming soon"; other documents are materials: the file only.
  */
-export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { courseId: string; activity: Activity; canRefresh: boolean; onChanged: () => void }) {
+export function DocumentPanel({ courseId, activity, onChanged }: { courseId: string; activity: Activity; onChanged: () => void }) {
   const { handleUnauthorized } = useSession();
   const { t, locale } = useLocale();
   const p = t.documents.panel;
   const [state, setState] = useState<PanelState>({ status: 'loading' });
-  const { run, pending, result } = useCsrfAction();
   const router = useRouter();
 
   const load = useCallback(async () => {
@@ -60,33 +59,13 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
     void load();
   }, [load]);
 
-  // A study-brief location (#segment-N) opens the extracted text at that page, slide or paragraph once it is loaded.
-  // AP-STUDY-02: students of a document with an approved study pack read it in the reader, at that page's section.
+  // A tutor or study-brief location (#segment-N): students of a main document with an approved study pack read it in
+  // the reader, at that page's section (staff find the page in the study pack panel's source text).
   useEffect(() => {
     if (state.status !== 'ready') return;
     const segment = /^#segment-(\d+)$/.exec(window.location.hash)?.[1];
-    if (segment && state.detail.studyPack && activity.review === null) {
-      router.replace(`/courses/${courseId}/activities/${activity.id}/study?segment=${segment}`);
-      return;
-    }
-    const target = segment ? window.document.getElementById(window.location.hash.slice(1)) : null;
-    if (target) {
-      target.scrollIntoView({ block: 'center' });
-      target.focus({ preventScroll: true });
-    }
+    if (segment && state.detail.studyPack && activity.review === null) router.replace(`/courses/${courseId}/activities/${activity.id}/study?segment=${segment}`);
   }, [state, activity.review, activity.id, courseId, router]);
-
-  const refresh = async () => {
-    const detail = await run(
-      (csrf) => api.refreshDocumentSummary(courseId, activity.id, csrf),
-      (value) =>
-        value.liveSummary ? p.refreshedLive(value.summary?.revision ?? 0, value.liveSummary.revision) : p.refreshed(value.summary?.revision ?? 0),
-    );
-    if (detail) {
-      setState({ status: 'ready', detail });
-      onChanged();
-    }
-  };
 
   if (state.status === 'loading') {
     return (
@@ -108,15 +87,12 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
     );
   }
 
-  const { document, summary, liveSummary } = state.detail;
+  const { document, mainStudyDocument, studyPack } = state.detail;
   const staff = activity.review !== null;
-  const showLive = staff && liveSummary !== null && liveSummary.id !== summary?.id;
-  const note = extractionNote(t, locale, document);
-  // AP-STUDY-02: with an approved study pack, students read the pack instead of the raw text and the old summary.
-  const readerOnly = !staff && state.detail.studyPack !== null;
+  const note = staff ? extractionNote(t, locale, document) : null;
   return (
     <div className="space-y-6">
-      <Card as="section" aria-labelledby="document-file-heading" className="space-y-3">
+      <Card as="section" aria-labelledby="document-file-heading" className="space-y-3" data-testid="document-file">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="document-file-heading" className="text-lg font-semibold text-brand-600">
@@ -126,145 +102,96 @@ export function DocumentPanel({ courseId, activity, canRefresh, onChanged }: { c
               {document.fileName} · {t.documents.formats[document.format]} · {formatBytes(document.byteSize, locale)}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Link href={`/courses/${courseId}/activities/${activity.id}/brief`} className={buttonClasses({ size: 'sm' })} aria-describedby="study-brief-hint">
-              {t.documents.brief.create}
-            </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {mainStudyDocument ? <Badge tone="brand">{t.studyPacks.main.badge}</Badge> : null}
             <DocumentDownloadLink courseId={courseId} activityId={activity.id} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
               {p.download}
               <span className="sr-only"> ({document.fileName})</span>
             </DocumentDownloadLink>
           </div>
         </div>
-        <p id="study-brief-hint" className="text-xs text-slate-500">
-          {t.documents.brief.createHint}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Long badges wrap so the card never overflows a phone screen. */}
-          {document.extraction.status === 'extracted' ? (
-            <Badge tone="success" wrap>
-              {p.textExtracted(segmentCount(t, document.format, document.extraction.segmentCount))}
-            </Badge>
-          ) : (
-            <Badge tone="warning" wrap>
-              {p.noSelectableText}
-            </Badge>
-          )}
-          {document.extraction.truncated ? (
-            <Badge tone="warning" wrap>
-              {p.truncated}
-            </Badge>
-          ) : null}
-          {staff && document.malwareScan.status === 'not_scanned' ? <Badge wrap>{p.notScanned}</Badge> : null}
-        </div>
+        {staff ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Long badges wrap so the card never overflows a phone screen. */}
+            {document.extraction.status === 'extracted' ? (
+              <Badge tone="success" wrap>
+                {p.textExtracted(segmentCount(t, document.format, document.extraction.segmentCount))}
+              </Badge>
+            ) : (
+              <Badge tone="warning" wrap>
+                {p.noSelectableText}
+              </Badge>
+            )}
+            {document.extraction.truncated ? (
+              <Badge tone="warning" wrap>
+                {p.truncated}
+              </Badge>
+            ) : null}
+            {document.malwareScan.status === 'not_scanned' ? <Badge wrap>{p.notScanned}</Badge> : null}
+          </div>
+        ) : null}
         {note ? <p className="text-sm text-slate-600">{note}</p> : null}
       </Card>
 
-      {/* AP-STUDY-01: staff manage the study pack here; AP-STUDY-02: students with an approved pack open the reader. */}
-      {staff ? <StudyPackPanel courseId={courseId} activityId={activity.id} /> : null}
-      {readerOnly ? (
-        <Card as="section" aria-labelledby="study-pack-entry-heading" className="space-y-3" data-testid="study-pack-entry">
-          <h2 id="study-pack-entry-heading" className="text-lg font-semibold text-brand-600">
-            {t.studyPacks.heading}
+      {/* AP-STUDY-01/07A: staff manage the study pack here, and check it against the source text inside the panel. */}
+      {staff ? (
+        <StudyPackPanel
+          courseId={courseId}
+          activityId={activity.id}
+          segments={document.segments}
+          onMainChanged={() => {
+            void load();
+            onChanged();
+          }}
+        />
+      ) : null}
+      {!staff && mainStudyDocument && studyPack ? <DocumentStudyPack courseId={courseId} activityId={activity.id} /> : null}
+      {!staff && mainStudyDocument && !studyPack ? (
+        <Card as="section" aria-labelledby="study-pack-soon-heading" className="space-y-2" data-testid="study-pack-coming-soon">
+          <h2 id="study-pack-soon-heading" className="text-lg font-semibold text-brand-600">
+            {p.comingSoon}
           </h2>
-          <p>
-            <Badge tone="brand" wrap>
-              {t.studyPacks.label}
-            </Badge>
-          </p>
-          <p className="text-sm text-slate-700">{t.studyPacks.reader.readerIntro}</p>
-          <Link href={`/courses/${courseId}/activities/${activity.id}/study`} className={buttonClasses()}>
-            {t.studyPacks.reader.openReader}
-          </Link>
+          <p className="text-sm text-slate-700">{p.comingSoonText}</p>
         </Card>
       ) : null}
-
-      {readerOnly ? null : (
-      <Card as="section" aria-labelledby="summary-heading" className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 id="summary-heading" className="text-lg font-semibold text-brand-600">
-              {p.summary}
-            </h2>
-            <p className="mt-1 flex flex-wrap items-center gap-2">
-              {/* Always shown: the summary is simulated (mock provider), never output of an AI model. */}
-              <Badge tone="brand">{p.mockLabel}</Badge>
-              {/* AP-UI-05: students get the explanation on demand; staff keep it on the page. */}
-              {staff ? null : <InfoPopover>{p.explanation}</InfoPopover>}
-            </p>
-          </div>
-          {canRefresh ? (
-            <Button variant="secondary" size="sm" onClick={() => void refresh()} disabled={pending}>
-              {pending ? p.refreshing : p.refresh}
-            </Button>
-          ) : null}
-        </div>
-        {staff ? <p className="text-sm text-slate-600">{p.explanation}</p> : null}
-        {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
-        {showLive ? <Alert tone="info">{p.liveNote(liveSummary.revision, summary?.revision ?? 0)}</Alert> : null}
-        {summary ? <SummaryView summary={summary} document={document} headingId="summary-points" /> : <p className="text-sm text-slate-600">{p.noSummary}</p>}
-        {showLive ? (
-          <details className="rounded-lg border border-slate-200 p-3">
-            <summary className="cursor-pointer text-sm font-medium text-slate-800">{p.showLive}</summary>
-            <div className="mt-3">
-              <SummaryView summary={liveSummary} document={document} headingId="live-summary-points" />
-            </div>
-          </details>
-        ) : null}
-      </Card>
-
-      )}
-
-      {readerOnly ? null : (
-      <Card as="section" aria-labelledby="extracted-heading" className="space-y-3">
-        <h2 id="extracted-heading" className="text-lg font-semibold text-brand-600">
-          {p.extractedText}
-        </h2>
-        {document.segments.length ? (
-          <div tabIndex={0} aria-labelledby="extracted-heading" className="max-h-[32rem] space-y-4 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-4">
-            {document.segments.map((segment) => (
-              <div key={segment.index} id={`segment-${segment.index}`} tabIndex={-1} className="scroll-mt-24 rounded focus:bg-gold-100/50">
-                <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">{segmentLabel(t, segment.kind, segment.label)}</p>
-                <p className="mt-1 text-sm break-words whitespace-pre-wrap text-slate-800">{segment.text}</p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-slate-600">{p.noExtractedText}</p>
-        )}
-      </Card>
-      )}
     </div>
   );
 }
 
-function SummaryView({ summary, document, headingId }: { summary: DocumentSummary; document: DocumentDetail['document']; headingId: string }) {
-  const { t, locale } = useLocale();
-  const p = t.documents.panel;
+/** AP-STUDY-07A: a student's view of this document's approved study pack: modules, their states and Start/Continue. */
+function DocumentStudyPack({ courseId, activityId }: { courseId: string; activityId: string }) {
+  const { t } = useLocale();
+  const { handleUnauthorized } = useSession();
+  const [item, setItem] = useState<StudyPackCourseSummaryItem | null | 'error' | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    api.myCourseStudyPacks(courseId, activityId).then(
+      (summary) => active && setItem(summary.items[0] ?? null),
+      (failure: unknown) => {
+        if (isApiError(failure, 401)) handleUnauthorized();
+        if (active) setItem('error');
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [courseId, activityId, handleUnauthorized]);
+  if (item === undefined) return null;
+  if (item === 'error' || item === null) {
+    return (
+      <Card as="section" aria-labelledby="study-pack-entry-heading" className="space-y-3" data-testid="study-pack-entry">
+        <h2 id="study-pack-entry-heading" className="text-lg font-semibold text-brand-600">
+          {t.studyPacks.heading}
+        </h2>
+        <Link href={`/courses/${courseId}/activities/${activityId}/study`} className={buttonClasses()}>
+          {t.studyPacks.reader.openReader}
+        </Link>
+      </Card>
+    );
+  }
   return (
-    <div className="space-y-3">
-      <p id={headingId} className="text-xs text-slate-500">
-        {p.revisionLine(summary.revision, p.strategies[summary.strategy], formatDateTimeOrDash(summary.createdAt, locale))}
-      </p>
-      {summary.status === 'insufficient_text' ? (
-        <p className="text-sm text-slate-700">{p.insufficient}</p>
-      ) : (
-        <ol className="list-decimal space-y-3 pl-5" aria-labelledby={headingId}>
-          {summary.points.map((point, index) => {
-            const kind = document.segments[point.evidence.segmentIndex]?.kind;
-            const label = kind ? segmentLabel(t, kind, point.evidence.label) : point.evidence.label;
-            return (
-              <li key={index} className="text-slate-800">
-                <p className="break-words">{point.text}</p>
-                <details className="mt-1 text-sm">
-                  <summary className="cursor-pointer text-brand-700">{p.evidence(label)}</summary>
-                  <blockquote className="mt-1 border-l-2 border-slate-300 pl-3 break-words text-slate-600">{point.evidence.quote}</blockquote>
-                </details>
-              </li>
-            );
-          })}
-        </ol>
-      )}
+    <div data-testid="study-pack-entry">
+      <StudyPackOverview courseId={courseId} item={item} />
     </div>
   );
 }

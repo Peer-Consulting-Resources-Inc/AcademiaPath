@@ -15,7 +15,7 @@ never paste them into slides, chat or screen-shared notes.
 | Administrator | `admin@academiapath.example` | Integrations, academic structure, users, approval, publication, audit log |
 | Design team | `reviewer@academiapath.example` | Lesson, assignment, document approval |
 | Instructor | `instructor@academiapath.example` | Live session, recordings, documents, grading, at-risk, certificate |
-| Student | `student@academiapath.example` | Join button, recordings, summaries, tutor, submission, grades |
+| Student | `student@academiapath.example` | Join button, recordings, study packs, tutor, submission, grades |
 
 New students created during the demo use made-up `@academiapath.example` addresses; one of them is activated live.
 Students have **no Google accounts**, which is why recordings must be shared by link (below).
@@ -157,33 +157,41 @@ Students have **no Google accounts**, which is why recordings must be shared by 
    - Staff can force a check: **Gestionar grabaciones (n/10)** › **Buscar grabaciones ahora**.
    - Remember to share the recording by link ("Prepare" step 3).
 2. (Instructor) Course page › **Subir un documento** › section, title, file › **Subir y extraer texto**. Do this for the
-   PDF, then the DOCX. Then **Enviar a revisión** on each.
+   PDF, then the DOCX, in the same section:
+   - Each section has one main study document, the only one that gets a study pack. For the PDF, **Documento principal
+     de estudio de esta sección (crea el paquete de estudio)** is ticked (the section has none yet); for the DOCX it is
+     not: the DOCX is a material that students open or download.
+   - Then **Enviar a revisión** on each.
 3. (Design team) Open each document › **Aprobar**. Students see nothing until this.
-4. (Student) Open the PDF:
-   - The summary is labelled **"Resumen extractivo — sin IA generativa"**
-     (Extractive summary — no generative AI).
-   - **Crear guía de estudio** opens a brief labelled **"Seleccionado del documento — no escrito por IA"**
-     (Selected from the document — not written by AI).
+4. (Student) Open the PDF: its file (**Descargar original**) and "**Paquete de estudio próximamente**" (Study pack coming
+   soon), until its study pack is approved in step 6. Open the DOCX: its file only. Students never see the raw extracted
+   text or a summary on a document page.
    - **Preguntar al tutor guiado sobre este documento** answers by quoting the approved document. The tutor is labelled
      "Asistente de estudio guiado — basado en reglas, sin IA generativa"
      (Guided study assistant — rule-based, no generative AI).
-   - Show this before step 6: once the PDF's study pack is approved, students get the study pack instead of the raw text
-     and summary.
 5. (Instructor) The PDF's page › **Paquete de estudio** (Study pack), built automatically at upload:
    - Show the quality figures, **Eliminado del documento** (removed pages, with **Restaurar página**) and **Vista previa
      como estudiante**.
+   - **Contrastar con el texto original** (closed by default) shows the extracted text, to check the pack against it.
+     Only staff see it.
    - **Simulacro de examen**: questions, **Tiempo límite (minutos)** and **Nota mínima (%)** › **Guardar**.
    - **Enviar a revisión**.
+   - The DOCX's page says it is a material; **Marcar como documento principal de estudio** would make it the main one
+     (do not click it in the demo).
 6. (Design team) The PDF's page › **Paquete de estudio** › **Aprobar**. The label reads "Paquete de estudio — creado a
    partir del documento con reglas fijas, sin IA generativa · revisado por el equipo del curso".
-7. (Student) Course home › **Paquetes de estudio**: each module with its state (**Sin empezar · Leyendo · Practicando ·
-   Dominado**) and "0 / n módulos dominados". **Empezar a estudiar** opens the reader:
+7. (Student) The PDF's page, or Course home › **Paquetes de estudio**: each module with its state (**Sin empezar ·
+   Leyendo · Practicando · Dominado**) and "0 / n módulos dominados". **Empezar a estudiar** opens the reader:
    - a key term › **Preguntar al asistente de estudio**; a **Comprobación rápida** (it marks the section as read);
    - the tabs **Tarjetas** (**Lo sé** / **Otra vez**, **Para hoy**, **Mis errores**), **Práctica** (one question at a
      time, **Ver en el lector**) and **Simulacro** (exam mode with the palette and timer, or practice mode);
    - **Inicio** › **Lo que sigue**: next live class, next deadline, flashcards due today and **Seguir estudiando**.
 8. (Instructor) The PDF's page › **Estadísticas del paquete de estudio**: students who started and mastered each module,
    the average best practice score and the most-missed questions.
+9. (Administrator, optional) **Paquetes de estudio** (**Study packs**, under administration): every main study document
+   of every course with its pack status. **Crear los paquetes que faltan** builds drafts for existing courses a few at a
+   time, with a progress bar, **Detener** and **Continuar**; failures show **Reintentar**. Each draft is then reviewed
+   and approved on its document page, as in steps 5–6.
 
 ## UC6 — Submission, grading, release (student, then instructor, 4 min)
 
@@ -234,8 +242,10 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 
 - **Google Meet not connected or failing:** paste a Meet link (UC4 step 3). If Meet itself fails, any `https://`
   meeting link works with **Unirse a la clase**. Recordings can still be added by hand in **Gestionar grabaciones**.
-- **Summaries, briefs, study packs and the tutor are not generative AI.** They select and quote approved material and
-  say so. A scanned document without text has no summary and no study pack ("No se pudo crear el paquete de estudio").
+- **Study packs and the tutor are not generative AI.** They select and quote approved material and say so. A scanned
+  document without text has no study pack ("No se pudo crear el paquete de estudio").
+- **A document page shows no text to students:** that is intended. Students read the main document's study pack once it
+  is approved, and open or download every file.
 - **A PDF yields few flashcards or questions:** the study pack only uses clear definitions ("X es…", "se define como…").
   Use a PDF with a glossary or definitions; the pack still offers the reader without them.
 - **A page shows an error:** reload once. If it persists, go on and note the time for Sagar.
@@ -243,8 +253,7 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 
 ## Say this clearly (honest limitations)
 
-- The guided tutor, document summaries, study briefs and study packs are deterministic and quote course material; none
-  is generative AI. Flashcards, practice tests and the mock exam are ungraded and never reach the gradebook.
+- The guided tutor and study packs are deterministic and quote course material; neither is generative AI. Flashcards, practice tests and the mock exam are ungraded and never reach the gradebook.
 - Virtual classes are external (Google Meet, Zoom, Teams…). Recordings stay in the organizer's Drive and are linked,
   not hosted.
 - Activation links are handed over by an administrator after confirming identity; there is no e-mail delivery.

@@ -135,6 +135,8 @@ function toResponse(row: ActivityRecord, courseId: string, staffView: boolean, w
     position: row.position,
     isVisible: row.isVisible,
     folderId: row.folderId,
+    // AP-STUDY-07A: whether a document is its section's main study document (the one with a study pack).
+    ...(row.type === 'file' ? { mainStudyDocument: row.studyMain } : {}),
     createdAt: row.createdAt,
   };
   if (!staffView) {

@@ -233,7 +233,10 @@ describe('demo dataset seed (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
       }
       assert.equal(documents.length, 1, code);
       type Detail = { document: { format: string; extraction: { status: string }; segments: Array<{ text: string }> }; summary: { status: string; provider: { mode: string }; points: Array<{ evidence: { segmentIndex: number; quote: string } }> } };
-      const detail = await as.student.call<Detail>('GET', `/courses/${id}/activities/${documents[0]!.id}/document`);
+      // AP-STUDY-07A: students never receive the extracted text or the summary on the document page; staff still do.
+      const student = await as.student.call<{ summary: unknown; document: { segments: unknown[] } }>('GET', `/courses/${id}/activities/${documents[0]!.id}/document`);
+      assert.deepEqual([student.summary, student.document.segments], [null, []], code);
+      const detail = await as.admin.call<Detail>('GET', `/courses/${id}/activities/${documents[0]!.id}/document`);
       assert.equal(detail.document.format, format);
       assert.equal(detail.document.extraction.status, 'extracted');
       assert.equal(detail.summary.status, 'ready');

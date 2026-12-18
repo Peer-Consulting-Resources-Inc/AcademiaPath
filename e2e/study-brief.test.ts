@@ -1,6 +1,6 @@
 /**
  * AP-031D document study briefs in the browser (run through e2e/run.sh against the production build and the demo seed,
- * which uploads real PDF and DOCX documents): the "Create study brief" action, the brief and its quoted, located
+ * which uploads real PDF and DOCX documents): the study brief page (AP-STUDY-07A: no longer linked from the document page), the brief and its quoted, located
  * content, links back to the document, English, Spanish and switching language, documents without text, markup in a
  * document, who may open a brief, a 390 px phone with the keyboard, accessibility structure and no external requests.
  * Edge-case documents are uploaded through the API as the instructor (they stay unapproved drafts).
@@ -91,12 +91,15 @@ before(async () => {
 after(() => browser?.close());
 
 describe('document study briefs (AP-031D)', () => {
-  it('1, 3, 4. from the document, a student creates a study brief: quoted, located, clearly not AI-written', async () => {
-    const page = await open('student', `/courses/${courses.itil}/activities/${docs.itil}`);
+  it('1, 3, 4. the study brief page still works (AP-STUDY-07A: no entry on the document page): quoted, located, clearly not AI-written', async () => {
+    const documentPage = await open('student', `/courses/${courses.itil}/activities/${docs.itil}`);
+    await documentPage.getByTestId('document-file').waitFor();
+    assert.equal(await documentPage.locator('a[href$="/brief"]').count(), 0, 'the document page no longer links to the brief');
+    await documentPage.context().close();
+    const page = await open('student', briefPath(courses.itil, docs.itil));
     const requests: string[] = [];
     page.on('request', (request) => request.url().includes('/document/brief') && requests.push(request.url()));
-    await page.getByRole('link', { name: EN.create }).click();
-    await page.waitForURL(/\/brief$/);
+    await page.reload();
     await settle(page);
     assert.equal(await page.locator('main h1').innerText(), `${EN.heading}: Service value chain overview`);
     await page.getByText(EN.badge, { exact: true }).waitFor();
@@ -116,14 +119,19 @@ describe('document study briefs (AP-031D)', () => {
     await page.context().close();
   });
 
-  it('2, 4. the location links return to the original document at that page', async () => {
+  it('2, 4. the location links return to the original document at that page (AP-STUDY-07A: staff see its text, students the file)', async () => {
     const page = await open('student', briefPath(courses.itil, docs.itil));
     await page.getByRole('link', { name: EN.backToDocument }).waitFor();
     await page.getByRole('link', { name: EN.openLocation('page 1') }).first().click();
     await page.waitForURL(new RegExp(`/activities/${docs.itil}#segment-0$`));
-    await page.waitForFunction(() => document.activeElement?.id === 'segment-0');
-    assert.match(await page.locator('#segment-0').innerText(), /The service value chain is an operating model/);
+    await page.getByTestId('document-file').waitFor();
+    assert.equal(await page.locator('#segment-0').count(), 0, 'students never get the extracted text on the document page');
     await page.context().close();
+    const staff = await open('instructor', `/courses/${courses.itil}/activities/${docs.itil}#segment-0`);
+    await staff.waitForFunction(() => document.activeElement?.id === 'segment-0');
+    assert.equal(await staff.getByTestId('study-pack-source').getAttribute('open'), '', 'the source text opens at that page');
+    assert.match(await staff.locator('#segment-0').innerText(), /The service value chain is an operating model/);
+    await staff.context().close();
   });
 
   it('2. a Word document: headings become the main topics', async () => {

@@ -109,6 +109,7 @@ export const AUDIT_ACTIONS = [
   'study_pack.approved',
   'study_pack.built',
   'study_pack.edited',
+  'study_pack.main_document_set',
   'study_pack.regenerated',
   'study_pack.returned',
   'study_pack.submitted',

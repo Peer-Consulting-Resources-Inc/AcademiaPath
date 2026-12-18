@@ -95,6 +95,8 @@ describe('database schema (static checks)', () => {
       ...config.indexes.filter((i) => i.config.unique).map((i) => `${i.config.name}(expression)`),
     ]);
     assert.deepEqual(uniques.sort(), [
+      // AP-STUDY-07A: at most one main study document per section.
+      'activities_one_study_main_idx(expression)',
       'course_templates_code_unique(code)',
       'courses_term_id_code_unique(term_id,code)',
       'enrollments_course_id_user_id_unique(course_id,user_id)',

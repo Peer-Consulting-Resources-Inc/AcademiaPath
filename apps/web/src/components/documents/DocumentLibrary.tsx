@@ -65,12 +65,16 @@ export function DocumentLibrary({
                     {section.title}
                   </p>
                 </div>
-                {activity.review ? (
-                  <div className="flex items-center gap-2">
-                    {activity.liveVersion && activity.review.status !== 'approved' ? <Badge tone="success">{t.content.section.livePublished}</Badge> : null}
-                    <ReviewStatusBadge status={activity.review.status} />
-                  </div>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* AP-STUDY-07A: the section's main study document is the one with a study pack. */}
+                  {activity.mainStudyDocument ? (
+                    <span data-main-study-document>
+                      <Badge tone="brand">{l.mainBadge}</Badge>
+                    </span>
+                  ) : null}
+                  {activity.review && activity.liveVersion && activity.review.status !== 'approved' ? <Badge tone="success">{t.content.section.livePublished}</Badge> : null}
+                  {activity.review ? <ReviewStatusBadge status={activity.review.status} /> : null}
+                </div>
               </li>
             );
           })}
@@ -78,7 +82,14 @@ export function DocumentLibrary({
       ) : (
         <p className="text-sm text-slate-500">{l.empty}</p>
       )}
-      {abilities.edit && sections.length ? <UploadForm courseId={courseId} sections={sections} onUploaded={onUploaded} /> : null}
+      {abilities.edit && sections.length ? (
+        <UploadForm
+          courseId={courseId}
+          sections={sections}
+          sectionsWithMain={new Set(documents.filter(({ activity }) => activity.mainStudyDocument).map(({ section }) => section.id))}
+          onUploaded={onUploaded}
+        />
+      ) : null}
       {/* AP-033B: SCORM packages can be inspected (dry run) by the same content editors; they cannot be added yet. */}
       {abilities.edit ? (
         <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4">
@@ -101,8 +112,12 @@ export function DocumentLibrary({
   );
 }
 
-function UploadForm({ courseId, sections, onUploaded }: { courseId: string; sections: Section[]; onUploaded: () => Promise<void> }) {
+function UploadForm({ courseId, sections, sectionsWithMain, onUploaded }: { courseId: string; sections: Section[]; sectionsWithMain: Set<string>; onUploaded: () => Promise<void> }) {
   const [sectionId, setSectionId] = useState(sections[0]?.id ?? '');
+  // AP-STUDY-07A: ticked by default when the chosen section has no main study document yet (chosen again per section).
+  const [main, setMain] = useState<{ sectionId: string; value: boolean } | null>(null);
+  const sectionHasMain = sectionsWithMain.has(sectionId);
+  const mainChecked = main?.sectionId === sectionId ? main.value : !sectionHasMain;
   const [title, setTitle] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useLocalizedState<string | undefined>(undefined);
@@ -121,9 +136,10 @@ function UploadForm({ courseId, sections, onUploaded }: { courseId: string; sect
     if (!ACCEPTED.test(file.name)) return setFileError((m) => m.documents.library.onlyAccepted);
     setFileError(undefined);
     const chosenTitle = title.trim() || file.name.replace(ACCEPTED, '');
-    const detail = await run((csrf) => api.uploadDocument(courseId, sectionId, file, title, csrf));
+    const detail = await run((csrf) => api.uploadDocument(courseId, sectionId, file, title, csrf, mainChecked));
     if (detail) {
       setUploaded({ detail, title: chosenTitle });
+      setMain(null);
       setTitle('');
       setFile(null);
       if (fileInput.current) fileInput.current.value = '';
@@ -175,6 +191,22 @@ function UploadForm({ courseId, sections, onUploaded }: { courseId: string; sect
           </p>
         ) : null}
       </div>
+      <div>
+        <label className="flex items-start gap-2 text-sm font-medium text-slate-800">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={mainChecked}
+            onChange={(event) => setMain({ sectionId, value: event.target.checked })}
+            aria-describedby="document-main-hint"
+            data-testid="document-main-study"
+          />
+          {l.mainStudyDocument}
+        </label>
+        <p id="document-main-hint" className="mt-1 text-xs text-slate-500">
+          {l.mainHint} {sectionHasMain && mainChecked ? l.replacesMain : null}
+        </p>
+      </div>
       <p className="text-xs text-slate-500">
         {l.notice}
       </p>
@@ -202,7 +234,7 @@ function UploadResult({ courseId, detail, title }: { courseId: string; detail: D
   return (
     <Alert tone={extracted ? 'success' : 'info'}>
       <p>
-        {l.uploadedDraft(title)} {extracted ? l.extracted(segmentCount(t, format, extraction.segmentCount), detail.summary?.revision ?? 1) : l.noText}
+        {l.uploadedDraft(title)} {extracted ? l.extracted(segmentCount(t, format, extraction.segmentCount), detail.mainStudyDocument) : l.noText}
       </p>
       <Link href={lessonHref(courseId, detail.activityId)} className="mt-1 inline-block font-medium underline">
         {l.openDocument}

@@ -129,17 +129,20 @@ describe('study pack reader API (PostgreSQL)', { skip: testServerUrl ? false : '
     if (storageDir) await rm(join(storageDir, '..'), { recursive: true, force: true });
   });
 
-  it('students keep the extracted text and summary until a study pack is approved, then read the pack instead; staff keep both', async () => {
+  it('students never get the extracted text or summary (AP-STUDY-07A); once the pack is approved they read it; staff keep both', async () => {
     const before = expectStatus(await call('student', 'GET', `${base()}/document`), 200);
     assert.equal(before.studyPack, null);
-    assert.ok(before.document.segments.length > 0 && before.summary);
+    // AP-STUDY-07A: the only document of its section is its main study document; students get the file, never the text.
+    assert.equal(before.mainStudyDocument, true);
+    assert.deepEqual(before.document.segments, []);
+    assert.equal(before.summary, null);
     expectProblem(await call('student', 'GET', me()), 404, 'STUDY_PACK_NOT_AVAILABLE');
     await approvePack();
     const after = expectStatus(await call('student', 'GET', `${base()}/document`), 200);
     assert.deepEqual(after.studyPack, { revision: 1 });
     assert.deepEqual(after.document.segments, []);
     assert.equal(after.summary, null);
-    assert.equal(after.document.extraction.segmentCount, before.document.segments.length, 'the file details stay');
+    assert.equal(after.document.extraction.segmentCount, before.document.extraction.segmentCount, 'the file details stay');
     const staff = expectStatus(await call('instructor', 'GET', `${base()}/document`), 200);
     assert.deepEqual(staff.studyPack, { revision: 1 });
     assert.ok(staff.document.segments.length > 0 && staff.summary);

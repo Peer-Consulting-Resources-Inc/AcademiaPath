@@ -78,11 +78,19 @@ describe('guided tutor over a whole approved document (AP-TUTOR-02)', () => {
       assert.deepEqual(await leaks(tab, locale), []);
       await citation.click();
       await tab.waitForURL(new RegExp(`/activities/${documentId}#segment-149$`));
-      const target = tab.locator('#segment-149');
-      await target.waitFor({ timeout: 15_000 });
-      await tab.waitForFunction(() => document.activeElement?.id === 'segment-149', undefined, { timeout: 15_000 });
-      assert.ok((await target.innerText()).includes('escalation matrix assigns'), 'the document opens at page 150');
+      // AP-STUDY-07A: students get the document's file (its study pack is not approved yet), never its extracted text.
+      await tab.getByTestId('document-file').waitFor({ timeout: 15_000 });
+      await tab.getByTestId('study-pack-coming-soon').waitFor();
+      assert.equal(await tab.locator('#segment-149').count(), 0);
       await tab.context().close();
+      // Staff following the same link find page 150 in the source text of the study pack panel.
+      const staff: Page = await (await context(browser, locale, 'instructor')).newPage();
+      await staff.goto(`${BASE}/courses/${course.courseId}/activities/${documentId}#segment-149`);
+      const target = staff.locator('#segment-149');
+      await target.waitFor({ timeout: 15_000 });
+      await staff.waitForFunction(() => document.activeElement?.id === 'segment-149', undefined, { timeout: 15_000 });
+      assert.ok((await target.innerText()).includes('escalation matrix assigns'), 'the source text opens at page 150');
+      await staff.context().close();
     });
   }
 });

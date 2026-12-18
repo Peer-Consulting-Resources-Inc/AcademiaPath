@@ -28,6 +28,8 @@ const CASES: Case[] = [
 
 /** The old sidebar's links inside a course (workspace, administration and course sections), recorded before AP-UI-02. */
 const ADMIN = ['/admin', '/admin/academics', '/admin/audit-log', '/admin/certificates', '/admin/communications', '/admin/courses', '/admin/forums', '/admin/groups', '/admin/integrations', '/admin/messaging', '/admin/programs', '/admin/rubrics', '/admin/setup', '/admin/users'];
+/** Administration pages added after AP-UI-02. */
+const ADDED_ADMIN = ['/admin/study-packs'];
 const WORKSPACE = ['/announcements', '/calendar', '/certificates', '/courses', '/dashboard', '/messages', '/notifications'];
 const c = (...pages: string[]) => pages.map((page) => (page ? `/courses/:id/${page}` : '/courses/:id'));
 const BEFORE: Record<string, { count: number; hrefs: string[] }> = {
@@ -103,14 +105,14 @@ describe('navigation (AP-UI-02)', () => {
     ]);
   });
 
-  it('the administration links: the same 14, grouped under People, Academics, Communication and System', () => {
+  it('the administration links: the same 14 plus Study packs (AP-STUDY-07A), grouped under People, Academics, Communication and System', () => {
     const t = MESSAGES.en.nav;
     const admin = build('en', CASES[4]!).sections.filter((s) => s.id.startsWith('admin-'));
     assert.deepEqual(
       admin.map((s) => s.title),
       [t.adminPeople, t.adminAcademics, t.adminCommunication, t.adminSystem],
     );
-    assert.deepEqual(admin.flatMap((s) => s.items.map((i) => i.href)).sort(), [...ADMIN].sort());
+    assert.deepEqual(admin.flatMap((s) => s.items.map((i) => i.href)).sort(), [...ADMIN, ...ADDED_ADMIN].sort());
     assert.equal(build('en', CASES[0]!).sections.some((s) => s.id.startsWith('admin-')), false, 'not for other users');
   });
 
@@ -138,12 +140,12 @@ describe('navigation (AP-UI-02)', () => {
     });
   }
 
-  it('every role reaches exactly the pages it reached before (plus notification preferences)', () => {
+  it('every role reaches exactly the pages it reached before (plus notification preferences, and the administration pages added since)', () => {
     for (const k of CASES) {
       const { top, sections, tabs } = build('en', k);
       const reachable = new Set([...top.links, ...top.icons, ...top.profile, ...sections.flatMap((s) => s.items), ...tabs].map((i) => norm(i.href)));
       for (const href of IN_PAGE) if (BEFORE[k.name]!.hrefs.includes(href)) reachable.add(href);
-      const expected = new Set([...BEFORE[k.name]!.hrefs, '/notifications/preferences']);
+      const expected = new Set([...BEFORE[k.name]!.hrefs, '/notifications/preferences', ...(k.systemRole === 'administrator' ? ADDED_ADMIN : [])]);
       assert.deepEqual([...reachable].sort(), [...expected].sort(), k.name);
       assert.equal(new Set(BEFORE[k.name]!.hrefs).size, BEFORE[k.name]!.count, `${k.name}: snapshot`);
     }
@@ -156,7 +158,7 @@ describe('navigation (AP-UI-02)', () => {
     };
     assert.deepEqual(
       Object.fromEntries(CASES.slice(0, 5).map((k) => [k.name, [BEFORE[k.name]!.count, visible(k)]])),
-      { student: [18, 11], instructor: [20, 14], non_editing_instructor: [18, 12], design_team: [12, 8], administrator: [32, 27] },
+      { student: [18, 11], instructor: [20, 14], non_editing_instructor: [18, 12], design_team: [12, 8], administrator: [32, 28] },
     );
   });
 

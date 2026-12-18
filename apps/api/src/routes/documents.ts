@@ -89,15 +89,16 @@ function presentSummary(row: SummaryRow | null) {
 
 function toDetail(
   courseId: string,
-  activityId: string,
+  activity: Pick<typeof activities.$inferSelect, 'id' | 'studyMain'>,
   document: DocumentRow,
   summary: SummaryRow | null,
   liveSummary: SummaryRow | null,
   studyPack: { revision: number } | null = null,
 ) {
   return {
-    activityId,
+    activityId: activity.id,
     courseId,
+    mainStudyDocument: activity.studyMain,
     studyPack,
     document: {
       id: document.id,
@@ -126,6 +127,15 @@ function contentDisposition(fileName: string): string {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
+/** AP-STUDY-07A the optional `mainStudyDocument` field: `true`, `false`, or absent (undefined). */
+function mainFrom(field: unknown): boolean | undefined {
+  if (field === undefined) return undefined;
+  const value = field && typeof field === 'object' && 'value' in field && typeof field.value === 'string' ? field.value.trim() : null;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new ApiProblem(400, 'VALIDATION_ERROR', 'mainStudyDocument must be "true" or "false".');
+}
+
 /** Display title from the optional `title` field, or the file name without its extension. */
 function titleFrom(field: unknown, fileName: string): string {
   const value = field && typeof field === 'object' && 'value' in field && typeof field.value === 'string' ? field.value.trim() : '';
@@ -144,10 +154,11 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
   // Guards run before the body is read, so unauthenticated or forged uploads are rejected first.
   const authenticatedWrite = { preValidation: [app.requireAuth, app.requireCsrf] };
 
-  // Multipart parsing is registered for these routes only. One file part plus one optional `title` field.
+  // Multipart parsing is registered for these routes only. One file part plus the optional `title` and (AP-STUDY-07A)
+  // `mainStudyDocument` fields.
   await app.register(multipart, {
     throwFileSizeLimit: true,
-    limits: { fileSize: config.documents.maxUploadBytes, files: 1, fields: 1, parts: 2, fieldSize: 1024, fieldNameSize: 64, headerPairs: 50 },
+    limits: { fileSize: config.documents.maxUploadBytes, files: 1, fields: 2, parts: 3, fieldSize: 1024, fieldNameSize: 64, headerPairs: 50 },
   });
 
   app.addHook('onSend', async (_request, reply, payload) => {
@@ -227,10 +238,13 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
     return { access, activity, staffView, pointer };
   }
 
-  /** AP-STUDY-02: the approved study pack revision of the activity's approved document, if any. */
-  async function livePackRevision(activity: Pick<typeof activities.$inferSelect, 'id' | 'approvedConfig'>) {
+  /**
+   * AP-STUDY-02: the approved study pack revision of the activity's approved document, if any. AP-STUDY-07A: only a
+   * section's main study document has one students see.
+   */
+  async function livePackRevision(activity: Pick<typeof activities.$inferSelect, 'id' | 'approvedConfig' | 'studyMain'>) {
     const approved = readDocumentConfig(activity.approvedConfig);
-    if (!approved) return null;
+    if (!approved || !activity.studyMain) return null;
     const [row] = await db
       .select({ revision: studyPacks.revision })
       .from(studyPacks)
@@ -300,6 +314,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
         throw await reject('UNSUPPORTED_FILE_TYPE', 'Only PDF (.pdf), Word (.docx) and PowerPoint (.pptx) files are accepted.', null);
       }
       const title = titleFrom(part.fields.title, fileName);
+      const requestedMain = mainFrom(part.fields.mainStudyDocument);
       // A file cut off at the limit is refused (and the refusal audited) before it is scanned, extracted, summarized or
       // stored: no document, activity, stored file or upload audit is ever created from incomplete bytes (AP-SEC-02).
       const limitMb = Math.round(config.documents.maxUploadBytes / (1024 * 1024));
@@ -319,7 +334,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
           before: null,
           after: { courseId: access.course.id, sectionId: section.id, activityId: found.activity.id, fileName, byteSize: bytes.length, sha256: digest, stage },
         });
-        return reply.code(200).send(toDetail(access.course.id, found.activity.id, found.document, found.summary, null));
+        return reply.code(200).send(toDetail(access.course.id, found.activity, found.document, found.summary, null));
       };
       /** Before storing: a client that went away, or an exhausted budget, ends the upload with nothing stored. */
       const checkpoint = async (stage: string) => {
@@ -386,11 +401,18 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
       await checkpoint('extraction');
       if (!extraction.ok) throw await reject(extraction.code, extraction.message, bytes.length);
       const summary = await provider.summarize({ segments: extraction.segments, revision: 1 });
+      // AP-STUDY-07A: only a section's main study document gets a study pack. Without the field, the upload becomes the
+      // main document when its section has none (checked again under the section lock before storing).
+      const [existingMain] = requestedMain === undefined ? await db.select({ id: activities.id }).from(activities).where(and(eq(activities.sectionId, section.id), eq(activities.studyMain, true))).limit(1) : [];
+      const likelyMain = requestedMain ?? !existingMain;
       // AP-STUDY-01: the study pack (a draft for staff review), built in a worker within what the budget leaves before
       // storing. It never fails the upload: a build that fails or runs out of time is stored as a failed revision.
-      const packTimeout = Math.min(config.documents.studyPackTimeoutMs, budget.stageTimeout(config.documents.studyPackTimeoutMs) - STUDY_PACK_MARGIN_MS);
-      const packInput = studyPackInput({ fileName, format: extraction.format, segments: extraction.segments, structure: extraction.structure ?? null, sha256: digest }, []);
-      const pack = await buildPack(packInput, packTimeout, budget.signal);
+      let pack: Awaited<ReturnType<typeof buildPack>> | null = null;
+      if (likelyMain) {
+        const packTimeout = Math.min(config.documents.studyPackTimeoutMs, budget.stageTimeout(config.documents.studyPackTimeoutMs) - STUDY_PACK_MARGIN_MS);
+        const packInput = studyPackInput({ fileName, format: extraction.format, segments: extraction.segments, structure: extraction.structure ?? null, sha256: digest }, []);
+        pack = await buildPack(packInput, packTimeout, budget.signal);
+      }
 
       // The point of no return: storing starts only now, and then completes even if the client disconnects.
       await checkpoint('before_storage');
@@ -452,9 +474,18 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
           const documentId = randomUUID();
           const summaryId = randomUUID();
           const activityConfig: DocumentConfig = { documentId, summaryId, summaryRevision: 1, fileName, format: extraction.format };
+          // AP-STUDY-07A: under the section lock, the main document as it is now. An explicit choice replaces it; without
+          // one, the upload is the main document only if the section still has none.
+          const [currentMain] = await tx
+            .select({ id: activities.id })
+            .from(activities)
+            .where(and(eq(activities.sectionId, locked.id), eq(activities.studyMain, true)))
+            .limit(1);
+          const studyMain = requestedMain ?? !currentMain;
+          if (studyMain && currentMain) await tx.update(activities).set({ studyMain: false }).where(eq(activities.id, currentMain.id));
           const [activity] = await tx
             .insert(activities)
-            .values({ sectionId: locked.id, type: 'file', title, config: activityConfig, position: (last ?? -1) + 1, reviewStatus: 'draft' })
+            .values({ sectionId: locked.id, type: 'file', title, config: activityConfig, position: (last ?? -1) + 1, reviewStatus: 'draft', studyMain })
             .returning();
           if (!activity) throw new Error('Document activity was not created');
           const [document] = await tx
@@ -500,8 +531,17 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
             entityType: 'activity',
             entityId: activity.id,
             before: null,
-            after: { courseId: access.course.id, sectionId: locked.id, type: 'file', title, content: activityConfig, reviewStatus: 'draft' },
+            after: { courseId: access.course.id, sectionId: locked.id, type: 'file', title, content: activityConfig, reviewStatus: 'draft', mainStudyDocument: studyMain },
           });
+          if (studyMain && currentMain) {
+            await recordAudit(tx, request, {
+              action: 'study_pack.main_document_set',
+              entityType: 'activity',
+              entityId: activity.id,
+              before: { sectionId: locked.id, mainActivityId: currentMain.id },
+              after: { sectionId: locked.id, mainActivityId: activity.id, via: 'upload' },
+            });
+          }
           // Metadata only: the extracted text is not copied into the append-only audit log.
           await recordAudit(tx, request, {
             action: 'document.uploaded',
@@ -529,9 +569,12 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
             before: null,
             after: { activityId: activity.id, summaryId, revision: 1, provider: provider.id, status: summary.status, pointCount: summary.points.length },
           });
-          const packRow = await insertRevision(tx, { activityId: activity.id, documentId, outcome: pack, restoredPages: [], userId: user.id });
-          await recordAudit(tx, request, { action: 'study_pack.built', entityType: 'activity', entityId: activity.id, before: null, after: buildAudit(packRow) });
-          return toDetail(access.course.id, activity.id, document, summaryRow, null);
+          // Materials get no study pack (a pack built for a default that changed meanwhile is dropped).
+          if (studyMain && pack) {
+            const packRow = await insertRevision(tx, { activityId: activity.id, documentId, outcome: pack, restoredPages: [], userId: user.id });
+            await recordAudit(tx, request, { action: 'study_pack.built', entityType: 'activity', entityId: activity.id, before: null, after: buildAudit(packRow) });
+          }
+          return toDetail(access.course.id, activity, document, summaryRow, null);
         });
         if (budget.clientGone) {
           request.log.warn({ courseId: access.course.id, sectionId: section.id, documentId: detail.document.id }, 'Upload stored, but the client disconnected before the response: a retry of the same file returns this document');
@@ -551,10 +594,11 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
     async (request) => {
       const { access, activity, document, summary, liveSummary } = await readableDocument(request, request.params);
       const studyPack = await livePackRevision(activity);
-      const detail = toDetail(access.course.id, activity.id, document, summary, liveSummary, studyPack);
-      // AP-STUDY-02: with an approved study pack, students read the pack (its reader) instead of the raw extracted text
-      // and the old summary; staff still see both. The original file stays downloadable.
-      if (studyPack && !canInCourse(access, 'content.viewUnapproved')) return { ...detail, document: { ...detail.document, segments: [] }, summary: null, liveSummary: null };
+      const detail = toDetail(access.course.id, activity, document, summary, liveSummary, studyPack);
+      // AP-STUDY-07A: students never receive the extracted text or the old summary on the document page: they open or
+      // download the original file, and read a main document's approved study pack in the reader. Staff still get both
+      // (to check the pack against the source text).
+      if (!canInCourse(access, 'content.viewUnapproved')) return { ...detail, document: { ...detail.document, segments: [] }, summary: null, liveSummary: null };
       return detail;
     },
   );
@@ -619,7 +663,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
         });
         const live = readDocumentConfig(updated.approvedConfig);
         const liveSummary = live ? await loadSummary(tx, live.documentId, live.summaryId) : null;
-        return toDetail(access.course.id, current.id, document, summaryRow, liveSummary, await livePackRevision(updated));
+        return toDetail(access.course.id, updated, document, summaryRow, liveSummary, await livePackRevision(updated));
       });
       return reply.code(201).send(detail);
     },

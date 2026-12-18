@@ -120,6 +120,12 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
 - **H. Build trigger.** In the upload, after extraction and summary, in a worker (`build.ts`, 2 slots, 256 MB) with
   `min(STUDY_PACK_BUILD_TIMEOUT_SECONDS (20), upload budget left − 1.5 s)`. A failed or late build is stored as a
   `failed` revision (`no_text`, `no_content`, `too_large`, `timeout`, `error`); the upload never fails because of it.
+  AP-STUDY-07A: only a section's **main study document** (`activities.study_main`, migration 0051, at most one per
+  section) gets a pack; other documents are materials (the file only). Uploads choose with `mainStudyDocument` (default:
+  main when the section has none); `POST …/document/main` switches it (the old pack stays stored, unseen; the new one
+  gets a draft). Administration › Study packs (`GET /study-packs`, `POST /study-packs/batches`,
+  `POST /study-packs/{activityId}/retry`) builds missing or outdated packs of existing courses a few per request.
+  Students never get the extracted text on the document page; staff check against it in the study pack panel.
 - **I. CLI.** `pnpm --filter api study-pack:dry-run <file.pdf>` prints stats, timings and samples and writes JSON to
   gitignored `apps/api/.study-pack-dry-run/`.
 

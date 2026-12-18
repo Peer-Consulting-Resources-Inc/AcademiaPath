@@ -184,6 +184,10 @@ import type {
   SyllabusAppliedSubject,
   SyllabusApply,
   SyllabusPreview,
+  StudyPackOverviewStatus,
+  StudyPackOverviewPage,
+  StudyPackBatchResult,
+  StudyPackOverviewRow,
 } from './types';
 
 export type PageRequest = { cursor?: string | null; limit?: number };
@@ -659,10 +663,11 @@ export const api = {
   },
 
   // Documents: uploaded and validated by the API, which extracts the text and creates mock summaries.
-  uploadDocument: (courseId: string, sectionId: string, file: File, title: string, csrfToken: string) => {
+  uploadDocument: (courseId: string, sectionId: string, file: File, title: string, csrfToken: string, mainStudyDocument?: boolean) => {
     const form = new FormData();
-    // The title must precede the file part.
+    // The title (and AP-STUDY-07A the main-document choice) must precede the file part.
     if (title.trim()) form.append('title', title.trim());
+    if (mainStudyDocument !== undefined) form.append('mainStudyDocument', String(mainStudyDocument));
     form.append('file', file);
     return apiUpload<DocumentDetail>(`${course(courseId)}/sections/${encodeURIComponent(sectionId)}/documents`, form, csrfToken);
   },
@@ -716,7 +721,25 @@ export const api = {
     apiRequest<StudyPackNote>('PUT', `${activity(courseId, activityId)}/study-pack/student/me/notes/${encodeURIComponent(sectionId)}`, { csrfToken, body: { body } }),
   /** AP-STUDY-03: flashcards (Leitner), practice tests and the mock exam; ungraded, the caller's own only. */
   /** AP-STUDY-04: the caller's own summary of each approved study pack of a course (home and course home). */
-  myCourseStudyPacks: (courseId: string) => apiRequest<StudyPackCourseSummary>('GET', `/courses/${encodeURIComponent(courseId)}/study-packs/me`),
+  myCourseStudyPacks: (courseId: string, activityId?: string) =>
+    apiRequest<StudyPackCourseSummary>('GET', `/courses/${encodeURIComponent(courseId)}/study-packs/me${activityId ? `?activityId=${encodeURIComponent(activityId)}` : ''}`),
+  /** AP-STUDY-07A: make a document its section's main study document (the one with a study pack). */
+  setMainStudyDocument: (courseId: string, activityId: string, csrfToken: string) =>
+    apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/document/main`, { csrfToken }),
+  /** AP-STUDY-07A Administration › Study packs (administrators only). */
+  listStudyPackOverview: (filters: { status?: StudyPackOverviewStatus; courseId?: string; page?: number; pageSize?: number }) => {
+    const query = new URLSearchParams();
+    if (filters.status) query.set('status', filters.status);
+    if (filters.courseId) query.set('courseId', filters.courseId);
+    if (filters.page) query.set('page', String(filters.page));
+    if (filters.pageSize) query.set('pageSize', String(filters.pageSize));
+    const suffix = query.toString();
+    return apiRequest<StudyPackOverviewPage>('GET', `/study-packs${suffix ? `?${suffix}` : ''}`);
+  },
+  runStudyPackBatch: (mode: 'missing' | 'outdated', courseId: string | undefined, csrfToken: string) =>
+    apiRequest<StudyPackBatchResult>('POST', '/study-packs/batches', { csrfToken, body: courseId ? { mode, courseId } : { mode } }),
+  retryStudyPackBuild: (activityId: string, csrfToken: string) =>
+    apiRequest<StudyPackOverviewRow>('POST', `/study-packs/${encodeURIComponent(activityId)}/retry`, { csrfToken }),
   /** AP-STUDY-04: the course team's insights per module (teaching staff and administrators). */
   getStudyPackInsights: (courseId: string, activityId: string) => apiRequest<StudyPackInsights>('GET', `${activity(courseId, activityId)}/study-pack/insights`),
   listStudyPackCards: (courseId: string, activityId: string, moduleId: string) =>

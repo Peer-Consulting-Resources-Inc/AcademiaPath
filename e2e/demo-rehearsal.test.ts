@@ -534,8 +534,11 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       const page = await open('instructor', `/courses/${ids.course}`);
       await page.getByRole('heading', { name: lib.uploadHeading }).waitFor();
       const form = page.locator('form:has(#document-file)');
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
         await form.locator('#document-section').selectOption(ids.unit);
+        // AP-STUDY-07A: the first upload of the section is ticked as its main study document (the one with a study pack);
+        // the second stays a material.
+        assert.equal(await form.getByLabel(lib.mainStudyDocument).isChecked(), index === 0, file.name);
         await form.locator('#document-title').fill(file.title);
         await page.setInputFiles('#document-file', { name: file.name, mimeType: file.mime, buffer: file.data });
         await form.getByRole('button', { name: lib.upload }).click();
@@ -559,22 +562,25 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
         }
       }
     });
-    await step('UC5. student reads the extractive summary and the study brief (no generative AI)', async () => {
+    await step('UC5. student opens the documents: the main one says "study pack coming soon", the material shows its file; never raw text', async () => {
       const page = await open('student', `/courses/${ids.course}/activities/${ids.pdf}`);
-      await page.getByText(ES.documents.panel.mockLabel).first().waitFor();
-      assert.equal(ES.documents.panel.mockLabel, 'Resumen extractivo — sin IA generativa');
-      await shot(page, 'uc5-document-summary');
-      await follow(page, () => page.getByRole('link', { name: ES.documents.brief.create }).click(), /\/brief$/);
-      await page.getByText(ES.documents.brief.badge).first().waitFor();
-      assert.equal(ES.documents.brief.badge, 'Seleccionado del documento — no escrito por IA');
-      await shot(page, 'uc5-study-brief');
+      await page.getByTestId('document-file').getByText(ES.studyPacks.main.badge).waitFor();
+      await page.getByTestId('study-pack-coming-soon').getByText(ES.documents.panel.comingSoon).waitFor();
+      assert.equal(ES.documents.panel.comingSoon, 'Paquete de estudio próximamente');
+      assert.equal(await page.locator('[id^="segment-"]').count(), 0, 'no extracted text');
+      await shot(page, 'uc5-document-coming-soon');
       assert.deepEqual(await leaks(page, 'es'), []);
       await close(page);
+      const material = await open('student', `/courses/${ids.course}/activities/${ids.docx}`);
+      await material.getByTestId('document-file').getByRole('link', { name: new RegExp(`^${ES.documents.panel.download}`) }).waitFor();
+      assert.equal(await material.getByTestId('study-pack-coming-soon').count(), 0, 'a material has no study pack');
+      assert.equal(await material.locator('[id^="segment-"]').count(), 0, 'no extracted text');
+      await close(material);
     });
     await step('UC5. the guided tutor answers by quoting the approved document', async () => {
       const t = ES.tutor;
       const page = await open('student', `/courses/${ids.course}/activities/${ids.docx}`);
-      await page.getByText(ES.documents.panel.mockLabel).first().waitFor();
+      await page.getByTestId('document-file').waitFor();
       await follow(page, () => page.getByRole('link', { name: t.askAboutDocument }).click(), /\/tutor/);
       await page.locator('[role="log"] article').first().waitFor({ timeout: 15_000 });
       await page.getByLabel(t.question).fill('¿Qué debe tener cada paso del recorrido de matrícula?');
@@ -604,6 +610,14 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       }
     });
     await step('UC5. the student starts the study pack from the course home and sees it on the home page', async () => {
+      // AP-STUDY-07A: the PDF's own page now shows its study pack: modules with their states and Start.
+      const document = await open('student', `/courses/${ids.course}/activities/${ids.pdf}`);
+      const entry = document.getByTestId('study-pack-entry');
+      await entry.locator('[data-module]').first().waitFor();
+      await entry.getByRole('link', { name: new RegExp(`^${sp.home.start}`) }).waitFor();
+      assert.equal(await document.locator('[id^="segment-"]').count(), 0, 'no extracted text');
+      await shot(document, 'uc5-document-study-pack');
+      await close(document);
       const page = await open('student', `/courses/${ids.course}`);
       const overview = page.getByTestId('course-study-packs');
       await overview.getByRole('heading', { name: sp.home.heading }).waitFor();

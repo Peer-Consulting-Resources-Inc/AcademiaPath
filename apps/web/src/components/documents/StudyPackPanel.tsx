@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useSession } from '@/components/session/SessionProvider';
 import { useCsrfAction } from '@/components/session/useCsrfAction';
@@ -11,7 +11,7 @@ import { Button, buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { StudyPack, StudyPackEdit, StudyPackModule, StudyPackRevision, StudyPackStaffView } from '@/lib/api/types';
+import type { DocumentDetail, StudyPack, StudyPackEdit, StudyPackModule, StudyPackRevision, StudyPackStaffView } from '@/lib/api/types';
 import { segmentLabel } from './documentDisplay';
 import { StudyPackInsights } from './StudyPackInsights';
 import { StudyPackPreview } from './StudyPackPreview';
@@ -31,9 +31,21 @@ function useSourceLabel() {
 /**
  * AP-STUDY-01 staff panel on the document page: the study pack's status, quality stats, removed pages (with Restore),
  * a student preview, item edits and exclusions, rebuild, and the review flow (submit, then another person approves).
- * Every text shown is the document's own; only labels are interface wording.
+ * Every text shown is the document's own; only labels are interface wording. AP-STUDY-07A: only the section's main
+ * study document has a pack (a material offers "Make this the main study document"); a main document without a pack
+ * gets its draft built as soon as a content editor opens it; the extracted text is here, closed, to check against.
  */
-export function StudyPackPanel({ courseId, activityId }: { courseId: string; activityId: string }) {
+export function StudyPackPanel({
+  courseId,
+  activityId,
+  segments,
+  onMainChanged,
+}: {
+  courseId: string;
+  activityId: string;
+  segments: DocumentDetail['document']['segments'];
+  onMainChanged: () => void;
+}) {
   const { handleUnauthorized } = useSession();
   const { t } = useLocale();
   const s = t.studyPacks;
@@ -42,6 +54,7 @@ export function StudyPackPanel({ courseId, activityId }: { courseId: string; act
   const [building, setBuilding] = useState(false);
   const { run, pending, result } = useCsrfAction();
   const commentId = useId();
+  const autoBuilt = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -66,6 +79,23 @@ export function StudyPackPanel({ courseId, activityId }: { courseId: string; act
     setBuilding(false);
   };
   const submit = async () => apply(await run((csrf) => api.submitStudyPack(courseId, activityId, csrf), () => s.submitted));
+  const makeMain = async () => {
+    setBuilding(true);
+    const ok = apply(await run((csrf) => api.setMainStudyDocument(courseId, activityId, csrf), () => s.main.made));
+    setBuilding(false);
+    if (ok) onMainChanged();
+  };
+
+  // AP-STUDY-07A: a main study document without any pack gets its draft built when a content editor opens it (once).
+  const view = state.status === 'ready' ? state.view : null;
+  const needsBuild = view !== null && view.mainStudyDocument && !view.working && !view.live && view.permissions.edit;
+  useEffect(() => {
+    if (!needsBuild || autoBuilt.current) return;
+    autoBuilt.current = true;
+    void rebuild();
+    // rebuild only changes with the document; this runs once per opened main document without a pack.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsBuild]);
   const review = async (decision: 'approve' | 'return') => {
     const ok = apply(
       await run(
@@ -96,7 +126,35 @@ export function StudyPackPanel({ courseId, activityId }: { courseId: string; act
     );
   }
 
-  const { working, live, permissions } = state.view;
+  const { working, live, permissions, mainStudyDocument } = state.view;
+  if (!mainStudyDocument) {
+    return (
+      <Card as="section" aria-labelledby="study-pack-heading" className="space-y-4" data-testid="study-pack-panel" data-main-study-document="false">
+        <h2 id="study-pack-heading" className="text-lg font-semibold text-brand-600">
+          {s.heading}
+        </h2>
+        <p className="text-sm text-slate-700">{s.main.notMain}</p>
+        {working || live ? <p className="text-sm text-slate-600">{s.main.keptHidden}</p> : null}
+        {permissions.edit ? (
+          <div className="space-y-1">
+            <Button size="sm" onClick={() => void makeMain()} disabled={pending} aria-describedby="study-pack-main-hint">
+              {s.main.makeMain}
+            </Button>
+            <p id="study-pack-main-hint" className="text-xs text-slate-500">
+              {s.main.makeMainHint}
+            </p>
+          </div>
+        ) : null}
+        {building ? (
+          <p role="status" className="text-sm text-slate-700">
+            {s.building}
+          </p>
+        ) : null}
+        {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
+        <SourceText segments={segments} />
+      </Card>
+    );
+  }
   const editable = permissions.edit && working?.status === 'draft' && !pending;
   const edit: Edit = async (change) => {
     if (!working) return false;
@@ -140,7 +198,7 @@ export function StudyPackPanel({ courseId, activityId }: { courseId: string; act
         ) : null}
         {building ? (
           <p role="status" className="text-sm text-slate-700">
-            {s.building}
+            {autoBuilt.current && !working && !live ? s.main.autoBuilding : s.building}
           </p>
         ) : null}
         {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
@@ -254,6 +312,7 @@ export function StudyPackPanel({ courseId, activityId }: { courseId: string; act
             </section>
           </>
         ) : null}
+        <SourceText segments={segments} />
       </Card>
       {/* AP-STUDY-04: insights per module, for teaching staff and administrators once a pack is approved. */}
       {permissions.insights ? <StudyPackInsights courseId={courseId} activityId={activityId} /> : null}
@@ -712,5 +771,43 @@ function QuestionEditor({ question, editable, onEdit }: { question: StudyPackMod
         </fieldset>
       )}
     </div>
+  );
+}
+
+/**
+ * AP-STUDY-07A the document's extracted text, for staff only, closed by default: to check the study pack against the
+ * source. A tutor or study-brief location (#segment-N) opens it at that page, slide or paragraph. Plain text only.
+ */
+function SourceText({ segments }: { segments: DocumentDetail['document']['segments'] }) {
+  const { t } = useLocale();
+  const r = t.studyPacks.sourceText;
+  const details = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!/^#segment-\d+$/.test(hash) || !details.current) return;
+    details.current.open = true;
+    const target = window.document.getElementById(hash.slice(1));
+    if (target) {
+      target.scrollIntoView({ block: 'center' });
+      target.focus({ preventScroll: true });
+    }
+  }, []);
+  return (
+    <details ref={details} className="rounded-lg border border-slate-200 p-3" data-testid="study-pack-source">
+      <summary className="cursor-pointer text-sm font-medium text-slate-800">{r.show}</summary>
+      <p className="mt-2 text-xs text-slate-500">{r.intro}</p>
+      {segments.length ? (
+        <div tabIndex={0} aria-label={r.show} className="mt-3 max-h-[32rem] space-y-4 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-4">
+          {segments.map((segment) => (
+            <div key={segment.index} id={`segment-${segment.index}`} tabIndex={-1} className="scroll-mt-24 rounded focus:bg-gold-100/50">
+              <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">{segmentLabel(t, segment.kind, segment.label)}</p>
+              <p className="mt-1 text-sm break-words whitespace-pre-wrap text-slate-800">{segment.text}</p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-slate-600">{r.empty}</p>
+      )}
+    </details>
   );
 }
