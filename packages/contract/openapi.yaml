@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.58.0
+  version: 0.59.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -4364,6 +4364,227 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/content-copy/sources:
+    get:
+      operationId: listCourseCopySources
+      summary: Offerings this course's content can be copied from
+      description: |
+        AP-TERM-01. Administrators and the target course's design team only (403 otherwise; 404 when the course is not
+        visible). Every other course the caller can edit (`content.edit`; administrators: every course), offerings of
+        the same subject (course template) first, then the most recent terms first. At most 200.
+      tags:
+        - Courses
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: Possible sources.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseCopySourceList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/content-copy/preview:
+    get:
+      operationId: previewCourseCopy
+      summary: Preview copying another offering's content into this course
+      description: |
+        AP-TERM-01. Same access as the sources list; the source must be another course the caller can edit
+        (`422 COPY_SOURCE_UNAVAILABLE` otherwise, also for a course the caller cannot see; `422 COPY_SOURCE_INVALID`
+        for the course itself). Nothing is written. Counts per type, every document, and every date with its new
+        value: dates move by `shiftDays`, the difference between the two terms' start dates (in the institution's
+        time zone for assignment and announcement dates, in each event's own time zone for calendar events).
+        Announcements and calendar events are only counted (and their dates listed) when asked for. `appendRequired`
+        is true when the course already has activities: the copy then needs `append: true`.
+      tags:
+        - Courses
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - name: sourceCourseId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: announcements
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: calendarEvents
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: What the copy would create.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseCopyPreview"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/content-copy:
+    get:
+      operationId: getCourseCopy
+      summary: This course's latest content copy (to show its progress or resume it)
+      description: AP-TERM-01. Same access as the sources list. `copy` is null when content was never copied into the course.
+      tags:
+        - Courses
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: The latest copy, or null.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseCopyState"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: startCourseCopy
+      summary: Start copying another offering's content into this course
+      description: |
+        AP-TERM-01. Administrators and the target course's design team only; the source must be another course the
+        caller can edit (`422 COPY_SOURCE_UNAVAILABLE` / `COPY_SOURCE_INVALID`). Plans the copy from the source as it
+        is now and copies nothing yet: run `POST .../content-copy/batches` until the copy is `completed`.
+        `409 COPY_APPEND_REQUIRED` when the course already has activities and `append` is not true;
+        `409 COPY_IN_PROGRESS` while another copy into this course is unfinished (resume it instead);
+        `409 COURSE_ARCHIVED` for an archived course.
+
+        Copied: sections (with summaries; a source section goes into an empty section of the same title, otherwise it
+        is added after the existing ones) and their prerequisites, resource folders, lessons, links, documents (new
+        copies of the files), quizzes with their questions, assignments with their rubrics, the course's rubric
+        templates, each main-document flag, each document's study pack (its approved revision and its working draft,
+        including items the course team added), and the certificate policy (unless the course has one); optionally
+        announcements (not archived ones) and calendar events (not cancelled ones). Never copied: enrollments,
+        submissions, attempts, grades, progress, notes, flashcard states, messages, forum posts, recordings, issued
+        certificates and audit history. An item approved in the source stays approved (with its approved version);
+        anything else is copied as a draft (content waiting for review or returned too). Every copied item records the
+        item it came from.
+      tags:
+        - Courses
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CourseCopyStartRequest"
+      responses:
+        "201":
+          description: The planned copy (nothing copied yet).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseCopy"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/content-copy/batches:
+    post:
+      operationId: runCourseCopyBatch
+      summary: Copy the next items of an unfinished content copy
+      description: |
+        AP-TERM-01. Same access as starting a copy (the caller must still be able to edit the source). Copies the next
+        steps of the plan (the structure first, then one activity at a time with its documents, questions and study
+        packs, then announcements and events) within a short time budget, and returns the progress; call it again (the
+        page does, with a progress bar) until `status` is `completed`. Each step is written in one transaction together
+        with its progress, so stopping, an error or a lost request never copies an item twice: calling again resumes.
+        A document whose file is missing from storage is skipped and listed in `skipped`. The last step writes one
+        audit record, `course.content_copied`, with the counts. Calling it for a completed copy changes nothing.
+        Rate limited per person (`429`).
+      tags:
+        - Courses
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CourseCopyBatchRequest"
+      responses:
+        "200":
+          description: The copy's progress after this request.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseCopy"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
   /api/v1/courses/{id}/study-packs/in-review:
     get:
       operationId: listStudyPacksInReview
@@ -14669,6 +14890,329 @@ components:
           minimum: 1
         target:
           $ref: "#/components/schemas/StudyPackTeamTarget"
+    CourseCopyTerm:
+      type: object
+      required: [id, code, name, startsOn]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        startsOn:
+          type: string
+          format: date
+    CourseCopySource:
+      type: object
+      description: AP-TERM-01. A course whose content can be copied.
+      required: [id, code, title, status, term, sameSubject, activityCount]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        title:
+          type: string
+        status:
+          $ref: "#/components/schemas/CourseStatus"
+        term:
+          $ref: "#/components/schemas/CourseCopyTerm"
+        sameSubject:
+          type: boolean
+          description: Created from the same subject (course template) as the target course.
+        activityCount:
+          type: integer
+          minimum: 0
+    CourseCopySourceList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/CourseCopySource"
+    CourseCopyCounts:
+      type: object
+      description: AP-TERM-01. Items per type (planned in a preview; copied so far in a copy).
+      required:
+        [sections, sectionsReused, prerequisites, folders, lessons, links, documents, quizzes, questions, assignments, rubricTemplates, studyPacks, certificatePolicy, announcements, calendarEvents]
+      additionalProperties: false
+      properties:
+        sections:
+          type: integer
+          minimum: 0
+          description: Source sections (including those placed into an existing empty section of the same title).
+        sectionsReused:
+          type: integer
+          minimum: 0
+          description: Of `sections`, those placed into an existing empty section of the same title.
+        prerequisites:
+          type: integer
+          minimum: 0
+        folders:
+          type: integer
+          minimum: 0
+        lessons:
+          type: integer
+          minimum: 0
+        links:
+          type: integer
+          minimum: 0
+        documents:
+          type: integer
+          minimum: 0
+        quizzes:
+          type: integer
+          minimum: 0
+        questions:
+          type: integer
+          minimum: 0
+        assignments:
+          type: integer
+          minimum: 0
+        rubricTemplates:
+          type: integer
+          minimum: 0
+        studyPacks:
+          type: integer
+          minimum: 0
+          description: Documents whose study pack is copied.
+        certificatePolicy:
+          type: integer
+          minimum: 0
+          maximum: 1
+        announcements:
+          type: integer
+          minimum: 0
+        calendarEvents:
+          type: integer
+          minimum: 0
+    CourseCopyDocument:
+      type: object
+      required: [activityId, sectionTitle, title, fileName, format, byteSize, mainStudyDocument, approved, studyPack]
+      additionalProperties: false
+      properties:
+        activityId:
+          type: string
+          format: uuid
+          description: The source document activity.
+        sectionTitle:
+          type: string
+        title:
+          type: string
+        fileName:
+          type: string
+        format:
+          type: string
+          enum: [pdf, docx, pptx]
+        byteSize:
+          type: integer
+          minimum: 0
+          description: Bytes to copy (the working document, plus the approved one when it differs).
+        mainStudyDocument:
+          type: boolean
+        approved:
+          type: boolean
+          description: The document has an approved version (it stays approved in the copy).
+        studyPack:
+          type: string
+          enum: [approved, draft, none]
+          description: "`approved`: an approved study pack (it stays approved); `draft`: only a working draft; `none`: no pack."
+    CourseCopyDate:
+      type: object
+      required: [kind, title, from, to]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [assignment_due, assignment_late_until, announcement_publish, event_start, event_end]
+        title:
+          type: string
+          description: The assignment, announcement or event.
+        approvedVersion:
+          type: boolean
+          description: Assignment dates of the approved version, listed only when they differ from the working copy's.
+        from:
+          type: string
+          description: The source value (an instant, or a YYYY-MM-DD date for all-day events).
+        to:
+          type: string
+          description: The value in the copy.
+    CourseCopyPreview:
+      type: object
+      description: AP-TERM-01. What copying `source` into `target` would create. Nothing is written.
+      required: [source, target, shiftDays, targetActivityCount, appendRequired, counts, available, documents, dates]
+      additionalProperties: false
+      properties:
+        source:
+          type: object
+          required: [id, code, title, term]
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              format: uuid
+            code:
+              type: string
+            title:
+              type: string
+            term:
+              $ref: "#/components/schemas/CourseCopyTerm"
+        target:
+          type: object
+          required: [id, code, title, status, term]
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              format: uuid
+            code:
+              type: string
+            title:
+              type: string
+            status:
+              $ref: "#/components/schemas/CourseStatus"
+            term:
+              $ref: "#/components/schemas/CourseCopyTerm"
+        shiftDays:
+          type: integer
+          description: Days every date moves (the target term's start date minus the source term's).
+        targetActivityCount:
+          type: integer
+          minimum: 0
+        appendRequired:
+          type: boolean
+        counts:
+          $ref: "#/components/schemas/CourseCopyCounts"
+        available:
+          type: object
+          description: Announcements and calendar events the source has that can be copied (whether asked for or not).
+          required: [announcements, calendarEvents]
+          additionalProperties: false
+          properties:
+            announcements:
+              type: integer
+              minimum: 0
+            calendarEvents:
+              type: integer
+              minimum: 0
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/CourseCopyDocument"
+        dates:
+          type: array
+          items:
+            $ref: "#/components/schemas/CourseCopyDate"
+    CourseCopyStartRequest:
+      type: object
+      required: [sourceCourseId]
+      additionalProperties: false
+      properties:
+        sourceCourseId:
+          type: string
+          format: uuid
+        append:
+          type: boolean
+          default: false
+          description: Add after the existing content (required when the course already has activities).
+        announcements:
+          type: boolean
+          default: false
+        calendarEvents:
+          type: boolean
+          default: false
+    CourseCopyBatchRequest:
+      type: object
+      required: [copyId]
+      additionalProperties: false
+      properties:
+        copyId:
+          type: string
+          format: uuid
+    CourseCopy:
+      type: object
+      description: AP-TERM-01. A content copy into this course and its progress.
+      required: [id, status, source, shiftDays, options, done, total, counts, skipped, createdAt, completedAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [running, completed]
+        source:
+          type: object
+          required: [id, code, title]
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              format: uuid
+            code:
+              type: string
+            title:
+              type: string
+        shiftDays:
+          type: integer
+        options:
+          type: object
+          required: [append, announcements, calendarEvents]
+          additionalProperties: false
+          properties:
+            append:
+              type: boolean
+            announcements:
+              type: boolean
+            calendarEvents:
+              type: boolean
+        done:
+          type: integer
+          minimum: 0
+          description: Steps done.
+        total:
+          type: integer
+          minimum: 1
+          description: Steps planned.
+        counts:
+          $ref: "#/components/schemas/CourseCopyCounts"
+        skipped:
+          type: array
+          description: Items that could not be copied.
+          items:
+            type: object
+            required: [title, reason]
+            additionalProperties: false
+            properties:
+              title:
+                type: string
+              reason:
+                type: string
+                enum: [FILE_MISSING, SOURCE_REMOVED]
+                description: "`FILE_MISSING`: a document's file is not in storage; `SOURCE_REMOVED`: the activity was deleted from the source after the copy started."
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: [string, "null"]
+          format: date-time
+    CourseCopyState:
+      type: object
+      required: [copy]
+      additionalProperties: false
+      properties:
+        copy:
+          oneOf:
+            - $ref: "#/components/schemas/CourseCopy"
+            - type: "null"
     StudyPackInReviewList:
       type: object
       required: [items]
@@ -18011,6 +18555,7 @@ components:
         - conversation.locked
         - conversation.unlocked
         - course.archive_exported
+        - course.content_copied
         - course.created
         - course.email_recipients_listed
         - course.exported

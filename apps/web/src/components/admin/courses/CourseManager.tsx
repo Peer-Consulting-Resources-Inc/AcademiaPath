@@ -13,6 +13,7 @@ import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { CourseContentCopy } from '@/components/courses/CourseContentCopy';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SelectField, TextField } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -99,6 +100,10 @@ function ManagerContent({ courseId }: { courseId: string }) {
         <StatusCard data={data} onChanged={reload} />
         <DetailsForm data={data} onSaved={reload} />
       </div>
+      {/* AP-TERM-01: copy another offering's content into this one (a new term's offering usually starts empty). */}
+      <Card as="section" className="space-y-2" data-testid="manage-course-copy">
+        <CourseContentCopy courseId={data.course.id} published={data.course.status === 'published'} onCopied={reload} />
+      </Card>
       <SectionsCard courseId={data.course.id} sections={data.sections} onChanged={reload} />
       <PrerequisitesCard key={data.sections.map((section) => section.id).join()} courseId={data.course.id} sections={data.sections} />
       <RosterCard courseId={data.course.id} counts={data.enrollmentCounts} onChanged={reload} />

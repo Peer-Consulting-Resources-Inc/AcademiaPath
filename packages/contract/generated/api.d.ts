@@ -2197,6 +2197,121 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}/content-copy/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Offerings this course's content can be copied from
+         * @description AP-TERM-01. Administrators and the target course's design team only (403 otherwise; 404 when the course is not
+         *     visible). Every other course the caller can edit (`content.edit`; administrators: every course), offerings of
+         *     the same subject (course template) first, then the most recent terms first. At most 200.
+         */
+        get: operations["listCourseCopySources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/content-copy/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview copying another offering's content into this course
+         * @description AP-TERM-01. Same access as the sources list; the source must be another course the caller can edit
+         *     (`422 COPY_SOURCE_UNAVAILABLE` otherwise, also for a course the caller cannot see; `422 COPY_SOURCE_INVALID`
+         *     for the course itself). Nothing is written. Counts per type, every document, and every date with its new
+         *     value: dates move by `shiftDays`, the difference between the two terms' start dates (in the institution's
+         *     time zone for assignment and announcement dates, in each event's own time zone for calendar events).
+         *     Announcements and calendar events are only counted (and their dates listed) when asked for. `appendRequired`
+         *     is true when the course already has activities: the copy then needs `append: true`.
+         */
+        get: operations["previewCourseCopy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/content-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * This course's latest content copy (to show its progress or resume it)
+         * @description AP-TERM-01. Same access as the sources list. `copy` is null when content was never copied into the course.
+         */
+        get: operations["getCourseCopy"];
+        put?: never;
+        /**
+         * Start copying another offering's content into this course
+         * @description AP-TERM-01. Administrators and the target course's design team only; the source must be another course the
+         *     caller can edit (`422 COPY_SOURCE_UNAVAILABLE` / `COPY_SOURCE_INVALID`). Plans the copy from the source as it
+         *     is now and copies nothing yet: run `POST .../content-copy/batches` until the copy is `completed`.
+         *     `409 COPY_APPEND_REQUIRED` when the course already has activities and `append` is not true;
+         *     `409 COPY_IN_PROGRESS` while another copy into this course is unfinished (resume it instead);
+         *     `409 COURSE_ARCHIVED` for an archived course.
+         *
+         *     Copied: sections (with summaries; a source section goes into an empty section of the same title, otherwise it
+         *     is added after the existing ones) and their prerequisites, resource folders, lessons, links, documents (new
+         *     copies of the files), quizzes with their questions, assignments with their rubrics, the course's rubric
+         *     templates, each main-document flag, each document's study pack (its approved revision and its working draft,
+         *     including items the course team added), and the certificate policy (unless the course has one); optionally
+         *     announcements (not archived ones) and calendar events (not cancelled ones). Never copied: enrollments,
+         *     submissions, attempts, grades, progress, notes, flashcard states, messages, forum posts, recordings, issued
+         *     certificates and audit history. An item approved in the source stays approved (with its approved version);
+         *     anything else is copied as a draft (content waiting for review or returned too). Every copied item records the
+         *     item it came from.
+         */
+        post: operations["startCourseCopy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/content-copy/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy the next items of an unfinished content copy
+         * @description AP-TERM-01. Same access as starting a copy (the caller must still be able to edit the source). Copies the next
+         *     steps of the plan (the structure first, then one activity at a time with its documents, questions and study
+         *     packs, then announcements and events) within a short time budget, and returns the progress; call it again (the
+         *     page does, with a progress bar) until `status` is `completed`. Each step is written in one transaction together
+         *     with its progress, so stopping, an error or a lost request never copies an item twice: calling again resumes.
+         *     A document whose file is missing from storage is skipped and listed in `skipped`. The last step writes one
+         *     audit record, `course.content_copied`, with the counts. Calling it for a completed copy changes nothing.
+         *     Rate limited per person (`429`).
+         */
+        post: operations["runCourseCopyBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/study-packs/in-review": {
         parameters: {
             query?: never;
@@ -7450,6 +7565,171 @@ export interface components {
             revision: number;
             target: components["schemas"]["StudyPackTeamTarget"];
         };
+        CourseCopyTerm: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            /** Format: date */
+            startsOn: string;
+        };
+        /** @description AP-TERM-01. A course whose content can be copied. */
+        CourseCopySource: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            title: string;
+            status: components["schemas"]["CourseStatus"];
+            term: components["schemas"]["CourseCopyTerm"];
+            /** @description Created from the same subject (course template) as the target course. */
+            sameSubject: boolean;
+            activityCount: number;
+        };
+        CourseCopySourceList: {
+            items: components["schemas"]["CourseCopySource"][];
+        };
+        /** @description AP-TERM-01. Items per type (planned in a preview; copied so far in a copy). */
+        CourseCopyCounts: {
+            /** @description Source sections (including those placed into an existing empty section of the same title). */
+            sections: number;
+            /** @description Of `sections`, those placed into an existing empty section of the same title. */
+            sectionsReused: number;
+            prerequisites: number;
+            folders: number;
+            lessons: number;
+            links: number;
+            documents: number;
+            quizzes: number;
+            questions: number;
+            assignments: number;
+            rubricTemplates: number;
+            /** @description Documents whose study pack is copied. */
+            studyPacks: number;
+            certificatePolicy: number;
+            announcements: number;
+            calendarEvents: number;
+        };
+        CourseCopyDocument: {
+            /**
+             * Format: uuid
+             * @description The source document activity.
+             */
+            activityId: string;
+            sectionTitle: string;
+            title: string;
+            fileName: string;
+            /** @enum {string} */
+            format: "pdf" | "docx" | "pptx";
+            /** @description Bytes to copy (the working document, plus the approved one when it differs). */
+            byteSize: number;
+            mainStudyDocument: boolean;
+            /** @description The document has an approved version (it stays approved in the copy). */
+            approved: boolean;
+            /**
+             * @description `approved`: an approved study pack (it stays approved); `draft`: only a working draft; `none`: no pack.
+             * @enum {string}
+             */
+            studyPack: "approved" | "draft" | "none";
+        };
+        CourseCopyDate: {
+            /** @enum {string} */
+            kind: "assignment_due" | "assignment_late_until" | "announcement_publish" | "event_start" | "event_end";
+            /** @description The assignment, announcement or event. */
+            title: string;
+            /** @description Assignment dates of the approved version, listed only when they differ from the working copy's. */
+            approvedVersion?: boolean;
+            /** @description The source value (an instant, or a YYYY-MM-DD date for all-day events). */
+            from: string;
+            /** @description The value in the copy. */
+            to: string;
+        };
+        /** @description AP-TERM-01. What copying `source` into `target` would create. Nothing is written. */
+        CourseCopyPreview: {
+            source: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                title: string;
+                term: components["schemas"]["CourseCopyTerm"];
+            };
+            target: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                title: string;
+                status: components["schemas"]["CourseStatus"];
+                term: components["schemas"]["CourseCopyTerm"];
+            };
+            /** @description Days every date moves (the target term's start date minus the source term's). */
+            shiftDays: number;
+            targetActivityCount: number;
+            appendRequired: boolean;
+            counts: components["schemas"]["CourseCopyCounts"];
+            /** @description Announcements and calendar events the source has that can be copied (whether asked for or not). */
+            available: {
+                announcements: number;
+                calendarEvents: number;
+            };
+            documents: components["schemas"]["CourseCopyDocument"][];
+            dates: components["schemas"]["CourseCopyDate"][];
+        };
+        CourseCopyStartRequest: {
+            /** Format: uuid */
+            sourceCourseId: string;
+            /**
+             * @description Add after the existing content (required when the course already has activities).
+             * @default false
+             */
+            append: boolean;
+            /** @default false */
+            announcements: boolean;
+            /** @default false */
+            calendarEvents: boolean;
+        };
+        CourseCopyBatchRequest: {
+            /** Format: uuid */
+            copyId: string;
+        };
+        /** @description AP-TERM-01. A content copy into this course and its progress. */
+        CourseCopy: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "running" | "completed";
+            source: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                title: string;
+            };
+            shiftDays: number;
+            options: {
+                append: boolean;
+                announcements: boolean;
+                calendarEvents: boolean;
+            };
+            /** @description Steps done. */
+            done: number;
+            /** @description Steps planned. */
+            total: number;
+            counts: components["schemas"]["CourseCopyCounts"];
+            /** @description Items that could not be copied. */
+            skipped: {
+                title: string;
+                /**
+                 * @description `FILE_MISSING`: a document's file is not in storage; `SOURCE_REMOVED`: the activity was deleted from the source after the copy started.
+                 * @enum {string}
+                 */
+                reason: "FILE_MISSING" | "SOURCE_REMOVED";
+            }[];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            completedAt: string | null;
+        };
+        CourseCopyState: {
+            copy: components["schemas"]["CourseCopy"] | null;
+        };
         StudyPackInReviewList: {
             items: {
                 /** Format: uuid */
@@ -9081,7 +9361,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "message.hidden" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "message.hidden" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -13942,6 +14222,159 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    listCourseCopySources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Possible sources. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseCopySourceList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    previewCourseCopy: {
+        parameters: {
+            query: {
+                sourceCourseId: string;
+                announcements?: boolean;
+                calendarEvents?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the copy would create. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseCopyPreview"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    getCourseCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest copy, or null. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseCopyState"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    startCourseCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourseCopyStartRequest"];
+            };
+        };
+        responses: {
+            /** @description The planned copy (nothing copied yet). */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseCopy"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    runCourseCopyBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourseCopyBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The copy's progress after this request. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseCopy"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     listStudyPacksInReview: {

@@ -34,6 +34,7 @@ export const AUDIT_ACTIONS = [
   'conversation.locked',
   'conversation.unlocked',
   'course.archive_exported',
+  'course.content_copied',
   'course.created',
   'course.email_recipients_listed',
   'course.exported',

@@ -25,6 +25,7 @@ import { CourseArchiveButton, CourseExportButton, menuRowClass, type CourseActio
 import { CourseActionsMenu } from '@/components/courses/CourseActionsMenu';
 import { CourseStudyPacks } from '@/components/study/CourseStudyPacks';
 import { SyllabusStructure } from '@/components/syllabus/SyllabusStructure';
+import { CourseContentCopy } from '@/components/courses/CourseContentCopy';
 import { CourseHomeAnnouncements } from '@/components/communications/CourseHomeAnnouncements';
 
 /** Upper bound on pages fetched per list (100 items per page). */
@@ -370,6 +371,19 @@ function CourseDetailContent({ courseId, user }: { courseId: string; user: Curre
         {abilities.edit ? (
           <div className="mt-3">
             <SyllabusStructure target={{ kind: 'course', courseId: course.id }} published={course.status === 'published'} onApplied={refreshSections} />
+          </div>
+        ) : null}
+        {/* AP-TERM-01: administrators and the design team copy another offering's content (the API enforces it). */}
+        {abilities.review ? (
+          <div className="mt-3">
+            <CourseContentCopy
+              courseId={course.id}
+              published={course.status === 'published'}
+              onCopied={async () => {
+                await refreshSections();
+                await refreshActivities();
+              }}
+            />
           </div>
         ) : null}
         {sections.length === 0 ? (

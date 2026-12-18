@@ -19,3 +19,4 @@ export * from './forums.js';
 export * from './rubrics.js';
 export * from './analytics.js';
 export * from './integrations.js';
+export * from './course-copies.js';

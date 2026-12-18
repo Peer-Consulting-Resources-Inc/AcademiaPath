@@ -116,7 +116,7 @@ export const documentStorageIntents = pgTable(
   {
     id: primaryId(),
     storageKey: uuid('storage_key').notNull().unique(),
-    /** What wrote the file: `archive_import` or `document_upload`. */
+    /** What wrote the file: `archive_import`, `document_upload` or (AP-TERM-01) `course_copy`. */
     operation: text('operation').notNull(),
     /** Groups the files of one operation (one archive import, or one upload). */
     operationId: uuid('operation_id').notNull(),
@@ -132,7 +132,7 @@ export const documentStorageIntents = pgTable(
   (t) => [
     index('document_storage_intents_lease_idx').on(t.leaseExpiresAt),
     index('document_storage_intents_operation_idx').on(t.operationId),
-    check('document_storage_intents_operation_check', sql`${t.operation} IN ('archive_import', 'document_upload')`),
+    check('document_storage_intents_operation_check', sql`${t.operation} IN ('archive_import', 'document_upload', 'course_copy')`),
     check('document_storage_intents_attempts_check', sql`${t.attempts} >= 0`),
   ],
 );
