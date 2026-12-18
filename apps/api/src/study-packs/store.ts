@@ -2,10 +2,13 @@
  * AP-STUDY-01 study pack revisions. One activity has at most one working revision (draft, submitted or failed) and at
  * most one approved revision (the live pack students see); older ones are superseded and kept.
  */
-import { and, eq, inArray, max } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, max } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { studyPacks } from '../db/schema/index.js';
 import type { BuildOutcome } from './build.js';
+import { FAILURE_MESSAGES } from './generator.js';
+import { carryOverTeamItems } from './team.js';
+import { PACK_LIMITS } from './types.js';
 
 export type StudyPackRow = typeof studyPacks.$inferSelect;
 type Executor = Pick<Database, 'select' | 'insert' | 'update'>;
@@ -28,13 +31,33 @@ export async function packRevisions(executor: Executor, activityId: string, lock
   return { working: working ?? null, live: live ?? null };
 }
 
-/** Stores a build outcome as the next revision of the activity: a draft with its pack, or a failed revision. */
+/**
+ * Stores a build outcome as the next revision of the activity: a draft with its pack, or a failed revision. AP-STUDY-07B:
+ * a successful build keeps the items the course team added to the latest revision that has a pack (see
+ * study-packs/team.ts); a pack that the carried items would take over the size cap is stored as failed (`too_large`).
+ */
 export async function insertRevision(
   tx: Executor,
   values: { activityId: string; documentId: string; outcome: BuildOutcome; restoredPages: number[]; userId: string },
 ): Promise<StudyPackRow> {
   const [{ last } = { last: null }] = await tx.select({ last: max(studyPacks.revision) }).from(studyPacks).where(eq(studyPacks.activityId, values.activityId));
-  const { outcome } = values;
+  let outcome = values.outcome;
+  if (outcome.ok) {
+    const [previous] = await tx
+      .select({ pack: studyPacks.pack })
+      .from(studyPacks)
+      .where(and(eq(studyPacks.activityId, values.activityId), isNotNull(studyPacks.pack)))
+      .orderBy(desc(studyPacks.revision))
+      .limit(1);
+    const pack = carryOverTeamItems(previous?.pack ?? null, outcome.pack);
+    if (pack !== outcome.pack) {
+      const bytes = Buffer.byteLength(JSON.stringify(pack));
+      outcome =
+        bytes > PACK_LIMITS.maxBytes
+          ? { ok: false, code: 'too_large', message: FAILURE_MESSAGES.too_large, buildMs: outcome.buildMs, generator: outcome.generator, generatorVersion: outcome.generatorVersion }
+          : { ...outcome, pack, bytes };
+    }
+  }
   const [row] = await tx
     .insert(studyPacks)
     .values({

@@ -39,6 +39,16 @@ const HEADING_START = new RegExp(`^${HEADING_AT.source}`, 'iu');
 /** The syllabus's own parts, shown as "not used" (EN/ES), as a whole line or followed by ": text". */
 const PART_TITLE =
   /^(introduction|overview|course overview|course description|description|summary|target audience|audience|who should attend|who is this course for|prerequisites|requirements|certification|certificate|exam|examination|exam format|assessment|evaluation|grading|objectives|course objectives|learning objectives|learning outcomes|methodology|duration|schedule|materials|bibliography|references|resources|contact|introducci[oó]n|presentaci[oó]n|descripci[oó]n|descripci[oó]n del curso|sumilla|resumen|p[uú]blico objetivo|dirigido a|a qui[eé]n va dirigido|requisitos|requisitos previos|prerrequisitos|certificaci[oó]n|certificado|examen|formato del examen|evaluaci[oó]n|sistema de evaluaci[oó]n|calificaci[oó]n|objetivos|objetivos del curso|objetivos de aprendizaje|competencias|metodolog[ií]a|duraci[oó]n|horario|materiales|bibliograf[ií]a|referencias|recursos|contacto)\s*(?::\s*(.*))?$/iu;
+/**
+ * AP-STUDY-07B: info-box lines of a course sheet ("Duration: 24 hours", "Precio: S/ 450"): neither topics nor parts of
+ * the syllabus, so they are dropped (EN/ES labels; a bullet before the label is allowed).
+ */
+const INFO_BOX =
+  /^(?:[•▪◦●■‣·∙–—-]\s*)?(?:type of course|course type|certification code|certificate code|exam code|duration|total duration|price|cost|fee|language|languages|level|modality|delivery|format|tipo de curso|c[oó]digo de certificaci[oó]n|c[oó]digo del examen|duraci[oó]n|duraci[oó]n total|precio|costo|inversi[oó]n|idioma|idiomas|nivel|modalidad)\s*:\s*\S.{0,80}$/iu;
+/** "vs." between two parts of one topic ("Supervised vs. unsupervised"): never a sentence end. */
+const VERSUS_DOT = /\b(vs|Vs|VS)\.\s+/g;
+const VERSUS_MARK = '\u2060';
+
 /** Words that keep a title or a topic going ("Introduction to …", "Preparación de …"). */
 const CONNECTOR = new Set('a an the of and or to in on for with from by at as de del la las el los y o u e en con para por al un una sus su'.split(' '));
 const ROMAN: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100 };
@@ -76,10 +86,13 @@ export function splitTitle(text: string): { title: string; rest: string } {
  */
 export function splitTopics(text: string): string[] {
   const out: string[] = [];
-  for (const sentence of sentences(text)) {
+  // AP-STUDY-07B: never split at "vs." (as a sentence end or before a capitalised word).
+  const protectedText = text.replace(VERSUS_DOT, (_match, word: string) => `${word}${VERSUS_MARK} `);
+  for (const sentence of sentences(protectedText)) {
     let words = sentence.split(/\s+/).filter(Boolean);
     for (let index = 3; index <= words.length - 3; index += 1) {
       const before = words[index - 1]!;
+      if (/^(?:vs\u2060?|versus)$/i.test(before)) continue;
       if (!capitalised(words[index]!) || !lowercase(before) || isConnector(before) || /[,;:]$/.test(before)) continue;
       out.push(words.slice(0, index).join(' '));
       words = words.slice(index);
@@ -87,7 +100,7 @@ export function splitTopics(text: string): string[] {
     }
     if (words.length) out.push(words.join(' '));
   }
-  return out.map((topic) => topic.trim()).filter(Boolean);
+  return out.map((topic) => topic.replaceAll(VERSUS_MARK, '.').trim()).filter(Boolean);
 }
 
 type Chunk =
@@ -133,7 +146,7 @@ export function detectSyllabus(segments: DocumentSegment[], structure: DocumentS
   const lines = linesOf(segments, structure);
   const pages = new Set(lines.map((line) => line.segment.index));
   const repeated = repeatedEdgeLines(lines, segments.some((segment) => segment.kind !== 'paragraph') ? pages.size : 0);
-  const kept = lines.filter((line) => !(line.segment.kind !== 'paragraph' && positionNoise(line, repeated)) && !lineNoise(line.text));
+  const kept = lines.filter((line) => !(line.segment.kind !== 'paragraph' && positionNoise(line, repeated)) && !lineNoise(line.text) && !INFO_BOX.test(line.text.trim()));
   const chunks = kept.flatMap((line) => chunksOf(line.text, sourceOf(line.segment)));
   const levels = chunks.filter((chunk) => chunk.type === 'heading').map((chunk) => chunk.level);
   const top = levels.length ? Math.min(...levels) : 0;

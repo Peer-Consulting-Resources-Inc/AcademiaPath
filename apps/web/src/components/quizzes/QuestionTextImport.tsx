@@ -18,9 +18,23 @@ const MAX_BYTES = 1024 * 1024;
  * AP-QUIZ-02: import questions from Aiken text or CSV into this quiz's working copy. The browser only reads the file
  * (UTF-8, or Windows-1252 with a notice, as in AP-FIX-02) and shows what the API returns: the API parses, validates,
  * checks permissions and stores the questions all-or-nothing. The preview (with answer keys) is staff-only, like the
- * question bank above it.
+ * question bank above it. AP-STUDY-07B: `send` imports elsewhere (a study pack draft) with the same preview → apply.
  */
-export function QuestionTextImport({ courseId, quizId, onImported }: { courseId: string; quizId: string; onImported: () => Promise<void> }) {
+export function QuestionTextImport({
+  courseId,
+  quizId,
+  send,
+  hint,
+  onImported,
+}: {
+  courseId: string;
+  quizId?: string;
+  send?: (body: ImportFormat, csrfToken: string) => Promise<QuestionTextImportResult>;
+  /** Replaces the default hint (what the questions go into). */
+  hint?: string;
+  onImported: () => Promise<void>;
+}) {
+  const importText = (body: ImportFormat, csrf: string) => (send ? send(body, csrf) : api.importQuizQuestionsFromText(courseId, quizId!, body, csrf));
   const { t } = useLocale();
   const m = t.questionImport;
   const previewAction = useCsrfAction();
@@ -57,14 +71,14 @@ export function QuestionTextImport({ courseId, quizId, onImported }: { courseId:
     if (!text.trim() || tooLarge) return;
     applyAction.clearResult();
     const sent = { text, format, encoding: fileName ? encoding : ('utf-8' as CsvEncoding) };
-    const result = await previewAction.run((csrf) => api.importQuizQuestionsFromText(courseId, quizId, { mode: 'preview', format: sent.format, text: sent.text }, csrf));
+    const result = await previewAction.run((csrf) => importText({ mode: 'preview', format: sent.format, text: sent.text }, csrf));
     setReport(result ? { ...sent, result } : null);
   };
 
   const apply = async () => {
     if (!report) return;
     const result = await applyAction.run(
-      (csrf) => api.importQuizQuestionsFromText(courseId, quizId, { mode: 'apply', format: report.format, text: report.text }, csrf),
+      (csrf) => importText({ mode: 'apply', format: report.format, text: report.text }, csrf),
       (value) => m.applied(value.summary.valid),
     );
     if (result) {
@@ -90,7 +104,7 @@ export function QuestionTextImport({ courseId, quizId, onImported }: { courseId:
       <h3 id="text-import-heading" className="font-semibold text-slate-900">
         {m.heading}
       </h3>
-      <p className="text-sm text-slate-600">{m.hint}</p>
+      <p className="text-sm text-slate-600">{hint ?? m.hint}</p>
       <details className="rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
         <summary className="cursor-pointer font-medium text-slate-900">{m.help}</summary>
         <div className="mt-2 space-y-3">

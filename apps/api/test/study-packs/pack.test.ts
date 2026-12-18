@@ -267,13 +267,13 @@ describe('rules-v1 packs (synthetic 200-page handbook)', () => {
       for (const entry of module.keyTerms) {
         assert.ok(fromDocument(entry.quote), entry.quote);
         assert.ok(fold(entry.quote).includes(fold(entry.definition).replace(/\.$/, '')), entry.definition);
-        assert.ok(kept.has(entry.source.page!));
+        assert.ok(kept.has(entry.source!.page!));
       }
       for (const card of module.flashcards) assert.ok(fromDocument(card.front) && fromDocument(card.back), card.front);
       for (const question of module.questions) {
         assert.ok(fromDocument(question.prompt), question.prompt);
         for (const option of question.options) assert.ok(fromDocument(option), option);
-        for (const explanation of question.explanations) assert.ok(fromDocument(explanation.quote) && kept.has(explanation.source.page!));
+        for (const explanation of question.explanations) assert.ok(fromDocument(explanation.quote) && kept.has(explanation.source!.page!));
       }
     }
   });

@@ -45,6 +45,8 @@ type Code =
   | 'INVALID_TYPE'
   | 'INVALID_CORRECT'
   | 'INVALID_POINTS'
+  | 'NEEDS_FOUR_OPTIONS'
+  | 'NEEDS_ONE_ANSWER'
   | 'NO_QUESTIONS'
   | 'HEADER_INVALID'
   | 'UNKNOWN_COLUMN';
@@ -97,6 +99,8 @@ const en = {
     INVALID_TYPE: 'The type must be single_choice, multiple_choice or true_false.',
     INVALID_CORRECT: 'The correct value is not valid for this type (one letter; letters separated by commas for multiple_choice; true or false).',
     INVALID_POINTS: 'Points must be a whole number from 1 to 100.',
+    NEEDS_FOUR_OPTIONS: 'A study pack question needs exactly four different options (true/false questions cannot be used).',
+    NEEDS_ONE_ANSWER: 'A study pack question has exactly one correct answer.',
     NO_QUESTIONS: 'No questions were found.',
     HEADER_INVALID: 'The header row needs the columns type, question and correct, each once.',
     UNKNOWN_COLUMN: 'Unknown column. Questions have no feedback field; use type, question, option_a to option_f, correct and points.',
@@ -153,6 +157,8 @@ const es: QuestionImportMessages = {
     INVALID_TYPE: 'El tipo debe ser single_choice, multiple_choice o true_false.',
     INVALID_CORRECT: 'El valor de correct no es válido para este tipo (una letra; letras separadas por comas para multiple_choice; verdadero o falso).',
     INVALID_POINTS: 'Los puntos deben ser un número entero del 1 al 100.',
+    NEEDS_FOUR_OPTIONS: 'Una pregunta del paquete de estudio necesita exactamente cuatro opciones distintas (no se pueden usar preguntas de verdadero o falso).',
+    NEEDS_ONE_ANSWER: 'Una pregunta del paquete de estudio tiene exactamente una respuesta correcta.',
     NO_QUESTIONS: 'No se encontraron preguntas.',
     HEADER_INVALID: 'La fila de encabezado necesita las columnas type, question y correct, una vez cada una.',
     UNKNOWN_COLUMN: 'Columna desconocida. Las preguntas no tienen campo de retroalimentación; usa type, question, option_a a option_f, correct y points.',

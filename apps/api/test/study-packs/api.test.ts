@@ -286,7 +286,7 @@ describe('study packs API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
     const miss = expectStatus(await call('student', 'POST', url, { payload: { choice: wrong } }), 200);
     assert.deepEqual(miss, { questionId: question.id, correct: false, correctIndex: question.correct, explanations: question.explanations });
     assert.equal(miss.explanations.length, 4);
-    assert.ok(miss.explanations.every((explanation: { quote: string; source: { page: number | null } }) => explanation.quote.length > 0 && (explanation.source.page ?? 0) > 0));
+    assert.ok(miss.explanations.every((explanation: { quote: string; source: { page: number | null } | null }) => explanation.quote.length > 0 && (explanation.source?.page ?? 0) > 0));
     assert.equal(expectStatus(await call('student', 'POST', url, { payload: { choice: question.correct } }), 200).correct, true);
     expectProblem(await call('student', 'POST', `${pack()}/student/questions/${ids.excludedQuestion}/check`, { payload: { choice: 0 } }), 404, 'NOT_FOUND');
     expectProblem(await call('student', 'POST', url, { payload: { choice: 4 } }), 400, 'VALIDATION_ERROR');

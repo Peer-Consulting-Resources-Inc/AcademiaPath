@@ -19,7 +19,7 @@ import { Breadcrumbs } from '@/components/ui/PageHeader';
 import { CourseEmblem, HeritageBanner } from '@/components/layout/Heritage';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { Activity, ActivityProgress, Course, CourseProgress, CurrentUser, ResourceFolder, Section } from '@/lib/api/types';
+import type { Activity, ActivityProgress, Course, CourseProgress, CurrentUser, ResourceFolder, Section, StudyPackInReviewList } from '@/lib/api/types';
 import { LocalizedCourseStatusBadge as CourseStatusBadge } from '@/components/courses/LocalizedCourseStatusBadge';
 import { CourseArchiveButton, CourseExportButton, menuRowClass, type CourseActionTone } from '@/components/courses/CourseExportButton';
 import { CourseActionsMenu } from '@/components/courses/CourseActionsMenu';
@@ -157,6 +157,23 @@ function CourseDetailContent({ courseId, user }: { courseId: string; user: Curre
       if (isApiError(error, 401)) handleUnauthorized();
     }
   }, [courseId, state, handleUnauthorized]);
+
+  // AP-STUDY-07B: study packs waiting for review, for reviewers (shown with the content waiting for review).
+  const [packsInReview, setPacksInReview] = useState<StudyPackInReviewList['items']>([]);
+  const canReview = state.status === 'ready' && contentAbilities(user, state.course.viewerRole).review;
+  useEffect(() => {
+    if (!canReview) return;
+    let active = true;
+    api.studyPacksInReview(courseId).then(
+      (list) => active && setPacksInReview(list.items),
+      (error: unknown) => {
+        if (isApiError(error, 401)) handleUnauthorized();
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [canReview, courseId, handleUnauthorized]);
 
   const backLink = (
     <Link href="/dashboard" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
@@ -315,7 +332,7 @@ function CourseDetailContent({ courseId, user }: { courseId: string; user: Curre
           <h2 id="review-queue-heading" className="text-lg font-semibold text-brand-600">
             {t.courses.waitingForReview}
           </h2>
-          {waitingForReview.length ? (
+          {waitingForReview.length || packsInReview.length ? (
             <ul className="mt-3 space-y-2">
               {waitingForReview.map(({ activity, section }) => (
                 <li key={activity.id} className="text-sm">
@@ -323,6 +340,15 @@ function CourseDetailContent({ courseId, user }: { courseId: string; user: Curre
                     {activity.title}
                   </Link>
                   <span className="text-slate-500"> · {section.title}</span>
+                </li>
+              ))}
+              {/* AP-STUDY-07B: a study pack in review opens its document, where the review happens. */}
+              {packsInReview.map((pack) => (
+                <li key={`pack-${pack.activityId}`} className="text-sm" data-study-pack-in-review={pack.activityId}>
+                  <Link href={lessonHref(course.id, pack.activityId)} className="font-medium text-brand-700 hover:underline">
+                    {t.courses.studyPackInReview(pack.title)}
+                  </Link>
+                  <span className="text-slate-500"> · {pack.sectionTitle}</span>
                 </li>
               ))}
             </ul>
@@ -343,7 +369,7 @@ function CourseDetailContent({ courseId, user }: { courseId: string; user: Curre
         </h2>
         {abilities.edit ? (
           <div className="mt-3">
-            <SyllabusStructure target={{ kind: 'course', courseId: course.id }} onApplied={refreshSections} />
+            <SyllabusStructure target={{ kind: 'course', courseId: course.id }} published={course.status === 'published'} onApplied={refreshSections} />
           </div>
         ) : null}
         {sections.length === 0 ? (

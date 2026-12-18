@@ -58,6 +58,11 @@ export type StudyPackOverviewStatus = Schemas['StudyPackOverviewStatus'];
 export type StudyPackOverviewRow = Schemas['StudyPackOverviewRow'];
 export type StudyPackOverviewPage = Schemas['StudyPackOverviewPage'];
 export type StudyPackBatchResult = Schemas['StudyPackBatchResult'];
+// AP-STUDY-07B course-team terms and questions.
+export type StudyPackTeamTermRequest = Schemas['StudyPackTeamTermRequest'];
+export type StudyPackTeamQuestionRequest = Schemas['StudyPackTeamQuestionRequest'];
+export type StudyPackUnplacedItem = Schemas['StudyPackUnplacedItem'];
+export type StudyPackInReviewList = Schemas['StudyPackInReviewList'];
 export type LoginResponse = Schemas['LoginResponse'];
 export type MeResponse = Schemas['MeResponse'];
 export type CsrfTokenResponse = Schemas['CsrfTokenResponse'];

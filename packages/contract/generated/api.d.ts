@@ -1871,9 +1871,107 @@ export interface paths {
          *     revision's restored pages are kept. A failed build is stored as a `failed` revision with its reason and
          *     never affects the document. The approved revision stays live. Rate limited per person (`429`). Audited as
          *     `study_pack.regenerated`. AP-STUDY-07A: only the section's main study document gets a study pack; for any other
-         *     document this answers `409 STUDY_PACK_NOT_MAIN_DOCUMENT`.
+         *     document this answers `409 STUDY_PACK_NOT_MAIN_DOCUMENT`. AP-STUDY-07B: every build keeps the items the course
+         *     team added to the latest revision: each goes to the module with the same number, else the same title, else to
+         *     `unplaced`; the mock-exam bank stays as it was.
          */
         post: operations["buildStudyPack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a key term written by the course team to the draft study pack
+         * @description AP-STUDY-07B. Requires `content.edit` or the administrator role. Only a `draft` working revision changes
+         *     (`409 STUDY_PACK_NOT_EDITABLE`; `409 STUDY_PACK_STALE` when `revision` is not the current draft). The term (with
+         *     its definition and an optional page of the document) joins the chosen module with two flashcards (term → definition,
+         *     definition → term). It is marked "added by the course team", reaches students only through the usual review,
+         *     and is kept when the pack is rebuilt (see the rebuild rule in `POST .../study-pack/build`). Audited as
+         *     `study_pack.edited` (ids only, never text).
+         */
+        post: operations["addStudyPackTerm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a multiple-choice question written by the course team to the draft study pack
+         * @description AP-STUDY-07B. Requires `content.edit` or the administrator role; drafts only (as for terms). Four different
+         *     options, the correct one and an optional explanation per option. `target` is a module id (the question joins that
+         *     module's questions and practice tests: a module with 5 or more questions gets a practice test) or `exam` (the
+         *     mock-exam bank only). Marked "added by the course team"; never filtered by the rules that check generated
+         *     questions. Audited as `study_pack.edited`.
+         */
+        post: operations["addStudyPackQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/questions/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import course-team questions from Aiken or CSV text into the draft study pack
+         * @description AP-STUDY-07B. Requires `content.edit` or the administrator role; drafts only. The Aiken and CSV rules of quiz
+         *     imports (AP-QUIZ-02) apply, and a study pack question must also have exactly four options and one correct answer
+         *     (`NEEDS_FOUR_OPTIONS`, `NEEDS_ONE_ANSWER`). `preview` parses and reports every question and error (with its line)
+         *     and changes nothing. `apply` (with the draft's `revision`) is all-or-nothing: any error refuses the whole text
+         *     (`422 QUESTION_IMPORT_HAS_ERRORS`); otherwise every question joins `target` (a module or `exam`), marked "added by
+         *     the course team". Audited as `study_pack.edited` with counts only.
+         */
+        post: operations["importStudyPackQuestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/unplaced/{itemId}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move an unplaced course-team item to a module (or a question to the mock-exam bank)
+         * @description AP-STUDY-07B. Requires `content.edit` or the administrator role; drafts only. After a rebuild, team-added items
+         *     whose module is gone wait in `unplaced`; this places one in `target` (a module id; `exam` for questions only).
+         *     Audited as `study_pack.edited`.
+         */
+        post: operations["moveStudyPackUnplacedItem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2092,6 +2190,27 @@ export interface paths {
          *     (`updatedAt: null`). Private: never shown to anyone else, never logged or audited. Rate limited per person (`429`).
          */
         put: operations["saveStudyPackNote"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/study-packs/in-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The course's study packs waiting for review (course home "Waiting for review")
+         * @description AP-STUDY-07B. Requires `content.review` or the administrator role (403 otherwise). Each study pack submitted for
+         *     review, with its document's activity (to open its document page), section and revision, in course order.
+         */
+        get: operations["listStudyPacksInReview"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -6749,9 +6868,11 @@ export interface components {
             id: string;
             term: string;
             definition: string;
-            /** @description The full sentence (or glossary line) the definition comes from. */
+            /** @description The full sentence (or glossary line) the definition comes from (a team term's own definition). */
             quote: string;
-            source: components["schemas"]["StudyPackSource"];
+            /** @description Where it comes from in the document; null for a team-added term without a page. */
+            source: components["schemas"]["StudyPackSource"] | null;
+            origin?: components["schemas"]["StudyPackOrigin"];
             sectionId: string;
             example: components["schemas"]["StudyPackExample"] | null;
             glossary: boolean;
@@ -6766,19 +6887,28 @@ export interface components {
             termId: string;
             front: string;
             back: string;
-            source: components["schemas"]["StudyPackSource"];
+            source: components["schemas"]["StudyPackSource"] | null;
+            origin?: components["schemas"]["StudyPackOrigin"];
             excluded: boolean;
             edited: boolean;
         };
         /**
-         * @description The interface phrases the frame: which term matches this definition, which definition matches this term, which term completes this sentence.
+         * @description The interface phrases the frame: which term matches this definition, which definition matches this term, which
+         *     term completes this sentence. AP-STUDY-07B `custom`: a question the course team wrote; its prompt is the whole
+         *     question.
          * @enum {string}
          */
-        StudyPackQuestionKind: "term_for_definition" | "definition_for_term" | "cloze";
+        StudyPackQuestionKind: "term_for_definition" | "definition_for_term" | "cloze" | "custom";
+        /**
+         * @description AP-STUDY-07B present on items the course team added (shown as "added by the course team"); absent on items built from the document.
+         * @enum {string}
+         */
+        StudyPackOrigin: "team";
         StudyPackOptionExplanation: {
             term: string | null;
+            /** @description The quoted source sentence, or for a team question the team's explanation of this option (may be empty). */
             quote: string;
-            source: components["schemas"]["StudyPackSource"];
+            source: components["schemas"]["StudyPackSource"] | null;
         };
         /** @description A multiple-choice question with exactly four options and one correct (staff view only). */
         StudyPackQuestion: {
@@ -6788,11 +6918,29 @@ export interface components {
             options: string[];
             correct: number;
             explanations: components["schemas"]["StudyPackOptionExplanation"][];
-            termId: string;
+            /** @description The key term the question is about; null for a team question. */
+            termId: string | null;
             sectionId: string;
-            source: components["schemas"]["StudyPackSource"];
+            source: components["schemas"]["StudyPackSource"] | null;
+            origin?: components["schemas"]["StudyPackOrigin"];
             excluded: boolean;
             edited: boolean;
+        };
+        /**
+         * @description AP-STUDY-07B a team-added term (with its flashcards) or question whose module is gone after a rebuild (no module
+         *     with its number or title). Staff move it to a module (or a question to the mock-exam bank); students never see it.
+         */
+        StudyPackUnplacedItem: {
+            id: string;
+            /** @enum {string} */
+            kind: "term" | "question";
+            from: {
+                number: number;
+                title: string;
+            };
+            term?: components["schemas"]["StudyPackKeyTerm"];
+            flashcards?: components["schemas"]["StudyPackFlashcard"][];
+            question?: components["schemas"]["StudyPackQuestion"];
         };
         StudyPackPracticeTest: {
             id: string;
@@ -6890,6 +7038,10 @@ export interface components {
             mockExam: components["schemas"]["StudyPackMockExam"];
             removed: components["schemas"]["StudyPackRemoval"][];
             stats: components["schemas"]["StudyPackStats"];
+            /** @description AP-STUDY-07B team questions used only in the mock exam (absent in older packs). */
+            examBank?: components["schemas"]["StudyPackQuestion"][];
+            /** @description AP-STUDY-07B team items whose module is gone after a rebuild, for staff to move (absent in older packs). */
+            unplaced?: components["schemas"]["StudyPackUnplacedItem"][];
         };
         /** @enum {string} */
         StudyPackStatus: "draft" | "submitted" | "approved" | "superseded" | "failed";
@@ -6989,7 +7141,7 @@ export interface components {
             source: components["schemas"]["StudyPackSource"];
             edited: boolean;
         };
-        /** @description A question without its answer key (no correct option, no explanations). */
+        /** @description A question without its answer key (no correct option, no explanations). `team`, AP-STUDY-07B, marks a question the course team added. */
         StudyPackStudentQuestion: {
             id: string;
             kind: components["schemas"]["StudyPackQuestionKind"];
@@ -6997,6 +7149,7 @@ export interface components {
             options: string[];
             sectionId: string;
             edited: boolean;
+            team: boolean;
         };
         StudyPackStudentOutline: {
             /** Format: uuid */
@@ -7063,17 +7216,20 @@ export interface components {
                     id: string;
                     term: string;
                     definition: string;
-                    source: components["schemas"]["StudyPackSource"];
+                    source: components["schemas"]["StudyPackSource"] | null;
                     example: components["schemas"]["StudyPackExample"] | null;
                     edited: boolean;
+                    /** @description AP-STUDY-07B added by the course team. */
+                    team: boolean;
                 }[];
                 flashcards: {
                     id: string;
                     kind: components["schemas"]["StudyPackFlashcardKind"];
                     front: string;
                     back: string;
-                    source: components["schemas"]["StudyPackSource"];
+                    source: components["schemas"]["StudyPackSource"] | null;
                     edited: boolean;
+                    team: boolean;
                 }[];
                 questions: components["schemas"]["StudyPackStudentQuestion"][];
                 practiceTests: components["schemas"]["StudyPackPracticeTest"][];
@@ -7260,6 +7416,53 @@ export interface components {
             /** @description Documents of this mode (and course filter) still to build after this request. */
             remaining: number;
         };
+        /** @description A module id (`m1`, `m2`, …) or `exam` (the mock-exam bank; questions only). */
+        StudyPackTeamTarget: string;
+        StudyPackTeamTermRequest: {
+            revision: number;
+            moduleId: string;
+            term: string;
+            definition: string;
+            /** @description Optional page (or slide) of the document the term comes from. */
+            page?: number;
+        };
+        StudyPackTeamQuestionRequest: {
+            revision: number;
+            target: components["schemas"]["StudyPackTeamTarget"];
+            prompt: string;
+            options: string[];
+            correct: number;
+            /** @description An optional explanation per option (null or empty for none). */
+            explanations?: (string | null)[];
+            page?: number;
+        };
+        StudyPackQuestionImportRequest: {
+            /** @enum {string} */
+            mode: "preview" | "apply";
+            /** @enum {string} */
+            format: "aiken" | "csv";
+            text: string;
+            target: components["schemas"]["StudyPackTeamTarget"];
+            /** @description Required to apply (the draft the preview was made against). */
+            revision?: number;
+        };
+        StudyPackUnplacedMoveRequest: {
+            revision: number;
+            target: components["schemas"]["StudyPackTeamTarget"];
+        };
+        StudyPackInReviewList: {
+            items: {
+                /** Format: uuid */
+                activityId: string;
+                title: string;
+                /** Format: uuid */
+                sectionId: string;
+                sectionTitle: string;
+                revision: number;
+                /** Format: date-time */
+                submittedAt: string | null;
+            }[];
+        };
         /**
          * @description AP-STUDY-04: the caller's own summary of each approved study pack of a course they may read (at most 20, in course
          *     order): module states, sections read, flashcards due now and where to continue.
@@ -7363,7 +7566,7 @@ export interface components {
         StudyPackAttemptSummaryList: {
             items: components["schemas"]["StudyPackAttemptSummary"][];
         };
-        /** @description A question without its answer key, with its module. */
+        /** @description A question without its answer key, with its module (`exam` for a question of the mock-exam bank, AP-STUDY-07B). */
         StudyPackAttemptQuestion: {
             id: string;
             kind: components["schemas"]["StudyPackQuestionKind"];
@@ -7371,6 +7574,7 @@ export interface components {
             options: string[];
             sectionId: string;
             edited: boolean;
+            team: boolean;
             moduleId: string;
         };
         StudyPackAnswerSave: {
@@ -7672,7 +7876,7 @@ export interface components {
             /** @description The line of the file the error is on. */
             line: number;
             /** @enum {string} */
-            code: "MISSING_ANSWER" | "INVALID_ANSWER" | "ANSWER_NOT_AN_OPTION" | "TOO_FEW_OPTIONS" | "TOO_MANY_OPTIONS" | "OPTION_ORDER" | "UNEXPECTED_LINE" | "PROMPT_MISSING" | "PROMPT_TOO_LONG" | "OPTION_TOO_LONG" | "INVALID_TYPE" | "INVALID_CORRECT" | "INVALID_POINTS";
+            code: "MISSING_ANSWER" | "INVALID_ANSWER" | "ANSWER_NOT_AN_OPTION" | "TOO_FEW_OPTIONS" | "TOO_MANY_OPTIONS" | "OPTION_ORDER" | "UNEXPECTED_LINE" | "PROMPT_MISSING" | "PROMPT_TOO_LONG" | "OPTION_TOO_LONG" | "INVALID_TYPE" | "INVALID_CORRECT" | "INVALID_POINTS" | "NEEDS_FOUR_OPTIONS" | "NEEDS_ONE_ANSWER";
             /** @description The CSV column (CSV only). */
             field?: string;
         };
@@ -13285,6 +13489,144 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    addStudyPackTerm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackTeamTermRequest"];
+            };
+        };
+        responses: {
+            /** @description Added to the draft; the study pack as staff see it. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStaffView"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    addStudyPackQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackTeamQuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description Added to the draft; the study pack as staff see it. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStaffView"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    importStudyPackQuestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackQuestionImportRequest"];
+            };
+        };
+        responses: {
+            /** @description The preview, or what was imported (`applied`). */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionTextImportResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    moveStudyPackUnplacedItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPackUnplacedMoveRequest"];
+            };
+        };
+        responses: {
+            /** @description Moved; the study pack as staff see it. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStaffView"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
     submitStudyPack: {
         parameters: {
             query?: never;
@@ -13600,6 +13942,33 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    listStudyPacksInReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Study packs in review. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackInReviewList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getMyCourseStudyPacks: {

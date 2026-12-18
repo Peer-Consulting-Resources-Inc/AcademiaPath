@@ -27,7 +27,7 @@ const linesOf = (text: string) =>
  * shown for editing (rename, delete, reorder, merge two, add, include a part not used); Apply adds one section per
  * module after the existing ones (a course) or saves them in a new version (a subject). Proposed by fixed rules.
  */
-export function SyllabusStructure({ target, onApplied }: { target: SyllabusTarget; onApplied: () => Promise<void> | void }) {
+export function SyllabusStructure({ target, published = false, onApplied }: { target: SyllabusTarget; /** AP-STUDY-07B: the course is published, so new sections show at once. */ published?: boolean; onApplied: () => Promise<void> | void }) {
   const { t } = useLocale();
   const s = t.syllabus;
   const id = useId();
@@ -169,6 +169,12 @@ export function SyllabusStructure({ target, onApplied }: { target: SyllabusTarge
           <p role="status" className="text-sm font-medium text-slate-800">
             {s.found(preview.modules.length)}
           </p>
+          {/* AP-STUDY-07B: the course is published, so the sections Apply creates are visible to students at once. */}
+          {published && target.kind === 'course' ? (
+            <div data-testid="syllabus-published-warning">
+              <Alert tone="info">{s.publishedWarning}</Alert>
+            </div>
+          ) : null}
           {preview.existingSections ? <Alert tone="info">{target.kind === 'course' ? s.existingCourse(preview.existingSections) : s.existingSubject(preview.existingSections)}</Alert> : null}
           <h4 className="text-sm font-semibold text-slate-900">{s.modulesHeading}</h4>
           {modules.length ? (

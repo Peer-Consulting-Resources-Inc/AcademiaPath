@@ -43,7 +43,7 @@ export function selectMockQuestions(questions: Array<{ question: Question; modul
   // Per module: rounds of one question per term, terms in a random order.
   const queues = new Map<string, string[]>();
   for (const [moduleId, entries] of groupBy(questions, (entry) => entry.moduleId)) {
-    const byTerm = [...groupBy(entries, (entry) => entry.question.termId).values()].map((list) => shuffle(list.map((entry) => entry.question.id)));
+    const byTerm = [...groupBy(entries, (entry) => entry.question.termId ?? entry.question.id).values()].map((list) => shuffle(list.map((entry) => entry.question.id)));
     const queue: string[] = [];
     for (let round = 0; byTerm.some((list) => list.length > round); round += 1) {
       for (const list of shuffle(byTerm)) if (list[round]) queue.push(list[round]!);
