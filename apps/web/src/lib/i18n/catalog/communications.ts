@@ -89,6 +89,7 @@ const en = {
       activity: 'Activity',
       join: 'Join class',
       joinMeet: 'Join Google Meet',
+      joinTeams: 'Join Microsoft Teams',
       external: '(opens an external site)',
       joinOpen: 'Live now',
       joinSoon: 'Starting soon — you can join now',
@@ -122,6 +123,10 @@ const en = {
       // AP-MEET-02: recordings of a Google Meet created by AcademiaPath.
       meetRecordingsHelp:
         'Recordings of this Google Meet are added automatically after the session ends (checked when the session or its recordings are opened, for 14 days). Students can open them only if the organizer account’s Google Drive sharing allows it.',
+      // AP-MEET-03: recordings of a Microsoft Teams meeting created by AcademiaPath.
+      teamsRecordingsHelp:
+        'Recordings of this Microsoft Teams meeting are listed after the session ends, when staff open it (for 14 days) or press “Check for recordings now”. They open with a short-lived link from Microsoft; if one cannot be opened, edit it and paste its share link instead.',
+      teamsCheckedNone: 'No new recordings yet. Microsoft can take a while to prepare the file after the meeting ends.',
       checkRecordings: 'Check for recordings now',
       checkingRecordings: 'Checking…',
       checkResult: {
@@ -169,6 +174,22 @@ const en = {
         meetManaged: 'Google Meet created by AcademiaPath.',
         meetCreated: 'Google Meet created; its link is the classroom link.',
         meetFailed: (reason: string) => `The session was saved, but the Google Meet was not created: ${reason} You can try again from Edit, or paste a link by hand.`,
+        // AP-MEET-03: the live-class platform (the one the class was created with, else the administrator's setting).
+        platformLabel: 'Live class platform',
+        platformNames: { google_meet: 'Google Meet', microsoft_teams: 'Microsoft Teams', zoom: 'Zoom', other: 'Other platform' },
+        autoTeams: 'Create a Microsoft Teams meeting automatically',
+        autoTeamsHint: 'When you save, AcademiaPath creates a Teams meeting with the institution’s organizer account, with this title and time, and uses its link as the classroom link.',
+        autoTeamsUnavailable: {
+          not_configured: 'Microsoft Teams is not set up on this server.',
+          disconnected: 'An administrator must first connect a Microsoft account (Administration › Integrations).',
+          reconnect_needed: 'An administrator must connect the Microsoft account again (Administration › Integrations).',
+        },
+        teamsManaged: 'Microsoft Teams meeting created by AcademiaPath. Its title and time follow this session; cancelling the session deletes it.',
+        teamsCreated: 'Microsoft Teams meeting created; its link is the classroom link.',
+        teamsFailed: (reason: string) => `The session was saved, but the Teams meeting was not created: ${reason} You can try again from Edit, or paste a link by hand.`,
+        joinUrlZoom: 'Zoom meeting link',
+        joinUrlOther: 'Meeting link',
+        joinUrlPlatformHint: 'The https:// link of the meeting. Students see it as the classroom link.',
       },
     },
     manage: {
@@ -228,6 +249,9 @@ const en = {
     none: 'There are no class recordings yet.',
     units: 'Units',
     noUnits: 'No units',
+    // AP-MEET-03: a Microsoft Teams recording could not be opened (sent back here from the API).
+    unavailable: 'This Microsoft Teams recording could not be opened from AcademiaPath. Ask your instructor for a share link.',
+    unavailableStaff: 'This Microsoft Teams recording could not be opened from AcademiaPath. Edit it in the course calendar and paste its share link from Microsoft Stream or OneDrive.',
   },
 };
 
@@ -320,6 +344,7 @@ const es: CommunicationMessages = {
       activity: 'Actividad',
       join: 'Unirse a la clase',
       joinMeet: 'Unirse a Google Meet',
+      joinTeams: 'Unirse a Microsoft Teams',
       external: '(abre un sitio externo)',
       joinOpen: 'En vivo ahora',
       joinSoon: 'Empieza pronto: ya puedes unirte',
@@ -352,6 +377,9 @@ const es: CommunicationMessages = {
       recordingLimit: 'Esta sesión tiene 10 grabaciones, el máximo.',
       meetRecordingsHelp:
         'Las grabaciones de este Google Meet se agregan automáticamente cuando termina la sesión (se revisan al abrir la sesión o sus grabaciones, durante 14 días). Los estudiantes solo pueden abrirlas si el uso compartido de Google Drive de la cuenta organizadora lo permite.',
+      teamsRecordingsHelp:
+        'Las grabaciones de esta reunión de Microsoft Teams se listan cuando termina la sesión, cuando el personal la abre (durante 14 días) o pulsa «Buscar grabaciones ahora». Se abren con un enlace temporal de Microsoft; si alguna no se puede abrir, edítala y pega su enlace para compartir.',
+      teamsCheckedNone: 'Todavía no hay grabaciones nuevas. Microsoft puede tardar un poco en preparar el archivo después de la reunión.',
       checkRecordings: 'Buscar grabaciones ahora',
       checkingRecordings: 'Buscando…',
       checkResult: {
@@ -397,6 +425,21 @@ const es: CommunicationMessages = {
         meetManaged: 'Google Meet creado por AcademiaPath.',
         meetCreated: 'Google Meet creado; su enlace es el enlace del aula.',
         meetFailed: (reason: string) => `La sesión se guardó, pero no se creó el Google Meet: ${reason} Puedes intentarlo de nuevo desde Editar o pegar un enlace a mano.`,
+        platformLabel: 'Plataforma de clases en vivo',
+        platformNames: { google_meet: 'Google Meet', microsoft_teams: 'Microsoft Teams', zoom: 'Zoom', other: 'Otra plataforma' },
+        autoTeams: 'Crear una reunión de Microsoft Teams automáticamente',
+        autoTeamsHint: 'Al guardar, AcademiaPath crea una reunión de Teams con la cuenta organizadora de la institución, con este título y horario, y usa su enlace como enlace del aula.',
+        autoTeamsUnavailable: {
+          not_configured: 'Microsoft Teams no está configurado en este servidor.',
+          disconnected: 'Primero un administrador debe conectar una cuenta de Microsoft (Administración › Integraciones).',
+          reconnect_needed: 'Un administrador debe volver a conectar la cuenta de Microsoft (Administración › Integraciones).',
+        },
+        teamsManaged: 'Reunión de Microsoft Teams creada por AcademiaPath. Su título y horario siguen a esta sesión; al cancelar la sesión se elimina.',
+        teamsCreated: 'Reunión de Microsoft Teams creada; su enlace es el enlace del aula.',
+        teamsFailed: (reason: string) => `La sesión se guardó, pero no se creó la reunión de Teams: ${reason} Puedes intentarlo de nuevo desde Editar o pegar un enlace a mano.`,
+        joinUrlZoom: 'Enlace de la reunión de Zoom',
+        joinUrlOther: 'Enlace de la reunión',
+        joinUrlPlatformHint: 'El enlace https:// de la reunión. Los estudiantes lo ven como enlace del aula.',
       },
     },
     manage: {
@@ -455,6 +498,8 @@ const es: CommunicationMessages = {
     none: 'Todavía no hay grabaciones de clase.',
     units: 'Unidades',
     noUnits: 'Sin unidades',
+    unavailable: 'Esta grabación de Microsoft Teams no se pudo abrir desde AcademiaPath. Pide a tu docente un enlace para compartir.',
+    unavailableStaff: 'Esta grabación de Microsoft Teams no se pudo abrir desde AcademiaPath. Edítala en el calendario del curso y pega su enlace para compartir de Microsoft Stream u OneDrive.',
   },
 };
 

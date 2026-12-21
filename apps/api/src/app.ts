@@ -46,6 +46,7 @@ import { atRiskRoutes } from './routes/at-risk.js';
 import { auditLogRoutes } from './routes/audit-log.js';
 import { googleMeetRoutes } from './routes/google-meet.js';
 import { emailRoutes } from './routes/email.js';
+import { microsoftTeamsRoutes } from './routes/microsoft-teams.js';
 import { AFTER_REQUEST_BUDGET_MS, emailsDue, sanitizeError, sendQueuedEmails } from './messaging/email/send.js';
 import { messagingRoutes } from './routes/messaging.js';
 import { courseEmailRoutes } from './routes/course-email.js';
@@ -217,6 +218,11 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
     if (config.googleMeet) app.log.info({ googleMeet: { configured: true, accessType: config.googleMeet.accessType } }, 'Google Meet automation is configured');
     else if (config.googleMeetMissing.length) app.log.warn({ googleMeet: { configured: false, missing: config.googleMeetMissing } }, `Google Meet is not configured: missing ${config.googleMeetMissing.join(', ')}`);
   });
+  // AP-MEET-03: the same for Microsoft Teams (setting names only).
+  app.addHook('onReady', async () => {
+    if (config.microsoftTeams) app.log.info({ microsoftTeams: { configured: true } }, 'Microsoft Teams automation is configured');
+    else if (config.microsoftTeamsMissing.length) app.log.warn({ microsoftTeams: { configured: false, missing: config.microsoftTeamsMissing } }, `Microsoft Teams is not configured: missing ${config.microsoftTeamsMissing.join(', ')}`);
+  });
 
   // AP-OPS-04: the build this instance runs, once at startup.
   app.addHook('onReady', async () => {
@@ -295,6 +301,7 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   app.register(atRiskRoutes, { prefix: API_PREFIX });
   app.register(googleMeetRoutes, { prefix: API_PREFIX });
   app.register(emailRoutes, { prefix: API_PREFIX });
+  app.register(microsoftTeamsRoutes, { prefix: API_PREFIX });
   app.register(messagingRoutes, { prefix: API_PREFIX });
   app.register(courseEmailRoutes, { prefix: API_PREFIX });
   app.register(notificationRoutes, { prefix: API_PREFIX });

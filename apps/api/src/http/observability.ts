@@ -36,10 +36,13 @@ export const LOG_REDACT_PATHS = [
   ...['refresh_token', 'access_token', 'id_token', 'code_verifier', 'client_secret', 'refreshToken', 'accessToken', 'idToken', 'codeVerifier', 'clientSecret'].flatMap((field) => [field, `*.${field}`]),
 ];
 
-/** AP-MEET-02: the Google callback's query carries the authorization code and the state; their values are never logged. */
-const OAUTH_CALLBACK = '/integrations/google-meet/callback';
-const OAUTH_SECRETS = /([?&](?:code|state)=)[^&#]*/g;
-export const loggableUrl = (url: string) => (url.includes(OAUTH_CALLBACK) ? url.replace(OAUTH_SECRETS, '$1[REDACTED]') : url);
+/**
+ * AP-MEET-02: the Google callback's query carries the authorization code and the state; their values are never logged.
+ * AP-MEET-03: the same for the Microsoft callback (which may also carry `session_state` and Microsoft's error text).
+ */
+const OAUTH_CALLBACKS = ['/integrations/google-meet/callback', '/integrations/microsoft-teams/callback'];
+const OAUTH_SECRETS = /([?&](?:code|state|session_state|error_description)=)[^&#]*/g;
+export const loggableUrl = (url: string) => (OAUTH_CALLBACKS.some((path) => url.includes(path)) ? url.replace(OAUTH_SECRETS, '$1[REDACTED]') : url);
 
 const SEVERITY: Record<string, string> = { trace: 'DEBUG', debug: 'DEBUG', info: 'INFO', warn: 'WARNING', error: 'ERROR', fatal: 'CRITICAL' };
 

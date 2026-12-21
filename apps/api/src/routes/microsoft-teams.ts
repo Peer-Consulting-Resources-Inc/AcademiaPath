@@ -1,0 +1,124 @@
+/**
+ * AP-MEET-03 Administration › Integrations › Microsoft Teams and the live-class platform setting.
+ *
+ * Teams (as Google Meet, AP-MEET-02): only administrators see the connected account, connect one (OAuth 2.0 with PKCE on
+ * the Microsoft identity platform of the configured tenant, integrations/microsoft-teams/connection.ts) or disconnect
+ * it; every signed-in person may ask whether Teams meetings can be created (no account details). Without
+ * MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET, MICROSOFT_TENANT_ID and MEET_TOKEN_KEY everything answers
+ * "not configured" and Microsoft is never called. The callback always redirects to
+ * /admin/integrations?microsoftTeams=<result>; its code and state are redacted from the request log.
+ *
+ * The platform: every signed-in person reads it (the class form follows it); administrators choose it (audited). A
+ * platform that needs a connection can only be chosen while it is connected.
+ */
+import type { FastifyPluginAsync } from 'fastify';
+import { recordAudit, recordAuditAs } from '../audit.js';
+import { isAdministrator } from '../auth/authorization.js';
+import { getAuth } from '../auth/hooks.js';
+import { findActiveSession } from '../auth/sessions.js';
+import { isWellFormedSessionToken } from '../auth/tokens.js';
+import { clientAddress } from '../http/client-address.js';
+import { ApiProblem } from '../http/errors.js';
+import { currentPlatform, LIVE_PLATFORMS, savePlatform, type LivePlatform } from '../integrations/live-class/provider.js';
+import { PROVIDERS } from '../integrations/live-class/registry.js';
+import { loadTeamsConnection, requireTeamsConfig, teamsRecordingsGranted, teamsRedirectUris, teamsStatusOf } from '../integrations/microsoft-teams/connection.js';
+import { microsoftTeamsProvider } from '../integrations/microsoft-teams/provider.js';
+import { livePlatformInputSchema, livePlatformSchema, teamsAvailabilitySchema, teamsConnectSchema, teamsDisconnectSchema, teamsIntegrationSchema } from './microsoft-teams-schemas.js';
+
+/** The audit records' entities: the Teams integration and the platform setting (fixed ids). */
+const TEAMS_ENTITY_ID = '00000000-0000-4000-8000-00000000ae03';
+const PLATFORM_ENTITY_ID = '00000000-0000-4000-8000-00000000ae04';
+const RESULT_PAGE = '/admin/integrations';
+
+export const microsoftTeamsRoutes: FastifyPluginAsync = async (app) => {
+  const { db, config } = app;
+  const admin = { preValidation: [app.requireAuth, app.requireAdministrator] };
+  const adminWrite = { preValidation: [app.requireAuth, app.requireAdministrator, app.requireCsrf] };
+
+  app.get('/integrations/microsoft-teams', { ...admin, schema: { response: { 200: teamsIntegrationSchema } } }, async () => {
+    const row = await loadTeamsConnection(app);
+    const status = teamsStatusOf(app, row);
+    const shown = status === 'connected' || status === 'reconnect_needed';
+    return {
+      status,
+      accountEmail: shown ? row!.accountEmail : null,
+      connectedAt: shown ? row!.connectedAt.toISOString() : null,
+      recordings: shown && teamsRecordingsGranted(row),
+      tenantId: config.microsoftTeams?.tenantId ?? null,
+      redirectUris: teamsRedirectUris(app),
+    };
+  });
+
+  app.get('/integrations/microsoft-teams/availability', { preValidation: [app.requireAuth], schema: { response: { 200: teamsAvailabilitySchema } } }, async () => ({
+    status: await microsoftTeamsProvider.status(app),
+  }));
+
+  app.post('/integrations/microsoft-teams/connect', { ...adminWrite, schema: { response: { 200: teamsConnectSchema } } }, async (request) => {
+    requireTeamsConfig(app);
+    const auth = getAuth(request);
+    const origin = typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
+    return { authorizationUrl: await microsoftTeamsProvider.startAuthorization(app, { userId: auth.user.id, sessionId: auth.sessionId, origin }) };
+  });
+
+  // No query schema: whatever Microsoft (or anyone) sends, the answer is a redirect; the provider checks the values.
+  app.get<{ Querystring: Record<string, unknown> }>('/integrations/microsoft-teams/callback', async (request, reply) => {
+    const token = request.cookies[config.session.cookieName];
+    const session = token && isWellFormedSessionToken(token) ? await findActiveSession(db, token) : null;
+    const who = session ? { userId: session.user.id, sessionId: session.sessionId, isAdministrator: isAdministrator(session.user) } : null;
+    const outcome = await microsoftTeamsProvider.completeAuthorization(app, who, request.query);
+    if (outcome.result === 'connected' && outcome.audit && who) {
+      await recordAuditAs(db, { userId: who.userId, ip: clientAddress(request) }, {
+        action: 'microsoft_teams.connected',
+        entityType: 'integration',
+        entityId: TEAMS_ENTITY_ID,
+        before: outcome.audit.before,
+        after: outcome.audit.after,
+      });
+    }
+    reply.header('cache-control', 'no-store');
+    reply.header('referrer-policy', 'no-referrer');
+    return reply.redirect(`${RESULT_PAGE}?microsoftTeams=${outcome.result}`, 302);
+  });
+
+  app.delete('/integrations/microsoft-teams', { ...adminWrite, schema: { response: { 200: teamsDisconnectSchema } } }, async (request) => {
+    const { response, audit } = await microsoftTeamsProvider.disconnect(app);
+    if (audit) await recordAudit(db, request, { action: 'microsoft_teams.disconnected', entityType: 'integration', entityId: TEAMS_ENTITY_ID, before: audit.before, after: audit.after });
+    return response;
+  });
+
+  // ---- The live-class platform ----
+
+  /** Which platforms can be chosen now: pasted links always; Meet and Teams while connected. */
+  const choices = async () =>
+    Promise.all(
+      LIVE_PLATFORMS.map(async (platform) => ({
+        platform,
+        available: platform === 'zoom' || platform === 'other' ? true : (await PROVIDERS[platform].status(app)) === 'connected',
+      })),
+    );
+
+  app.get('/integrations/live-class-platform', { preValidation: [app.requireAuth], schema: { response: { 200: livePlatformSchema } } }, async () => ({
+    platform: await currentPlatform(db),
+    choices: await choices(),
+  }));
+
+  app.put<{ Body: { platform: LivePlatform } }>(
+    '/integrations/live-class-platform',
+    { ...adminWrite, schema: { body: livePlatformInputSchema, response: { 200: livePlatformSchema } } },
+    async (request) => {
+      const wanted = request.body.platform;
+      const before = await currentPlatform(db);
+      if (wanted !== before) {
+        const available = (await choices()).find((choice) => choice.platform === wanted)?.available;
+        if (!available) {
+          throw new ApiProblem(409, 'PLATFORM_NOT_CONNECTED', 'Connect this platform under Administration › Integrations before choosing it for live classes.');
+        }
+        await db.transaction(async (tx) => {
+          await savePlatform(tx, wanted, getAuth(request).user.id, app.now());
+          await recordAudit(tx, request, { action: 'live_class.platform_changed', entityType: 'integration', entityId: PLATFORM_ENTITY_ID, before: { platform: before }, after: { platform: wanted } });
+        });
+      }
+      return { platform: await currentPlatform(db), choices: await choices() };
+    },
+  );
+};

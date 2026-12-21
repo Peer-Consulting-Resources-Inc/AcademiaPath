@@ -7,6 +7,9 @@
  * The callback is a browser navigation from Google back to the web app (proxied under /api/v1): it always redirects to
  * /admin/integrations?googleMeet=<result>, never shows an error page, and its code and state are redacted from the
  * request log (http/observability.ts). Connecting and disconnecting are audited with the account email, never a token.
+ *
+ * AP-MEET-03: connecting, the callback and disconnecting go through the live-class provider boundary
+ * (integrations/google-meet/provider.ts); the routes, answers and audit records are unchanged.
  */
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit, recordAuditAs } from '../audit.js';
@@ -15,7 +18,8 @@ import { getAuth } from '../auth/hooks.js';
 import { findActiveSession } from '../auth/sessions.js';
 import { isWellFormedSessionToken } from '../auth/tokens.js';
 import { clientAddress } from '../http/client-address.js';
-import { canAutoRecord, completeAuthorization, disconnect, loadConnection, redirectUris, requireMeetConfig, startAuthorization, statusOf } from '../integrations/google-meet/connection.js';
+import { canAutoRecord, loadConnection, redirectUris, requireMeetConfig, statusOf } from '../integrations/google-meet/connection.js';
+import { googleMeetProvider } from '../integrations/google-meet/provider.js';
 import { meetAvailabilitySchema, meetConnectSchema, meetDisconnectSchema, meetIntegrationSchema } from './google-meet-schemas.js';
 
 /** The audit records' entity: the one Google Meet integration (a fixed id; the connection row itself has id 1). */
@@ -49,7 +53,7 @@ export const googleMeetRoutes: FastifyPluginAsync = async (app) => {
     requireMeetConfig(app);
     const auth = getAuth(request);
     const origin = typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
-    return { authorizationUrl: await startAuthorization(app, { userId: auth.user.id, sessionId: auth.sessionId, origin }) };
+    return { authorizationUrl: await googleMeetProvider.startAuthorization(app, { userId: auth.user.id, sessionId: auth.sessionId, origin }) };
   });
 
   // No query schema: whatever Google (or anyone) sends, the answer is a redirect; completeAuthorization checks the values.
@@ -60,15 +64,14 @@ export const googleMeetRoutes: FastifyPluginAsync = async (app) => {
       const token = request.cookies[config.session.cookieName];
       const session = token && isWellFormedSessionToken(token) ? await findActiveSession(db, token) : null;
       const who = session ? { userId: session.user.id, sessionId: session.sessionId, isAdministrator: isAdministrator(session.user) } : null;
-      const outcome = await completeAuthorization(app, who, request.query);
-      if (outcome.result === 'connected' && outcome.connection && who) {
-        const connection = outcome.connection;
+      const outcome = await googleMeetProvider.completeAuthorization(app, who, request.query);
+      if (outcome.result === 'connected' && outcome.audit && who) {
         await recordAuditAs(db, { userId: who.userId, ip: clientAddress(request) }, {
           action: 'google_meet.connected',
           entityType: 'integration',
           entityId: ENTITY_ID,
-          before: outcome.replaced ? { accountEmail: outcome.replaced.accountEmail, status: outcome.replaced.status } : null,
-          after: { accountEmail: connection.accountEmail, scopes: connection.scopes, autoRecording: canAutoRecord(connection) },
+          before: outcome.audit.before,
+          after: outcome.audit.after,
         });
       }
       reply.header('cache-control', 'no-store');
@@ -78,16 +81,8 @@ export const googleMeetRoutes: FastifyPluginAsync = async (app) => {
   );
 
   app.delete('/integrations/google-meet', { ...adminWrite, schema: { response: { 200: meetDisconnectSchema } } }, async (request) => {
-    const { removed, revokedAtGoogle } = await disconnect(app);
-    if (removed) {
-      await recordAudit(db, request, {
-        action: 'google_meet.disconnected',
-        entityType: 'integration',
-        entityId: ENTITY_ID,
-        before: { accountEmail: removed.accountEmail, status: removed.status },
-        after: { revokedAtGoogle },
-      });
-    }
-    return { revokedAtGoogle };
+    const { response, audit } = await googleMeetProvider.disconnect(app);
+    if (audit) await recordAudit(db, request, { action: 'google_meet.disconnected', entityType: 'integration', entityId: ENTITY_ID, before: audit.before, after: audit.after });
+    return response;
   });
 };

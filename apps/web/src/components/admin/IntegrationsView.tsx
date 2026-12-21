@@ -14,19 +14,23 @@ import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { EmailIntegration, GoogleMeetIntegration, GoogleMeetStatus } from '@/lib/api/types';
+import type { EmailIntegration, GoogleMeetIntegration, GoogleMeetStatus, LiveClassPlatform, LivePlatform, MicrosoftTeamsIntegration } from '@/lib/api/types';
 
 type Load = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: GoogleMeetIntegration };
 type CallbackResult = keyof ReturnType<typeof useLocale>['t']['integrations']['meet']['results'];
 const RESULTS: readonly CallbackResult[] = ['connected', 'denied', 'invalid_state', 'expired', 'failed', 'scopes_missing', 'not_configured', 'forbidden', 'signed_out'];
 const STATUS_TONE: Record<GoogleMeetStatus, BadgeTone> = { not_configured: 'neutral', disconnected: 'neutral', connected: 'success', reconnect_needed: 'warning' };
 const EMAIL_TONE: Record<EmailIntegration['status'], BadgeTone> = { not_granted: 'neutral', off: 'neutral', on: 'success' };
+type TeamsResult = keyof ReturnType<typeof useLocale>['t']['integrations']['teams']['results'];
+const TEAMS_RESULTS: readonly TeamsResult[] = ['connected', 'denied', 'invalid_state', 'expired', 'failed', 'scopes_missing', 'wrong_tenant', 'not_configured', 'forbidden', 'signed_out'];
+const PLATFORMS: readonly LivePlatform[] = ['google_meet', 'microsoft_teams', 'zoom', 'other'];
 
 /**
  * AP-MEET-02 Administration › Integrations: the Google Meet connection (one organizer account). Connecting sends the
  * administrator to Google's consent page; Google sends them back here with `?googleMeet=<result>`. Everything about
  * the account and its tokens is decided by the API; this page shows what the API says. AP-MAIL-01 adds the email
  * notifications card (sent from the same account once it granted gmail.send and an administrator turned email on).
+ * AP-MEET-03 adds the live-class platform setting and the Microsoft Teams connection (`?microsoftTeams=<result>`).
  */
 export function IntegrationsView() {
   return <RequireAuth role="administrator">{() => <Content />}</RequireAuth>;
@@ -42,6 +46,7 @@ function Content() {
   const [state, setState] = useState<Load>({ status: 'loading' });
   const [confirming, setConfirming] = useState(false);
   const [emailVersion, setEmailVersion] = useState(0);
+  const [platformVersion, setPlatformVersion] = useState(0);
   const { run, pending, result, clearResult } = useCsrfAction();
   const returned = params.get('googleMeet');
   const callback = RESULTS.find((value) => value === returned) ?? null;
@@ -73,6 +78,7 @@ function Content() {
       if (callback) router.replace(pathname);
       void load();
       setEmailVersion((value) => value + 1);
+      setPlatformVersion((value) => value + 1);
     }
   };
 
@@ -84,6 +90,7 @@ function Content() {
         breadcrumbLabel={t.common.breadcrumb}
         breadcrumbs={[{ label: t.nav.administration, href: '/admin' }, { label: t.integrations.title }]}
       />
+      <PlatformCard version={platformVersion} />
       <Card as="section" aria-labelledby="google-meet-heading" className="space-y-4" data-integration="google-meet">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="google-meet-heading" className="font-semibold text-brand-600">
@@ -126,6 +133,7 @@ function Content() {
         )}
         {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
       </Card>
+      <TeamsCard onChanged={() => setPlatformVersion((value) => value + 1)} />
       <EmailCard version={emailVersion} />
     </div>
   );
@@ -320,5 +328,238 @@ function MeetDetails({
         </ul>
       </div>
     </div>
+  );
+}
+
+type PlatformLoad = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: LiveClassPlatform };
+
+/** AP-MEET-03: which platform new live classes use (a platform that needs a connection only once connected). */
+function PlatformCard({ version }: { version: number }) {
+  const { t, locale } = useLocale();
+  const p = t.integrations.platform;
+  const { handleUnauthorized } = useSession();
+  const [state, setState] = useState<PlatformLoad>({ status: 'loading' });
+  const [chosen, setChosen] = useState<LivePlatform | null>(null);
+  const { run, pending, result, clearResult } = useCsrfAction();
+  const load = useCallback(async () => {
+    try {
+      const data = await api.liveClassPlatform();
+      setState({ status: 'ready', data });
+      setChosen(data.platform);
+    } catch (error) {
+      if (isApiError(error, 401)) handleUnauthorized();
+      setState({ status: 'error', error });
+    }
+  }, [handleUnauthorized]);
+  useEffect(() => {
+    void load();
+  }, [load, version]);
+  const save = async () => {
+    if (!chosen) return;
+    clearResult();
+    const data = await run((csrf) => api.setLiveClassPlatform(chosen, csrf), () => p.saved);
+    if (data) setState({ status: 'ready', data });
+  };
+  return (
+    <Card as="section" aria-labelledby="live-platform-heading" className="space-y-4" data-integration="live-class-platform">
+      <h2 id="live-platform-heading" className="font-semibold text-brand-600">
+        {p.heading}
+      </h2>
+      <p className="text-sm text-slate-700">{p.intro}</p>
+      {state.status === 'loading' ? (
+        <p role="status" className="text-sm text-slate-600">
+          {p.loading}
+        </p>
+      ) : state.status === 'error' ? (
+        <Alert tone="error">{describeApiError(state.error, locale)}</Alert>
+      ) : (
+        <form
+          className="space-y-3"
+          data-live-platform-current={state.data.platform}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <fieldset className="space-y-2" disabled={pending}>
+            <legend className="text-sm font-medium text-slate-800">{p.legend}</legend>
+            {PLATFORMS.map((platform) => {
+              const available = state.data.choices.find((choice) => choice.platform === platform)?.available ?? false;
+              const disabled = !available && state.data.platform !== platform;
+              return (
+                <label key={platform} className="flex items-start gap-2 text-sm text-slate-800" data-platform-option={platform}>
+                  <input
+                    type="radio"
+                    name="live-platform"
+                    className="mt-1"
+                    value={platform}
+                    checked={chosen === platform}
+                    disabled={disabled}
+                    aria-describedby={`live-platform-${platform}-hint`}
+                    onChange={() => setChosen(platform)}
+                  />
+                  <span>
+                    <span className="font-medium">{p.options[platform]}</span>
+                    {state.data.platform === platform ? <span className="ml-2 text-xs text-slate-500">({p.current})</span> : null}
+                    <span id={`live-platform-${platform}-hint`} className="block text-xs text-slate-600">
+                      {p.hints[platform]} {disabled ? p.needsConnection : ''}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+          <Button type="submit" size="sm" disabled={pending || chosen === state.data.platform}>
+            {p.save}
+          </Button>
+        </form>
+      )}
+      {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
+    </Card>
+  );
+}
+
+type TeamsLoad = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: MicrosoftTeamsIntegration; platform: LivePlatform | null };
+
+/** AP-MEET-03: the Microsoft Teams connection (one organizer account), as the Google Meet card. */
+function TeamsCard({ onChanged }: { onChanged: () => void }) {
+  const { t, locale } = useLocale();
+  const g = t.integrations.teams;
+  const { handleUnauthorized } = useSession();
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const [state, setState] = useState<TeamsLoad>({ status: 'loading' });
+  const [confirming, setConfirming] = useState(false);
+  const { run, pending, result, clearResult } = useCsrfAction();
+  const returned = params.get('microsoftTeams');
+  const callback = TEAMS_RESULTS.find((value) => value === returned) ?? null;
+  const load = useCallback(async () => {
+    try {
+      const [data, platform] = await Promise.all([api.microsoftTeamsIntegration(), api.liveClassPlatform().catch(() => null)]);
+      setState({ status: 'ready', data, platform: platform?.platform ?? null });
+    } catch (error) {
+      if (isApiError(error, 401)) handleUnauthorized();
+      setState({ status: 'error', error });
+    }
+  }, [handleUnauthorized]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const connect = async () => {
+    clearResult();
+    const started = await run((csrf) => api.connectMicrosoftTeams(csrf));
+    if (started) window.location.assign(started.authorizationUrl);
+  };
+  const disconnect = async () => {
+    const done = await run((csrf) => api.disconnectMicrosoftTeams(csrf), () => g.disconnectedDone);
+    setConfirming(false);
+    if (done) {
+      if (callback) router.replace(pathname);
+      void load();
+      onChanged();
+    }
+  };
+  const data = state.status === 'ready' ? state.data : null;
+  const linked = data?.status === 'connected' || data?.status === 'reconnect_needed';
+  return (
+    <Card as="section" aria-labelledby="microsoft-teams-heading" className="space-y-4" data-integration="microsoft-teams">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="microsoft-teams-heading" className="font-semibold text-brand-600">
+          {g.heading}
+        </h2>
+        {data ? (
+          <span data-teams-status={data.status}>
+            <Badge tone={STATUS_TONE[data.status]}>
+              <span className="sr-only">{g.statusLabel}: </span>
+              {g.status[data.status]}
+            </Badge>
+          </span>
+        ) : null}
+      </div>
+      <p className="text-sm text-slate-700">{g.intro}</p>
+      {callback ? (
+        <div data-teams-result={callback}>
+          <Alert tone={callback === 'connected' ? 'success' : 'error'}>{g.results[callback]}</Alert>
+        </div>
+      ) : null}
+      {state.status === 'loading' ? (
+        <p role="status" className="text-sm text-slate-600">
+          {g.loading}
+        </p>
+      ) : state.status === 'error' ? (
+        <Alert tone="error">{describeApiError(state.error, locale)}</Alert>
+      ) : (
+        <div className="space-y-4">
+          {data!.status === 'not_configured' ? <Alert tone="info">{g.notConfigured}</Alert> : null}
+          {data!.status === 'disconnected' ? <p className="text-sm text-slate-700">{g.disconnected}</p> : null}
+          {data!.status === 'reconnect_needed' ? <Alert tone="error">{g.reconnectNeeded}</Alert> : null}
+          {state.platform === 'microsoft_teams' && data!.status !== 'connected' ? <Alert tone="info">{g.notCurrentPlatform}</Alert> : null}
+          {linked ? (
+            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+              <dt className="font-medium text-slate-800">{g.account}</dt>
+              <dd className="break-words text-slate-700" data-teams-account>
+                {data!.accountEmail}
+              </dd>
+              <dt className="font-medium text-slate-800">{g.connectedAt}</dt>
+              <dd className="text-slate-700">{data!.connectedAt ? formatInZone(data!.connectedAt, DEFAULT_TIME_ZONE, locale) : ''}</dd>
+              <dt className="font-medium text-slate-800">{g.recordings}</dt>
+              <dd className="text-slate-700">{data!.recordings ? g.recordingsOn : g.recordingsOff}</dd>
+              {data!.tenantId ? (
+                <>
+                  <dt className="font-medium text-slate-800">{g.tenant}</dt>
+                  <dd className="break-all text-slate-700">{data!.tenantId}</dd>
+                </>
+              ) : null}
+            </dl>
+          ) : null}
+          {data!.status !== 'not_configured' ? (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={pending} onClick={() => void connect()}>
+                {pending && !confirming ? g.connecting : linked ? g.reconnect : g.connect}
+              </Button>
+              {linked && !confirming ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={pending}
+                  onClick={() => {
+                    clearResult();
+                    setConfirming(true);
+                  }}
+                >
+                  {g.disconnect}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {confirming ? (
+            <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+              <p className="text-sm text-amber-900">{g.disconnectConfirm}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" disabled={pending} onClick={() => void disconnect()}>
+                  {g.disconnect}
+                </Button>
+                <Button size="sm" variant="secondary" disabled={pending} onClick={() => setConfirming(false)}>
+                  {g.keep}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          <div className="space-y-2 border-t border-slate-200 pt-3 text-xs text-slate-600">
+            <p>{g.scopes}</p>
+            <p className="font-medium text-slate-700">{g.redirectUris}</p>
+            <ul className="space-y-1">
+              {data!.redirectUris.map((uri) => (
+                <li key={uri}>
+                  <code className="break-all">{uri}</code>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+      {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
+    </Card>
   );
 }

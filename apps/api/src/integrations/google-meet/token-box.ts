@@ -7,7 +7,8 @@
  */
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 
-export type TokenPurpose = 'refresh_token' | 'access_token' | 'code_verifier';
+/** AP-MEET-03: Microsoft values have purposes of their own, so a Google value can never be read as a Microsoft one. */
+export type TokenPurpose = 'refresh_token' | 'access_token' | 'code_verifier' | 'ms_refresh_token' | 'ms_access_token' | 'ms_code_verifier';
 
 const VERSION = 'v1';
 const SALT = Buffer.from('academiapath:google-meet', 'utf8');

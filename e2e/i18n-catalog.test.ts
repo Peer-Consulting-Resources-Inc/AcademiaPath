@@ -35,7 +35,7 @@ describe('interface catalogs', () => {
   });
 
   it('no English phrase was left untranslated in the Spanish catalog', () => {
-    const allowed = new Set(['Word (.docx)', 'PowerPoint (.pptx)']);
+    const allowed = new Set(['Word (.docx)', 'PowerPoint (.pptx)', 'Microsoft Teams']);
     const same: string[] = [];
     const walk = (en: unknown, es: unknown, at: string) => {
       if (typeof en === 'string') {

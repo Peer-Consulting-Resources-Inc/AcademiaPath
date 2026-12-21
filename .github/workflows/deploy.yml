@@ -11,6 +11,9 @@ name: Deploy to Cloud Run (demo)
 # Optional GitHub secrets: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and MEET_TOKEN_KEY (AP-MEET-02 Google Meet
 # automation; all three or none). Optional GitHub variable: MEET_ACCESS_TYPE (OPEN, TRUSTED or RESTRICTED; default
 # TRUSTED). Without the secrets the API gets none of them and Google Meet automation stays off. See infra/README.md.
+# Optional GitHub secrets: MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET and MICROSOFT_TENANT_ID (AP-MEET-03
+# Microsoft Teams; all three or none, and MEET_TOKEN_KEY too, which seals Microsoft's tokens as well). Without them the
+# API gets none of them and Teams shows "Not set up". See infra/README.md.
 # Required in Secret Manager: academiapath-db-url (DATABASE_URL through the Cloud SQL socket).
 
 on:
@@ -148,6 +151,45 @@ jobs:
             *) echo "::error::The MEET_ACCESS_TYPE variable must be OPEN, TRUSTED or RESTRICTED."; exit 1 ;;
           esac
 
+      - name: Check the optional Microsoft Teams settings
+        env:
+          MICROSOFT_OAUTH_CLIENT_ID: ${{ secrets.MICROSOFT_OAUTH_CLIENT_ID }}
+          MICROSOFT_OAUTH_CLIENT_SECRET: ${{ secrets.MICROSOFT_OAUTH_CLIENT_SECRET }}
+          MICROSOFT_TENANT_ID: ${{ secrets.MICROSOFT_TENANT_ID }}
+          MEET_TOKEN_KEY: ${{ secrets.MEET_TOKEN_KEY }}
+        run: |
+          # AP-MEET-03: all three secrets or none (none: Teams shows "Not set up"); they need MEET_TOKEN_KEY as well. Their
+          # formats are checked here, so they are safe in the API's environment list. Only presence is printed, never a value.
+          present=0
+          for name in MICROSOFT_OAUTH_CLIENT_ID MICROSOFT_OAUTH_CLIENT_SECRET MICROSOFT_TENANT_ID; do
+            if [ -n "${!name}" ]; then present=$((present + 1)); fi
+          done
+          guid='^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'
+          if [ "$present" -eq 0 ]; then
+            echo "Microsoft Teams secrets are not set: Microsoft Teams stays off."
+          elif [ "$present" -ne 3 ]; then
+            echo "::error::Set all three Microsoft Teams secrets (MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET, MICROSOFT_TENANT_ID) or none of them."
+            exit 1
+          else
+            if ! [[ "$MICROSOFT_OAUTH_CLIENT_ID" =~ $guid ]]; then
+              echo "::error::The MICROSOFT_OAUTH_CLIENT_ID secret must be the application (client) id of the Entra app registration (a GUID)."
+              exit 1
+            fi
+            if ! [[ "$MICROSOFT_TENANT_ID" =~ $guid ]]; then
+              echo "::error::The MICROSOFT_TENANT_ID secret must be the directory (tenant) id (a GUID)."
+              exit 1
+            fi
+            if ! [[ "$MICROSOFT_OAUTH_CLIENT_SECRET" =~ ^[A-Za-z0-9~._-]{16,256}$ ]]; then
+              echo "::error::The MICROSOFT_OAUTH_CLIENT_SECRET secret must be the client secret value (16 to 256 letters, digits, ~ . _ or -)."
+              exit 1
+            fi
+            if ! [[ "$MEET_TOKEN_KEY" =~ ^([0-9A-Fa-f]{2}){32,}$ ]]; then
+              echo "::error::Microsoft Teams also needs the MEET_TOKEN_KEY secret (at least 64 hexadecimal characters; openssl rand -hex 32)."
+              exit 1
+            fi
+            echo "Microsoft Teams secrets are set and well formed: Microsoft Teams is configured."
+          fi
+
       - name: Deploy API
         env:
           API_PROXY_TOKEN: ${{ secrets.API_PROXY_TOKEN }}
@@ -155,6 +197,9 @@ jobs:
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
           MEET_TOKEN_KEY: ${{ secrets.MEET_TOKEN_KEY }}
           MEET_ACCESS_TYPE: ${{ vars.MEET_ACCESS_TYPE }}
+          MICROSOFT_OAUTH_CLIENT_ID: ${{ secrets.MICROSOFT_OAUTH_CLIENT_ID }}
+          MICROSOFT_OAUTH_CLIENT_SECRET: ${{ secrets.MICROSOFT_OAUTH_CLIENT_SECRET }}
+          MICROSOFT_TENANT_ID: ${{ secrets.MICROSOFT_TENANT_ID }}
         run: |
           # ^@^ makes @ the separator between variables, because APP_ORIGINS is a comma-separated list.
           # ACCOUNT_INVITATION_DELIVERY=administrator_handoff (AP-DEMO-02): administrators may issue identity-confirmed,
@@ -168,6 +213,14 @@ jobs:
           if [ -n "$GOOGLE_OAUTH_CLIENT_ID" ] && [ -n "$GOOGLE_OAUTH_CLIENT_SECRET" ] && [ -n "$MEET_TOKEN_KEY" ]; then
             MEET_VARS="@GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID}@GOOGLE_OAUTH_CLIENT_SECRET=${GOOGLE_OAUTH_CLIENT_SECRET}@MEET_TOKEN_KEY=${MEET_TOKEN_KEY}@MEET_ACCESS_TYPE=${MEET_ACCESS_TYPE:-TRUSTED}"
           fi
+          # AP-MEET-03: only when the three Microsoft secrets are set (checked above, with MEET_TOKEN_KEY); else Teams stays off.
+          TEAMS_VARS=""
+          if [ -n "$MICROSOFT_OAUTH_CLIENT_ID" ] && [ -n "$MICROSOFT_OAUTH_CLIENT_SECRET" ] && [ -n "$MICROSOFT_TENANT_ID" ]; then
+            TEAMS_VARS="@MICROSOFT_OAUTH_CLIENT_ID=${MICROSOFT_OAUTH_CLIENT_ID}@MICROSOFT_OAUTH_CLIENT_SECRET=${MICROSOFT_OAUTH_CLIENT_SECRET}@MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}"
+            if [ -z "$MEET_VARS" ]; then TEAMS_VARS="${TEAMS_VARS}@MEET_TOKEN_KEY=${MEET_TOKEN_KEY}"; fi
+          fi
+          # Both integrations' settings travel in the one list of optional live-class settings.
+          MEET_VARS="${MEET_VARS}${TEAMS_VARS}"
           gcloud run deploy "$API_SERVICE" \
             --image="$API_IMAGE" \
             --region="$REGION" \

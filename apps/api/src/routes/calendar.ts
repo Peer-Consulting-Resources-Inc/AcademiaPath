@@ -12,9 +12,8 @@ import type { Database } from '../db/client.js';
 import { activities, calendarEventMeetSpaces, calendarEvents, courses, enrollments, sections } from '../db/schema/index.js';
 import { getPgError } from '../db/errors.js';
 import { ApiProblem } from '../http/errors.js';
-import { canAutoRecord, requireMeetConfig, withAccessToken } from '../integrations/google-meet/connection.js';
-import { createSpace } from '../integrations/google-meet/google.js';
-import { importOnVisit } from '../integrations/google-meet/recordings-import.js';
+import { currentPlatform, platformMismatch, platformOfClass, recordPlatformOfClass, type ConnectedPlatform } from '../integrations/live-class/provider.js';
+import { followClassChange, followClassDeletion, importRecordingsOnVisit, PROVIDERS } from '../integrations/live-class/registry.js';
 import { lockedSectionIds } from '../progress/model.js';
 import { calendarQuerySchema, calendarSchema, eventInputSchema, eventListSchema, eventParamsSchema, eventSchema } from './communication-schemas.js';
 import { courseParamsSchema } from './grading-schemas.js';
@@ -292,8 +291,10 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
     async (request) => {
       const row = await load(db, request.params.eventId);
       const { course, access } = await authorize(request, row);
-      // AP-MEET-02: a session with a Google Meet that ended recently is checked for recordings first (throttled).
-      if (access && row.sessionMode && recordingsVisible(canInCourse(access, 'calendar.viewAll'), row.status)) await importOnVisit(app, [row]);
+      // AP-MEET-02/03: a session whose meeting ended recently is checked for recordings first (throttled; Teams for staff).
+      if (access && row.sessionMode && recordingsVisible(canInCourse(access, 'calendar.viewAll'), row.status)) {
+        await importRecordingsOnVisit(app, [row], { staff: canInCourse(access, 'calendar.viewAll') });
+      }
       const viewer = access ? await viewerOf(access, linksActivity([row])) : RESTRICTED_VIEWER;
       return view(row, course, (await sessionViews(db, [row], () => viewer)).get(row.id) ?? null);
     },
@@ -322,6 +323,8 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
     const at = app.now();
     return db.transaction(async (tx) => {
       const session = body.session && course ? await resolveSession(tx, course.id, body.session) : { columns: NO_SESSION, unitIds: [] };
+      // AP-MEET-03: a session remembers the live-class platform it was created with.
+      const livePlatform = body.session && course ? await currentPlatform(tx) : null;
       const [row] = await tx
         .insert(calendarEvents)
         .values({
@@ -340,6 +343,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         .returning();
       if (!row) throw new Error('Event was not recorded');
       if (row.courseId) await saveUnits(tx, row.id, row.courseId, session.unitIds);
+      if (livePlatform) await recordPlatformOfClass(tx, row, livePlatform);
       await recordAudit(tx, request, {
         action: 'calendar_event.created',
         entityType: 'calendar_event',
@@ -412,6 +416,8 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
     if (previous.status !== 'hidden' || row.status !== 'published' || !row.sessionMode || !access) return;
     await notifyRecordingStudents(tx, access.course, row, await sessionRecordingRows(tx, row.id), at, { keepExisting: true });
   };
+  /** AP-MEET-03: the class's meeting (Teams) follows its title and times, and is cancelled with it. */
+  const followMeeting: Changed = (previous, row, _access, _at, tx) => followClassChange(app, tx, previous, row);
   /** AP-MAIL-01: a live class scheduled, changed or cancelled (calendar/live-class.ts). */
   const announceLiveClass =
     (request: FastifyRequest): Changed =>
@@ -445,6 +451,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
       }, async (...args) => {
         await announceRecordings(...args);
         await announceLiveClass(request)(...args);
+        await followMeeting(...args);
       });
     },
   );
@@ -454,43 +461,29 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
    * integrations/google-meet) and makes its meeting URI the classroom link. The session is locked while Google is
    * asked; if Google fails, nothing changes (502). A manual link is never replaced. Asking again returns the same
    * meeting (and puts its link back if it was cleared) without creating another space.
+   *
+   * AP-MEET-03: the same for a Microsoft Teams meeting (`/teams`). Both go through the live-class provider boundary, and
+   * only for a class of that platform (the one it was created with, else the current setting).
    */
+  const createMeeting = (platform: ConnectedPlatform) => async (request: FastifyRequest<{ Params: { eventId: string } }>) =>
+    change(request, request.params.eventId, 'calendar_event.updated', async (row, at, tx) => {
+      const classPlatform = (await platformOfClass(tx, row.id)) ?? (await currentPlatform(tx));
+      if (row.sessionMode && classPlatform !== platform) throw platformMismatch(classPlatform);
+      const created = await PROVIDERS[platform].createMeeting(app, tx, row, { request, userId: getAuth(request).user.id, at });
+      if (created) await recordPlatformOfClass(tx, row, platform);
+      return created ? { values: { joinUrl: created.joinUrl } } : null;
+    });
+
   app.post<{ Params: { eventId: string } }>(
     '/calendar/events/:eventId/meet',
     { ...authenticatedWrite, schema: { params: eventParamsSchema, response: { 200: eventSchema } } },
-    async (request) =>
-      change(request, request.params.eventId, 'calendar_event.updated', async (row, at, tx) => {
-        const meet = requireMeetConfig(app);
-        if (row.status === 'cancelled') throw cancelledConflict();
-        if (row.scope !== 'course' || row.sessionMode !== 'live_online') {
-          throw new ApiProblem(422, 'MEET_SESSION_REQUIRED', 'Google Meet can only be created for live online teaching sessions.');
-        }
-        const [existing] = await tx.select().from(calendarEventMeetSpaces).where(eq(calendarEventMeetSpaces.eventId, row.id));
-        if (existing && row.joinUrl === existing.meetingUri) return null;
-        if (row.joinUrl) throw new ApiProblem(409, 'MEET_JOIN_LINK_EXISTS', 'This session already has a classroom link. Remove it first to create a Google Meet.');
-        if (existing) return { values: { joinUrl: existing.meetingUri } };
-        const space = await withAccessToken(app, 'creating a meeting space', (token, connection) =>
-          createSpace(meet, token, { accessType: meet.accessType, autoRecording: canAutoRecord(connection) }).then((created) => ({ ...created, autoRecording: canAutoRecord(connection) })),
-        );
-        await tx.insert(calendarEventMeetSpaces).values({
-          eventId: row.id,
-          courseId: row.courseId!,
-          spaceName: space.name,
-          meetingUri: space.meetingUri,
-          accessType: meet.accessType,
-          autoRecording: space.autoRecording,
-          createdByUserId: getAuth(request).user.id,
-          createdAt: at,
-        });
-        await recordAudit(tx, request, {
-          action: 'google_meet.space_created',
-          entityType: 'calendar_event',
-          entityId: row.id,
-          before: null,
-          after: { accessType: meet.accessType, autoRecording: space.autoRecording },
-        });
-        return { values: { joinUrl: space.meetingUri } };
-      }),
+    createMeeting('google_meet'),
+  );
+
+  app.post<{ Params: { eventId: string } }>(
+    '/calendar/events/:eventId/teams',
+    { ...authenticatedWrite, schema: { params: eventParamsSchema, response: { 200: eventSchema } } },
+    createMeeting('microsoft_teams'),
   );
 
   app.post<{ Params: { eventId: string } }>(
@@ -502,7 +495,10 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         request.params.eventId,
         'calendar_event.cancelled',
         (row, at) => (row.status === 'cancelled' ? null : { values: { status: 'cancelled', cancelledAt: at } }),
-        announceLiveClass(request),
+        async (...args) => {
+          await announceLiveClass(request)(...args);
+          await followMeeting(...args);
+        },
       ),
   );
 
@@ -516,6 +512,8 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         const { manage } = await authorize(request, current);
         if (!manage) throw forbidden('Only the staff who manage this calendar can delete its events.');
         if (current.publishedAt) throw new ApiProblem(409, 'EVENT_WAS_PUBLISHED', 'This event was published, so it can only be cancelled.');
+        // AP-MEET-03: its Teams meeting is deleted at Microsoft first (if that fails, nothing is deleted).
+        await followClassDeletion(app, tx, current);
         await recordAudit(tx, request, { action: 'calendar_event.deleted', entityType: 'calendar_event', entityId: current.id, before: { scope: current.scope, courseId: current.courseId, ...auditView(current) }, after: null });
         await tx.delete(calendarEvents).where(eq(calendarEvents.id, current.id));
       });

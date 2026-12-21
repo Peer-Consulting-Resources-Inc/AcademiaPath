@@ -18,7 +18,7 @@ import { SelectField, TextField } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { Calendar, CalendarDueDate, CalendarEvent, CalendarEventInput, Course, CurrentUser, GoogleMeetStatus, SessionRecording, TeachingSessionMode } from '@/lib/api/types';
+import type { Calendar, CalendarDueDate, CalendarEvent, CalendarEventInput, Course, CurrentUser, GoogleMeetStatus, LivePlatform, MicrosoftTeamsStatus, SessionRecording, TeachingSessionMode } from '@/lib/api/types';
 import {
   DEFAULT_TIME_ZONE,
   EventStatusBadge,
@@ -35,7 +35,7 @@ import {
   todayIn,
   wallTimeToInstant,
 } from './communicationDisplay';
-import { isGoogleMeet, joinPhase, linkHost, startsSoon } from './joinWindow';
+import { isGoogleMeet, isTeamsMeeting, joinPhase, linkHost, opensThroughApp, startsSoon } from './joinWindow';
 import { LiveClassTabs } from '@/components/layout/CourseTabs';
 
 type Load<T> = { status: 'loading' } | { status: 'not-found' } | { status: 'error'; message: string } | { status: 'ready'; data: T };
@@ -219,7 +219,8 @@ function useNow(): Date {
 export function RecordingLinks({ recordings }: { recordings: SessionRecording[] }) {
   const { t } = useLocale();
   const s = t.communications.calendar.session;
-  const shown = recordings.filter((recording) => recording.url.startsWith('https://'));
+  // AP-MEET-03: a Teams recording opens through AcademiaPath (its link is the API's address).
+  const shown = recordings.filter((recording) => recording.url.startsWith('https://') || opensThroughApp(recording.url));
   if (shown.length === 0) return null;
   return (
     <div data-session-recordings={shown.length}>
@@ -293,6 +294,7 @@ function JoinLink({ event, joinUrl, staff, now }: { event: CalendarEvent; joinUr
   if (!joinUrl) return null;
   const phase = joinPhase(event, now);
   const meet = isGoogleMeet(joinUrl);
+  const teams = !meet && isTeamsMeeting(joinUrl);
   const link = (prominent: boolean) => (
     <a
       href={joinUrl}
@@ -302,7 +304,7 @@ function JoinLink({ event, joinUrl, staff, now }: { event: CalendarEvent; joinUr
       data-join-class
       data-join-meet={meet ? 'true' : 'false'}
     >
-      {meet ? s.joinMeet : s.join}
+      {meet ? s.joinMeet : teams ? s.joinTeams : s.join}
       <span className="sr-only"> {s.external}</span>
     </a>
   );
@@ -398,6 +400,40 @@ function useMeetAvailability(enabled: boolean): GoogleMeetStatus | null {
     let active = true;
     api
       .googleMeetAvailability()
+      .then((value) => active && setStatus(value.status))
+      .catch(() => active && setStatus(null));
+    return () => {
+      active = false;
+    };
+  }, [enabled]);
+  return enabled ? status : null;
+}
+
+/** AP-MEET-03: the live-class platform new sessions use (null while loading or on failure). */
+function useLivePlatform(enabled: boolean): LivePlatform | null {
+  const [platform, setPlatform] = useState<LivePlatform | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    api
+      .liveClassPlatform()
+      .then((value) => active && setPlatform(value.platform))
+      .catch(() => active && setPlatform(null));
+    return () => {
+      active = false;
+    };
+  }, [enabled]);
+  return enabled ? platform : null;
+}
+
+/** AP-MEET-03: whether Teams meetings can be created (null while loading, on failure, or when not needed). */
+function useTeamsAvailability(enabled: boolean): MicrosoftTeamsStatus | null {
+  const [status, setStatus] = useState<MicrosoftTeamsStatus | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    api
+      .microsoftTeamsAvailability()
       .then((value) => active && setStatus(value.status))
       .catch(() => active && setStatus(null));
     return () => {
@@ -767,9 +803,9 @@ function RecordingsManager({ event, onChanged }: { event: CalendarEvent; onChang
               ))}
             </ol>
           ) : null}
-          {event.session?.googleMeet && event.status !== 'cancelled' ? (
-            <div className="space-y-2 rounded-lg bg-slate-50 p-3" data-meet-recordings>
-              <p className="text-xs text-slate-600">{s.meetRecordingsHelp}</p>
+          {(event.session?.googleMeet || event.session?.teamsMeeting) && event.status !== 'cancelled' ? (
+            <div className="space-y-2 rounded-lg bg-slate-50 p-3" {...(event.session?.teamsMeeting ? { 'data-teams-recordings': '' } : { 'data-meet-recordings': '' })}>
+              <p className="text-xs text-slate-600">{event.session?.teamsMeeting ? s.teamsRecordingsHelp : s.meetRecordingsHelp}</p>
               <Button
                 size="sm"
                 variant="secondary"
@@ -777,7 +813,12 @@ function RecordingsManager({ event, onChanged }: { event: CalendarEvent; onChang
                 onClick={() =>
                   void run(
                     (csrf) => api.checkSessionRecordings(event.id, csrf),
-                    (value) => (value.result === 'checked' ? s.checkResult.checked(value.imported) : s.checkResult[value.result]),
+                    (value) =>
+                      value.result === 'checked'
+                        ? event.session?.teamsMeeting && value.imported === 0
+                          ? s.teamsCheckedNone
+                          : s.checkResult.checked(value.imported)
+                        : s.checkResult[value.result],
                   ).then((value) => {
                     if (value && value.imported > 0) onChanged();
                   })
@@ -834,7 +875,9 @@ function RecordingForm({
   const submit = async (formEvent: FormEvent<HTMLFormElement>) => {
     formEvent.preventDefault();
     const body = { title: title.trim(), url: url.trim() };
-    const next = { title: body.title.length === 0 || body.title.length > 200, url: !/^https:\/\/\S+$/i.test(body.url) || body.url.length > 2000 };
+    // AP-MEET-03: a Teams recording's own address may be kept as it is (it keeps opening through AcademiaPath).
+    const keptInApp = Boolean(initial && opensThroughApp(initial.url) && body.url === initial.url);
+    const next = { title: body.title.length === 0 || body.title.length > 200, url: !keptInApp && (!/^https:\/\/\S+$/i.test(body.url) || body.url.length > 2000) };
     setInvalid(next);
     if (next.title || next.url) return;
     if ((await onSubmit(body)) && resetOnSuccess) {
@@ -916,15 +959,24 @@ function EventForm({
   // AP-MEET-02: "Create Google Meet automatically" for live online sessions without a Meet yet.
   const meetStatus = useMeetAvailability(Boolean(courseId));
   const [autoMeet, setAutoMeet] = useState(false);
-  const [meetError, setMeetError] = useState<unknown>(null);
-  const meetOffered = Boolean(courseId) && isSession && mode === 'live_online' && !event?.session?.googleMeet && meetStatus !== null;
+  const [meetError, setMeetError] = useState<{ failure: unknown; teams: boolean } | null>(null);
+  // AP-MEET-03: the class's platform (the one it was created with, else the administrator's setting).
+  const setting = useLivePlatform(Boolean(courseId));
+  const platform: LivePlatform = event?.session?.platform ?? (event?.session?.googleMeet ? 'google_meet' : null) ?? setting ?? 'google_meet';
+  const meetOffered = Boolean(courseId) && isSession && mode === 'live_online' && platform === 'google_meet' && !event?.session?.googleMeet && meetStatus !== null;
   const useMeet = meetOffered && autoMeet && meetStatus === 'connected';
+  const teamsStatus = useTeamsAvailability(Boolean(courseId) && platform === 'microsoft_teams');
+  const [autoTeams, setAutoTeams] = useState(true);
+  const teamsOffered = Boolean(courseId) && isSession && mode === 'live_online' && platform === 'microsoft_teams' && !event?.session?.teamsMeeting && teamsStatus !== null;
+  const useTeams = teamsOffered && autoTeams && teamsStatus === 'connected';
+  const joinLabel = platform === 'zoom' ? sf.joinUrlZoom : platform === 'other' ? sf.joinUrlOther : sf.joinUrl;
+  const joinHint = platform === 'zoom' || platform === 'other' ? sf.joinUrlPlatformHint : sf.joinUrlHint;
   const sessionField = (): CalendarEventInput['session'] | 'invalid-number' | 'invalid-url' | undefined => {
     if (!courseId) return undefined;
     if (!isSession) return event?.session ? null : undefined;
     const number = Number(sessionNumber.trim());
     if (!/^\d+$/.test(sessionNumber.trim()) || number < 1 || number > 999) return 'invalid-number';
-    const link = mode === 'asynchronous' || useMeet ? '' : joinUrl.trim();
+    const link = mode === 'asynchronous' || useMeet || useTeams ? '' : joinUrl.trim();
     if (link) {
       try {
         if (new URL(link).protocol !== 'https:') return 'invalid-url';
@@ -955,7 +1007,8 @@ function EventForm({
     setError(null);
     setMeetError(null);
     const withMeet = useMeet;
-    // The session is saved first; the Google Meet is created afterwards, so a Google failure never loses it.
+    const withTeams = useTeams;
+    // The session is saved first; the Google Meet (or Teams meeting) is created afterwards, so a failure never loses it.
     const saved = await run(
       async (csrf) => {
         const savedEvent = await (event
@@ -963,17 +1016,17 @@ function EventForm({
           : target.kind === 'course'
             ? api.createCourseEvent(target.courseId, body, csrf)
             : api.createInstitutionEvent(body, csrf));
-        if (!withMeet) return { failure: null as unknown };
+        if (!withMeet && !withTeams) return { failure: null as unknown };
         try {
-          await api.createSessionMeet(savedEvent.id, csrf);
+          await (withTeams ? api.createSessionTeams(savedEvent.id, csrf) : api.createSessionMeet(savedEvent.id, csrf));
           return { failure: null as unknown };
         } catch (failure) {
           return { failure };
         }
       },
-      (value) => `${event ? m.saved : m.created}${withMeet && !value.failure ? ` ${sf.meetCreated}` : ''}`,
+      (value) => `${event ? m.saved : m.created}${(withMeet || withTeams) && !value.failure ? ` ${withTeams ? sf.teamsCreated : sf.meetCreated}` : ''}`,
     );
-    if (saved?.failure) setMeetError(saved.failure);
+    if (saved?.failure) setMeetError({ failure: saved.failure, teams: withTeams });
     if (saved && !event) {
       setTitle('');
       setDescription('');
@@ -1061,12 +1114,36 @@ function EventForm({
                   </p>
                 </div>
               ) : null}
+              {teamsOffered && teamsStatus ? (
+                <div className="space-y-1" data-auto-teams={teamsStatus}>
+                  <label className="flex items-center gap-2 text-sm text-slate-800">
+                    <input
+                      id={`${prefix}-session-auto-teams`}
+                      type="checkbox"
+                      checked={useTeams}
+                      disabled={teamsStatus !== 'connected'}
+                      aria-describedby={`${prefix}-session-auto-teams-hint`}
+                      onChange={(e) => setAutoTeams(e.target.checked)}
+                    />
+                    {sf.autoTeams}
+                  </label>
+                  <p id={`${prefix}-session-auto-teams-hint`} className="text-xs text-slate-500">
+                    {teamsStatus === 'connected' ? sf.autoTeamsHint : sf.autoTeamsUnavailable[teamsStatus]}
+                  </p>
+                </div>
+              ) : null}
               {mode === 'asynchronous' ? (
                 <p className="text-sm text-slate-600">{sf.asyncNote}</p>
-              ) : useMeet ? null : (
-                <TextField id={`${prefix}-session-join`} inputMode="url" label={sf.joinUrl} hint={sf.joinUrlHint} maxLength={2000} value={joinUrl} onChange={(e) => setJoinUrl(e.target.value)} />
+              ) : useMeet || useTeams ? null : (
+                <TextField id={`${prefix}-session-join`} inputMode="url" label={joinLabel} hint={joinHint} maxLength={2000} value={joinUrl} onChange={(e) => setJoinUrl(e.target.value)} />
               )}
               {event?.session?.googleMeet ? <p className="text-xs text-slate-500">{sf.meetManaged}</p> : null}
+              {event?.session?.teamsMeeting ? <p className="text-xs text-slate-500">{sf.teamsManaged}</p> : null}
+              {setting !== null || event?.session?.platform ? (
+                <p className="text-xs text-slate-500" data-live-platform={platform}>
+                  {sf.platformLabel}: {sf.platformNames[platform]}
+                </p>
+              ) : null}
               {options.status === 'ready' ? (
                 <>
                   <fieldset className="space-y-2">
@@ -1109,7 +1186,7 @@ function EventForm({
       ) : null}
       {error ? <Alert tone="error">{error}</Alert> : null}
       {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
-      {meetError ? <Alert tone="error">{sf.meetFailed(describeApiError(meetError, locale))}</Alert> : null}
+      {meetError ? <Alert tone="error">{(meetError.teams ? sf.teamsFailed : sf.meetFailed)(describeApiError(meetError.failure, locale))}</Alert> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size={event ? 'sm' : 'md'} disabled={pending}>
           {pending ? m.creating : event ? m.save : m.create}
