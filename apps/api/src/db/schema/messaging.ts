@@ -159,10 +159,15 @@ export const emailSettings = pgTable(
   {
     id: smallint('id').primaryKey().default(1),
     enabled: boolean('enabled').notNull().default(false),
+    /**
+     * AP-MAIL-02: the account email is sent from, `google` or `microsoft` (chosen by an administrator, or kept when email
+     * is turned on). Null: whichever account can send (Google first).
+     */
+    sender: text('sender'),
     updatedByUserId: uuid('updated_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check('email_settings_singleton_check', sql`${t.id} = 1`)],
+  (t) => [check('email_settings_singleton_check', sql`${t.id} = 1`), check('email_settings_sender_check', sql`${t.sender} IS NULL OR ${t.sender} IN ('google', 'microsoft')`)],
 );
 
 /**

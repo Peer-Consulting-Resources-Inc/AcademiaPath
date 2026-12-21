@@ -115,7 +115,7 @@ describe('Microsoft Teams and the live-class platform (AP-MEET-03)', { skip: tes
     assert.equal(url.searchParams.get('response_type'), 'code');
     assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
     assert.equal(url.searchParams.get('redirect_uri'), `${WEB_ORIGIN}/api/v1/integrations/microsoft-teams/callback`);
-    assert.deepEqual(url.searchParams.get('scope')!.split(' '), ['openid', 'email', 'offline_access', 'User.Read', 'OnlineMeetings.ReadWrite', 'OnlineMeetingRecording.Read.All', 'Files.Read']);
+    assert.deepEqual(url.searchParams.get('scope')!.split(' '), ['openid', 'email', 'offline_access', 'User.Read', 'OnlineMeetings.ReadWrite', 'OnlineMeetingRecording.Read.All', 'Files.Read', 'Mail.Send']);
     const [state] = await raw<{ state_hash: string; code_verifier_enc: string }>('SELECT state_hash, code_verifier_enc FROM microsoft_oauth_states');
     assert.ok(state && !state.code_verifier_enc.includes(url.searchParams.get('state')!), 'only a hash of the state and a sealed verifier are stored');
   });

@@ -1,5 +1,6 @@
 /**
- * AP-MAIL-01: sends queued notification emails through Gmail (users.messages.send) as the connected Google account.
+ * AP-MAIL-01: sends queued notification emails as the connected account email goes out from (AP-MAIL-02): Google through
+ * Gmail (users.messages.send) or Microsoft through Graph sendMail (not kept in the account's Sent Items).
  *
  * Called after a write request committed (http hook, ~8 s budget, awaited) and by an administrator's "Send waiting
  * emails" (~20 s). Rows are claimed with a short lease (`FOR UPDATE SKIP LOCKED`), so concurrent requests never send the
@@ -7,18 +8,20 @@
  * 90 recipients, in Bcc with the sender in To; a message for one recipient goes To that person. Before sending, each
  * recipient is checked again (active, deliverable address, still has access to the course); rows that no longer qualify
  * are dropped. A failed message leaves its rows queued for a later try, up to three attempts, then `failed`. Only a
- * sanitized error (kind, HTTP status, Google's error code) is stored or logged: never a token, address, body or raw
- * answer. Nothing is sent while email is off or the permission is missing.
+ * sanitized error (kind, HTTP status, the provider's error code) is stored or logged: never a token, address, body or raw
+ * answer. Nothing is sent while email is off or no account can send.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { emailOutbox, users } from '../../db/schema/index.js';
-import { type ConnectionRow, type MeetContext, withAccessToken } from '../../integrations/google-meet/connection.js';
+import { type MeetContext, withAccessToken } from '../../integrations/google-meet/connection.js';
 import { GoogleRequestError, sendGmailMessage } from '../../integrations/google-meet/google.js';
+import { withTeamsToken } from '../../integrations/microsoft-teams/connection.js';
+import { MicrosoftRequestError, sendMail } from '../../integrations/microsoft-teams/graph.js';
 import { ApiProblem } from '../../http/errors.js';
 import type { NotificationType } from '../notify.js';
 import { renderNotificationEmail, type EmailContent, type EmailLocale } from './content.js';
 import { buildMime, chunk, toRaw } from './mime.js';
-import { emailQueueOpen, isDeliverable } from './outbox.js';
+import { type EmailSender, effectiveSender, emailSwitchOn, isDeliverable, sendersConfigured } from './outbox.js';
 
 export const MAX_ATTEMPTS = 3;
 const LEASE_MS = 60_000;
@@ -43,9 +46,11 @@ type Claimed = {
   eligible: boolean;
 };
 
-/** Safe to store and log: the failure's kind, HTTP status and Google's error code (or an API problem code). */
+/** Safe to store and log: the failure's kind, HTTP status and the provider's error code (or an API problem code). */
 export function sanitizeError(error: unknown): string {
-  if (error instanceof GoogleRequestError) return [error.kind, error.status, error.code].filter((part) => part !== null).join(' ').slice(0, 120);
+  if (error instanceof GoogleRequestError || error instanceof MicrosoftRequestError) {
+    return [error.kind, error.status, error.code].filter((part) => part !== null).join(' ').slice(0, 120);
+  }
   if (error instanceof ApiProblem) return error.code.slice(0, 120);
   return 'internal';
 }
@@ -133,53 +138,88 @@ async function markFailed(ctx: MeetContext, rows: Claimed[], error: string): Pro
 
 type Outcome = { ok: true } | { ok: false; error: unknown; stop: boolean };
 
+/** One message: its recipients (at most 90), what it says and in which language. */
+export type OutgoingEmail = { recipients: string[]; content: EmailContent; locale: EmailLocale };
+
 /**
- * Sends one message with a valid access token (refreshed once on 401). A Gmail refusal is returned, not thrown, so it
- * counts against these rows only; a lost or unreadable grant stops the run.
+ * AP-MAIL-02: sends one message as the connected account of one provider, with a valid access token (refreshed once on
+ * 401). A refusal is returned, not thrown, so it counts against these rows only; a lost or unreadable grant stops the run.
  */
-export async function sendOne(ctx: MeetContext, build: (connection: ConnectionRow) => string, timeoutMs: number): Promise<Outcome> {
-  const meet = ctx.config.googleMeet!;
+type Transport = (ctx: MeetContext, email: OutgoingEmail, timeoutMs: number) => Promise<Outcome>;
+
+/** Several recipients go in Bcc with the account itself in To; one recipient goes To that person. */
+const addressing = (account: string, recipients: string[]) => (recipients.length === 1 ? { to: recipients, bcc: [] } : { to: [account], bcc: recipients });
+const requestTimeout = (configured: number, budget: number) => Math.max(1_000, Math.min(configured, budget));
+
+async function deliver(ctx: MeetContext, provider: string, send: (refused: (error: unknown) => void) => Promise<void>): Promise<Outcome> {
   let failure: unknown = null;
   try {
-    await withAccessToken(ctx, 'email send', async (token, connection) => {
-      try {
-        await sendGmailMessage({ ...meet, timeoutMs: Math.max(1_000, Math.min(meet.timeoutMs, timeoutMs)) }, token, build(connection));
-      } catch (error) {
-        if (error instanceof GoogleRequestError && error.kind === 'unauthorized') throw error;
-        failure = error;
-      }
+    await send((error) => {
+      failure = error;
     });
   } catch (error) {
     return { ok: false, error, stop: true };
   }
   if (failure) {
-    ctx.log.warn({ email: { step: 'send', error: sanitizeError(failure) } }, 'Email: Gmail did not accept a message');
+    ctx.log.warn({ email: { step: 'send', error: sanitizeError(failure) } }, `Email: ${provider} did not accept a message`);
     return { ok: false, error: failure, stop: false };
   }
   return { ok: true };
 }
 
-/** The message for one group's chunk, as Gmail's `raw`. */
-function rawMessage(ctx: MeetContext, connection: ConnectionRow, recipients: string[], content: EmailContent, locale: EmailLocale): string {
-  const single = recipients.length === 1;
-  return toRaw(
-    buildMime({
-      fromName: SENDER_NAME,
-      from: connection.accountEmail,
-      to: single ? recipients : [connection.accountEmail],
-      bcc: single ? [] : recipients,
-      subject: content.subject,
-      text: content.text,
-      html: content.html,
-      language: locale,
-    }),
-  );
-}
+/** Gmail users.messages.send: the message as MIME (`raw`), From "AcademiaPath" <the account>. */
+const gmail: Transport = (ctx, email, timeoutMs) =>
+  deliver(ctx, 'Gmail', async (refused) => {
+    const meet = ctx.config.googleMeet!;
+    await withAccessToken(ctx, 'email send', async (token, connection) => {
+      try {
+        const raw = toRaw(
+          buildMime({
+            fromName: SENDER_NAME,
+            from: connection.accountEmail,
+            ...addressing(connection.accountEmail, email.recipients),
+            subject: email.content.subject,
+            text: email.content.text,
+            html: email.content.html,
+            language: email.locale,
+          }),
+        );
+        await sendGmailMessage({ ...meet, timeoutMs: requestTimeout(meet.timeoutMs, timeoutMs) }, token, raw);
+      } catch (error) {
+        if (error instanceof GoogleRequestError && error.kind === 'unauthorized') throw error;
+        refused(error);
+      }
+    });
+  });
 
-/** Sends what is waiting until the budget is spent. Never throws for Google failures. */
+/** Graph sendMail as the connected Microsoft account: the HTML part (its `lang` gives the language). */
+const microsoft: Transport = (ctx, email, timeoutMs) =>
+  deliver(ctx, 'Microsoft', async (refused) => {
+    const teams = ctx.config.microsoftTeams!;
+    await withTeamsToken(ctx, 'email send', async (token, connection) => {
+      try {
+        await sendMail({ ...teams, timeoutMs: requestTimeout(teams.timeoutMs, timeoutMs) }, token, {
+          subject: email.content.subject,
+          html: email.content.html,
+          ...addressing(connection.accountEmail, email.recipients),
+        });
+      } catch (error) {
+        if (error instanceof MicrosoftRequestError && error.kind === 'unauthorized') throw error;
+        refused(error);
+      }
+    });
+  });
+
+const TRANSPORTS: Record<EmailSender, Transport> = { google: gmail, microsoft };
+
+/** Sends one message as the account email goes out from. */
+export const sendOne = (ctx: MeetContext, sender: EmailSender, email: OutgoingEmail, timeoutMs: number): Promise<Outcome> => TRANSPORTS[sender](ctx, email, timeoutMs);
+
+/** Sends what is waiting until the budget is spent. Never throws for Google or Microsoft failures. */
 export async function sendQueuedEmails(ctx: MeetContext, budgetMs: number): Promise<SendReport> {
   const report: SendReport = { sent: 0, failed: 0, waiting: 0 };
-  if (!ctx.config.googleMeet || !(await emailQueueOpen(ctx.db))) return report;
+  const sender = await effectiveSender(ctx.db, sendersConfigured(ctx.config));
+  if (!sender || !(await emailSwitchOn(ctx.db))) return report;
   const deadline = Date.now() + budgetMs;
   const base = webBase(ctx);
   const timeZone = ctx.config.institution.timeZone;
@@ -215,7 +255,7 @@ export async function sendQueuedEmails(ctx: MeetContext, budgetMs: number): Prom
         settingsLink: `${base}${SETTINGS_PATH}`,
         timeZone,
       });
-      const outcome = await sendOne(ctx, (connection) => rawMessage(ctx, connection, rows.map((row) => row.email), content, first.locale), remaining);
+      const outcome = await sendOne(ctx, sender, { recipients: rows.map((row) => row.email), content, locale: first.locale }, remaining);
       if (outcome.ok) {
         await markSent(ctx, rows, ctx.now());
         report.sent += rows.length;

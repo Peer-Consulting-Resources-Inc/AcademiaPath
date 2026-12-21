@@ -14,8 +14,9 @@ import type { FastifyInstance } from 'fastify';
 import type { MicrosoftTeamsConfig } from '../../config.js';
 import { microsoftOauthStates, microsoftTeamsConnection } from '../../db/schema/index.js';
 import { ApiProblem } from '../../http/errors.js';
+import { senderInUse, sendersConfigured, stopEmailIfSender } from '../../messaging/email/outbox.js';
 import { openToken, sealToken } from '../google-meet/token-box.js';
-import { exchangeCode, hasScope, MicrosoftRequestError, readIdToken, refreshAccessToken, REQUESTED_SCOPES, SCOPE_FILES, SCOPE_MEETINGS, SCOPE_RECORDINGS } from './graph.js';
+import { exchangeCode, hasScope, MicrosoftRequestError, readIdToken, refreshAccessToken, REQUESTED_SCOPES, SCOPE_FILES, SCOPE_MAIL_SEND, SCOPE_MEETINGS, SCOPE_RECORDINGS } from './graph.js';
 
 export type TeamsContext = Pick<FastifyInstance, 'config' | 'db' | 'now' | 'log'>;
 export type TeamsConnectionRow = typeof microsoftTeamsConnection.$inferSelect;
@@ -130,6 +131,7 @@ export async function completeTeamsAuthorization(
   if (!hasScope(scopes, SCOPE_MEETINGS)) return { result: 'scopes_missing' };
   const replaced = await loadTeamsConnection(ctx);
   const now = ctx.now();
+  const tiedTo = await senderInUse(ctx.db, sendersConfigured(ctx.config));
   const values = {
     accountEmail: identity.email,
     accountObjectId: identity.objectId,
@@ -148,13 +150,20 @@ export async function completeTeamsAuthorization(
     .values({ id: 1, ...values })
     .onConflictDoUpdate({ target: microsoftTeamsConnection.id, set: values })
     .returning();
+  // AP-MAIL-02: Mail.Send is optional; when email went out from this account and it no longer may send, email stops.
+  if (!hasScope(scopes, SCOPE_MAIL_SEND)) await stopEmailIfSender(ctx.db, 'microsoft', tiedTo, now);
   return { result: 'connected', connection: connection!, replaced };
 }
 
-/** Removes the connection: its tokens are deleted here (Microsoft has no endpoint that revokes one refresh token). */
+/**
+ * Removes the connection: its tokens are deleted here (Microsoft has no endpoint that revokes one refresh token). Email
+ * stops when it went out from this account (AP-MAIL-02, as AP-MAIL-01 for Google).
+ */
 export async function disconnectTeams(ctx: TeamsContext): Promise<{ removed: TeamsConnectionRow | null }> {
   requireTeamsConfig(ctx);
+  const tiedTo = await senderInUse(ctx.db, sendersConfigured(ctx.config));
   const [removed] = await ctx.db.delete(microsoftTeamsConnection).where(eq(microsoftTeamsConnection.id, 1)).returning();
+  await stopEmailIfSender(ctx.db, 'microsoft', tiedTo, ctx.now());
   return { removed: removed ?? null };
 }
 

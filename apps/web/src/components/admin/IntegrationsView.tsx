@@ -14,7 +14,16 @@ import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { EmailIntegration, GoogleMeetIntegration, GoogleMeetStatus, LiveClassPlatform, LivePlatform, MicrosoftTeamsIntegration } from '@/lib/api/types';
+import type {
+  EmailIntegration,
+  EmailSender,
+  EmailSenderProvider,
+  GoogleMeetIntegration,
+  GoogleMeetStatus,
+  LiveClassPlatform,
+  LivePlatform,
+  MicrosoftTeamsIntegration,
+} from '@/lib/api/types';
 
 type Load = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: GoogleMeetIntegration };
 type CallbackResult = keyof ReturnType<typeof useLocale>['t']['integrations']['meet']['results'];
@@ -133,25 +142,36 @@ function Content() {
         )}
         {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
       </Card>
-      <TeamsCard onChanged={() => setPlatformVersion((value) => value + 1)} />
+      <TeamsCard
+        onChanged={() => {
+          setPlatformVersion((value) => value + 1);
+          setEmailVersion((value) => value + 1);
+        }}
+      />
       <EmailCard version={emailVersion} />
     </div>
   );
 }
 
-type EmailLoad = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: EmailIntegration };
+type EmailLoad = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: EmailIntegration; sender: EmailSender };
 
-/** AP-MAIL-01: email notifications from the connected Google account (status, switch, test email, waiting emails). */
+/**
+ * AP-MAIL-01: email notifications (status, switch, test email, waiting emails) from the connected Google account or,
+ * AP-MAIL-02, the Microsoft 365 one: "Send from" offers the accounts connected with their send permission.
+ */
 function EmailCard({ version }: { version: number }) {
   const { t, locale } = useLocale();
   const e = t.integrations.email;
   const { handleUnauthorized } = useSession();
   const [state, setState] = useState<EmailLoad>({ status: 'loading' });
+  const [chosen, setChosen] = useState<EmailSenderProvider | null>(null);
   const { run, pending, result, clearResult } = useCsrfAction();
 
   const load = useCallback(async () => {
     try {
-      setState({ status: 'ready', data: await api.emailIntegration() });
+      const [data, sender] = await Promise.all([api.emailIntegration(), api.emailSender()]);
+      setState({ status: 'ready', data, sender });
+      setChosen(sender.sender);
     } catch (error) {
       if (isApiError(error, 401)) handleUnauthorized();
       setState({ status: 'error', error });
@@ -164,7 +184,13 @@ function EmailCard({ version }: { version: number }) {
   const toggle = async (enabled: boolean) => {
     clearResult();
     const data = await run((csrf) => api.setEmailNotifications(enabled, csrf), (value) => (value.status === 'on' ? e.turnedOn : e.turnedOff));
-    if (data) setState({ status: 'ready', data });
+    if (data) setState((current) => (current.status === 'ready' ? { ...current, data } : current));
+  };
+  const saveSender = async () => {
+    if (!chosen) return;
+    clearResult();
+    const saved = await run((csrf) => api.setEmailSender(chosen, csrf), (value) => e.senderSaved(value.sender ?? chosen));
+    if (saved) void load();
   };
   const test = async () => {
     clearResult();
@@ -198,7 +224,36 @@ function EmailCard({ version }: { version: number }) {
         </p>
       ) : state.status === 'error' ? (
         <Alert tone="error">{describeApiError(state.error, locale)}</Alert>
-      ) : state.data.status === 'not_granted' ? (
+      ) : null}
+      {state.status === 'ready' && state.sender.choices.length > 0 ? (
+        <fieldset className="space-y-2" data-email-send-from>
+          <legend className="text-sm font-medium text-slate-800">{e.sendFrom}</legend>
+          <p className="text-xs text-slate-600">{e.sendFromHint}</p>
+          <div className="space-y-1">
+            {state.sender.choices.map((choice) => (
+              <label key={choice.sender} className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="radio"
+                  name="email-sender"
+                  value={choice.sender}
+                  checked={chosen === choice.sender}
+                  disabled={pending}
+                  onChange={() => setChosen(choice.sender)}
+                />
+                <span>
+                  {e.providers[choice.sender]} <span className="break-all text-slate-600">({choice.accountEmail})</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          {state.sender.choices.length > 1 || chosen !== state.sender.sender ? (
+            <Button size="sm" variant="secondary" disabled={pending || !chosen || chosen === state.sender.sender} onClick={() => void saveSender()}>
+              {e.saveSender}
+            </Button>
+          ) : null}
+        </fieldset>
+      ) : null}
+      {state.status !== 'ready' ? null : state.data.status === 'not_granted' ? (
         <Alert tone="info">{e.notGranted}</Alert>
       ) : (
         <div className="space-y-4">

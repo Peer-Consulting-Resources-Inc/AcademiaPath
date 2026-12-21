@@ -192,6 +192,8 @@ export type LiveClassPlatform = Schemas['LiveClassPlatform'];
 export type EmailIntegration = Schemas['EmailIntegration'];
 export type EmailTestResult = Schemas['EmailTestResult'];
 export type EmailSendResult = Schemas['EmailSendResult'];
+export type EmailSender = Schemas['EmailSender'];
+export type EmailSenderProvider = Schemas['EmailSenderChoice']['sender'];
 
 export type TutorLanguage = Schemas['TutorLanguage'];
 export type TutorGuideAction = Schemas['TutorGuideAction'];

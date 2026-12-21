@@ -83,6 +83,8 @@ import type {
   ForumTopicPage,
   EmailIntegration,
   EmailSendResult,
+  EmailSender,
+  EmailSenderProvider,
   LiveClassPlatform,
   LivePlatform,
   MicrosoftTeamsAvailability,
@@ -541,6 +543,9 @@ export const api = {
   emailIntegration: () => apiRequest<EmailIntegration>('GET', '/integrations/email'),
   setEmailNotifications: (enabled: boolean, csrfToken: string) => apiRequest<EmailIntegration>('PUT', '/integrations/email', { csrfToken, body: { enabled } }),
   sendTestEmail: (csrfToken: string) => apiRequest<EmailTestResult>('POST', '/integrations/email/test', { csrfToken }),
+  // AP-MAIL-02: "Send from": Google or Microsoft (accounts connected with their send permission).
+  emailSender: () => apiRequest<EmailSender>('GET', '/integrations/email/sender'),
+  setEmailSender: (sender: EmailSenderProvider, csrfToken: string) => apiRequest<EmailSender>('PUT', '/integrations/email/sender', { csrfToken, body: { sender } }),
   sendWaitingEmails: (csrfToken: string) => apiRequest<EmailSendResult>('POST', '/integrations/email/send-waiting', { csrfToken }),
 
   // Messaging and notifications (AP-026): who may read or write is decided by the API on every request.

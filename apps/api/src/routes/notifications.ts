@@ -12,7 +12,7 @@ import type { Database } from '../db/client.js';
 import { courses, notificationPreferences, notifications, type NotificationChannel } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
 import { decodeCursor, encodeCursor } from '../http/pagination.js';
-import { emailDefault, emailStatus, NEVER_EMAILED } from '../messaging/email/outbox.js';
+import { emailDefault, emailStatus, NEVER_EMAILED, type SendersConfigured, sendersConfigured } from '../messaging/email/outbox.js';
 import { notificationLink, visibleTo, type NotificationType } from '../messaging/notify.js';
 import { ensureDeadlineReminders } from '../messaging/reminders.js';
 import {
@@ -38,12 +38,12 @@ const defaultFor = (type: NotificationType, channel: NotificationChannel) => cha
  * Every type on every channel for one person (email: every type but deadline reminders), and whether email is on
  * platform-wide (AP-MAIL-01; the email choices are kept either way and apply once it is).
  */
-async function preferencesOf(db: Database, userId: string, googleConfigured: boolean) {
+async function preferencesOf(db: Database, userId: string, configured: SendersConfigured) {
   const rows = await db.select().from(notificationPreferences).where(eq(notificationPreferences.userId, userId));
   const stored = new Map(rows.map((row) => [`${row.type}/${row.channel}`, row.enabled]));
   return {
     channels: [...NOTIFICATION_CHANNELS],
-    emailAvailable: (await emailStatus(db, googleConfigured)) === 'on',
+    emailAvailable: (await emailStatus(db, configured)) === 'on',
     preferences: NOTIFICATION_CHANNELS.flatMap((channel) =>
       NOTIFICATION_TYPES.filter((type) => offersChannel(type, channel)).map((type) => ({ type, channel, enabled: stored.get(`${type}/${channel}`) ?? defaultFor(type, channel) })),
     ),
@@ -136,7 +136,7 @@ export const notificationRoutes: FastifyPluginAsync = async (app) => {
   app.get(
     '/me/notification-preferences',
     { ...authenticated, schema: { querystring: noQuerySchema, response: { 200: notificationPreferencesSchema } } },
-    async (request) => preferencesOf(db, getAuth(request).user.id, Boolean(app.config.googleMeet)),
+    async (request) => preferencesOf(db, getAuth(request).user.id, sendersConfigured(app.config)),
   );
 
   app.put<{ Body: { preferences: Preference[] } }>(
@@ -158,7 +158,7 @@ export const notificationRoutes: FastifyPluginAsync = async (app) => {
           target: [notificationPreferences.userId, notificationPreferences.type, notificationPreferences.channel],
           set: { enabled: sql`excluded.enabled`, updatedAt: sql`now()` },
         });
-      return preferencesOf(db, user.id, Boolean(app.config.googleMeet));
+      return preferencesOf(db, user.id, sendersConfigured(app.config));
     },
   );
 };
