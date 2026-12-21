@@ -228,7 +228,7 @@ describe('course e-mail recipients (PostgreSQL)', { skip: testServerUrl ? false 
       assert.equal(res.statusCode, 404, `${method} has no route`);
     }
     // AP-MAIL-01 added notification email tables (outbox and switch); listing recipients still stores or queues nothing.
-    const tables = (await query("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public' AND table_name ILIKE '%email%' ORDER BY 1")).map((row: { t: string }) => row.t);
+    const tables = (await query<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public' AND table_name ILIKE '%email%' ORDER BY 1")).map((row) => row.t);
     assert.deepEqual(tables, ['email_outbox', 'email_settings'], 'no course e-mail storage');
     assert.equal((await query('SELECT count(*)::int AS n FROM email_outbox'))[0]!.n, 0, 'nothing queued');
   });
