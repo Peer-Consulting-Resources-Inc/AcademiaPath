@@ -6,6 +6,8 @@
  *   endpoint (authorization code with the PKCE verifier; refresh token) and the revoke endpoint.
  * - Google Meet REST API v2 (developers.google.com/workspace/meet/api/reference/rest/v2): spaces.create,
  *   conferenceRecords.list (filtered by space) and conferenceRecords.recordings.list.
+ * - Gmail API v1 users.messages.send (AP-MAIL-01, developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send)
+ *   with the optional gmail.send scope: notification emails from the connected account.
  *
  * Every answer is validated before use. Errors never carry tokens or response bodies: only a kind, the HTTP status and
  * Google's error code.
@@ -14,8 +16,10 @@ import type { GoogleMeetConfig, MeetAccessType } from '../../config.js';
 
 export const SCOPE_SPACE_CREATED = 'https://www.googleapis.com/auth/meetings.space.created';
 export const SCOPE_SPACE_SETTINGS = 'https://www.googleapis.com/auth/meetings.space.settings';
-/** What AcademiaPath asks for: sign-in identity (openid, email) and Meet spaces it creates. No Drive scope. */
-export const REQUESTED_SCOPES = ['openid', 'email', SCOPE_SPACE_CREATED, SCOPE_SPACE_SETTINGS] as const;
+/** AP-MAIL-01: send email as the connected account (optional: Meet works without it). Cannot read mail. */
+export const SCOPE_GMAIL_SEND = 'https://www.googleapis.com/auth/gmail.send';
+/** What AcademiaPath asks for: sign-in identity (openid, email), Meet spaces it creates and sending email. No Drive scope. */
+export const REQUESTED_SCOPES = ['openid', 'email', SCOPE_SPACE_CREATED, SCOPE_SPACE_SETTINGS, SCOPE_GMAIL_SEND] as const;
 const EMAIL_SCOPE_FULL = 'https://www.googleapis.com/auth/userinfo.email';
 const MAX_PAGES = 5;
 
@@ -54,7 +58,7 @@ async function call(config: GoogleMeetConfig, url: string, init: RequestInit): P
   return { status: response.status, body: isObject(body) ? body : null };
 }
 
-/** Google's error code: `error` (OAuth endpoints) or `error.status` (Meet API). */
+/** Google's error code: `error` (OAuth endpoints) or `error.status` (Meet and Gmail APIs). */
 function errorCode(body: Json | null): string | null {
   if (!body) return null;
   if (typeof body.error === 'string') return /^[a-z_]{1,64}$/.test(body.error) ? body.error : null;
@@ -142,6 +146,19 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 function meetFailure(status: number, body: Json | null): never {
   if (status === 401) throw new GoogleRequestError('unauthorized', status, errorCode(body));
   throw new GoogleRequestError('rejected', status, errorCode(body));
+}
+
+/**
+ * AP-MAIL-01 users.messages.send: sends one message (`raw`: the RFC 5322 message in base64url) as the connected
+ * account. Returns nothing: the answer's id is not kept.
+ */
+export async function sendGmailMessage(config: GoogleMeetConfig, accessToken: string, raw: string): Promise<void> {
+  const { status, body } = await call(config, `${config.endpoints.gmail}/users/me/messages/send`, {
+    method: 'POST',
+    headers: { ...bearer(accessToken), 'content-type': 'application/json' },
+    body: JSON.stringify({ raw }),
+  });
+  if (status !== 200) meetFailure(status, body);
 }
 
 export type CreatedSpace = { name: string; meetingUri: string };

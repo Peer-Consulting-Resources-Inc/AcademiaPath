@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
+import { notifyCourseAdded } from '../messaging/notify.js';
 import { getAuth } from '../auth/hooks.js';
 import { withUniqueConflict } from '../db/errors.js';
 import { courses, enrollments, users, type CourseRole, type Locale, type SystemRole } from '../db/schema/index.js';
@@ -171,6 +172,7 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
               before: null,
               after: { courseId, userId: created.id, role, status: enrollment.status },
             });
+            await notifyCourseAdded(tx, courseId, [created.id], app.now());
           }
         }
 

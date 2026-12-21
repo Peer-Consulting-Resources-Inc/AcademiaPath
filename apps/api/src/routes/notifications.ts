@@ -12,6 +12,7 @@ import type { Database } from '../db/client.js';
 import { courses, notificationPreferences, notifications, type NotificationChannel } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
 import { decodeCursor, encodeCursor } from '../http/pagination.js';
+import { emailDefault, emailStatus, NEVER_EMAILED } from '../messaging/email/outbox.js';
 import { notificationLink, visibleTo, type NotificationType } from '../messaging/notify.js';
 import { ensureDeadlineReminders } from '../messaging/reminders.js';
 import {
@@ -28,13 +29,24 @@ import {
 
 type Preference = { type: NotificationType; channel: NotificationChannel; enabled: boolean };
 
-/** Every type on every active channel for one person; a type without a stored choice is on. */
-async function preferencesOf(db: Database, userId: string) {
+/** AP-MAIL-01: the types that can be emailed (deadline reminders are in-app only). */
+const offersChannel = (type: NotificationType, channel: NotificationChannel) => channel === 'in_app' || !NEVER_EMAILED.has(type);
+/** A type without a stored choice: on in the app; by email, on for the types emailed by default. */
+const defaultFor = (type: NotificationType, channel: NotificationChannel) => channel === 'in_app' || emailDefault(type);
+
+/**
+ * Every type on every channel for one person (email: every type but deadline reminders), and whether email is on
+ * platform-wide (AP-MAIL-01; the email choices are kept either way and apply once it is).
+ */
+async function preferencesOf(db: Database, userId: string, googleConfigured: boolean) {
   const rows = await db.select().from(notificationPreferences).where(eq(notificationPreferences.userId, userId));
   const stored = new Map(rows.map((row) => [`${row.type}/${row.channel}`, row.enabled]));
   return {
     channels: [...NOTIFICATION_CHANNELS],
-    preferences: NOTIFICATION_TYPES.flatMap((type) => NOTIFICATION_CHANNELS.map((channel) => ({ type, channel, enabled: stored.get(`${type}/${channel}`) ?? true }))),
+    emailAvailable: (await emailStatus(db, googleConfigured)) === 'on',
+    preferences: NOTIFICATION_CHANNELS.flatMap((channel) =>
+      NOTIFICATION_TYPES.filter((type) => offersChannel(type, channel)).map((type) => ({ type, channel, enabled: stored.get(`${type}/${channel}`) ?? defaultFor(type, channel) })),
+    ),
   };
 }
 
@@ -124,7 +136,7 @@ export const notificationRoutes: FastifyPluginAsync = async (app) => {
   app.get(
     '/me/notification-preferences',
     { ...authenticated, schema: { querystring: noQuerySchema, response: { 200: notificationPreferencesSchema } } },
-    async (request) => preferencesOf(db, getAuth(request).user.id),
+    async (request) => preferencesOf(db, getAuth(request).user.id, Boolean(app.config.googleMeet)),
   );
 
   app.put<{ Body: { preferences: Preference[] } }>(
@@ -136,6 +148,9 @@ export const notificationRoutes: FastifyPluginAsync = async (app) => {
       if (new Set(preferences.map((p) => `${p.type}/${p.channel}`)).size !== preferences.length) {
         throw new ApiProblem(400, 'VALIDATION_ERROR', 'Each notification type and channel can appear only once.');
       }
+      if (preferences.some((p) => !offersChannel(p.type, p.channel))) {
+        throw new ApiProblem(400, 'VALIDATION_ERROR', 'Deadline reminders are only shown in the app; they are never emailed.');
+      }
       await db
         .insert(notificationPreferences)
         .values(preferences.map((p) => ({ userId: user.id, type: p.type, channel: p.channel, enabled: p.enabled })))
@@ -143,7 +158,7 @@ export const notificationRoutes: FastifyPluginAsync = async (app) => {
           target: [notificationPreferences.userId, notificationPreferences.type, notificationPreferences.channel],
           set: { enabled: sql`excluded.enabled`, updatedAt: sql`now()` },
         });
-      return preferencesOf(db, user.id);
+      return preferencesOf(db, user.id, Boolean(app.config.googleMeet));
     },
   );
 };

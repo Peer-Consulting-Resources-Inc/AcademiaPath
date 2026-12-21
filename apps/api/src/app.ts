@@ -45,6 +45,8 @@ import { rubricTemplateRoutes } from './routes/rubric-templates.js';
 import { atRiskRoutes } from './routes/at-risk.js';
 import { auditLogRoutes } from './routes/audit-log.js';
 import { googleMeetRoutes } from './routes/google-meet.js';
+import { emailRoutes } from './routes/email.js';
+import { AFTER_REQUEST_BUDGET_MS, emailsDue, sanitizeError, sendQueuedEmails } from './messaging/email/send.js';
 import { messagingRoutes } from './routes/messaging.js';
 import { courseEmailRoutes } from './routes/course-email.js';
 import { notificationRoutes } from './routes/notifications.js';
@@ -229,6 +231,19 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
 
   registerErrorHandling(app);
   app.addHook('onRequest', createOriginCheck(config));
+  // AP-MAIL-01: after a write request succeeded (its transaction committed), the same request sends the notification
+  // emails waiting (its own and any others due), awaited and within a short budget; what is left stays queued. Nothing
+  // happens while email is off: nothing is queued then. The administrator's email routes send by themselves.
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (!config.googleMeet || reply.statusCode >= 400 || ['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return payload;
+    if (request.url.startsWith(`${API_PREFIX}/integrations/email`)) return payload;
+    try {
+      if (await emailsDue(app)) await sendQueuedEmails(app, AFTER_REQUEST_BUDGET_MS);
+    } catch (error) {
+      app.log.warn({ email: { step: 'after request', error: sanitizeError(error) } }, 'Email: sending after the request failed');
+    }
+    return payload;
+  });
 
   app.register(cookie);
   // AP-SEC-06: say at startup whether client addresses forwarded by the web proxy are used (never the token itself).
@@ -279,6 +294,7 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   app.register(rubricTemplateRoutes, { prefix: API_PREFIX });
   app.register(atRiskRoutes, { prefix: API_PREFIX });
   app.register(googleMeetRoutes, { prefix: API_PREFIX });
+  app.register(emailRoutes, { prefix: API_PREFIX });
   app.register(messagingRoutes, { prefix: API_PREFIX });
   app.register(courseEmailRoutes, { prefix: API_PREFIX });
   app.register(notificationRoutes, { prefix: API_PREFIX });

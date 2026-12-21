@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../audit.js';
+import { notifyCourseAdded } from '../messaging/notify.js';
 import { COURSE_PROGRAM_TYPE, courseProgramType } from '../academics/program-type.js';
 import {
   canInCourse,
@@ -343,6 +344,7 @@ export const courseRoutes: FastifyPluginAsync = async (app) => {
           before: null,
           after: { courseId: created.courseId, userId: created.userId, role: created.role, status: created.status },
         });
+        if (created.status === 'active') await notifyCourseAdded(tx, course.id, [target.id], app.now());
 
         return {
           id: created.id,

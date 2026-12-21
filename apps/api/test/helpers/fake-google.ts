@@ -10,6 +10,8 @@
  * - Google Meet REST API v2 (developers.google.com/workspace/meet/api/reference/rest/v2): spaces.create,
  *   conferenceRecords.list (filter `space.name = "spaces/…"`, newest first, paged) and conferenceRecords.recordings.list.
  *   Calls need a valid, unexpired bearer token with the right scope.
+ * - Gmail API v1 users.messages.send (AP-MAIL-01): needs the gmail.send scope and a base64url `raw` message; the
+ *   decoded messages (headers, recipients, subject, text and HTML parts) are kept for tests. Nothing is delivered.
  *
  * Tests drive it in process (`startFakeGoogle`); e2e/run.sh runs it as a server (fake-google-server.ts) and the
  * browser suite uses its /__fake/* control endpoints. Everything it issues is random and synthetic.
@@ -20,10 +22,13 @@ import type { AddressInfo } from 'node:net';
 
 export const SCOPE_CREATED = 'https://www.googleapis.com/auth/meetings.space.created';
 export const SCOPE_SETTINGS = 'https://www.googleapis.com/auth/meetings.space.settings';
+export const SCOPE_GMAIL_SEND = 'https://www.googleapis.com/auth/gmail.send';
 /** Google reports the `email` scope under its full name in token responses. */
 export const SCOPE_EMAIL_FULL = 'https://www.googleapis.com/auth/userinfo.email';
 
-export type FakeEndpoint = 'token' | 'refresh' | 'revoke' | 'spaces.create' | 'conferenceRecords.list' | 'recordings.list';
+export type FakeEndpoint = 'token' | 'refresh' | 'revoke' | 'spaces.create' | 'conferenceRecords.list' | 'recordings.list' | 'gmail.send';
+/** A message Gmail accepted (decoded by the fake). */
+export type SentEmail = { from: string; to: string[]; bcc: string[]; subject: string; headers: Record<string, string>; text: string; html: string; raw: string };
 export type FakeFailure = { status: number; body?: unknown } | 'hang';
 export type RecordingState = 'STARTED' | 'ENDED' | 'FILE_GENERATED';
 
@@ -52,6 +57,34 @@ const meetCode = () => {
 };
 const html = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** RFC 2047 encoded words (UTF-8, base64 or Q) back to text; folded lines joined. */
+function decodeWords(value: string): string {
+  return value
+    .replace(/\?=\s+=\?/g, '?==?')
+    .replace(/=\?UTF-8\?([BQ])\?([^?]*)\?=/gi, (_all, kind: string, text: string) =>
+      kind.toUpperCase() === 'B' ? Buffer.from(text, 'base64').toString('utf8') : text.replace(/_/g, ' ').replace(/=([0-9A-F]{2})/gi, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16))),
+    );
+}
+
+/** A minimal RFC 5322 / MIME reader for the messages AcademiaPath builds (multipart/alternative, base64 parts). */
+export function readMime(raw: string): Omit<SentEmail, 'raw'> {
+  const [head = '', ...rest] = raw.split('\r\n\r\n');
+  const headers: Record<string, string> = {};
+  for (const line of head.replace(/\r\n[ \t]/g, ' ').split('\r\n')) {
+    const colon = line.indexOf(':');
+    if (colon > 0) headers[line.slice(0, colon).toLowerCase()] = line.slice(colon + 1).trim();
+  }
+  const list = (value: string | undefined) => (value ? value.split(',').map((item) => item.trim()).filter(Boolean) : []);
+  const boundary = /boundary="([^"]+)"/.exec(headers['content-type'] ?? '')?.[1] ?? '';
+  const parts: Record<string, string> = {};
+  for (const part of rest.join('\r\n\r\n').split(`--${boundary}`)) {
+    const [partHead = '', ...partBody] = part.split('\r\n\r\n');
+    const type = /content-type:\s*([a-z]+\/[a-z]+)/i.exec(partHead)?.[1]?.toLowerCase();
+    if (type) parts[type] = Buffer.from(partBody.join('').replace(/\s+/g, ''), 'base64').toString('utf8');
+  }
+  return { from: headers.from ?? '', to: list(headers.to), bcc: list(headers.bcc), subject: decodeWords(headers.subject ?? ''), headers, text: parts['text/plain'] ?? '', html: parts['text/html'] ?? '' };
+}
+
 async function readBody(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -68,6 +101,7 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
   const conferences: Conference[] = [];
   const recordings = new Map<string, Recording[]>();
   const failures = new Map<FakeEndpoint, FakeFailure[]>();
+  const emails: SentEmail[] = [];
   /** Every request received (method, path and decoded query), oldest first. */
   const calls: Array<{ method: string; path: string; query: string; endpoint: FakeEndpoint | 'authorize' | 'control' | 'other' }> = [];
   /** Every secret value the fake issued or received (codes, tokens, verifiers): none may appear in AcademiaPath's output. */
@@ -272,6 +306,25 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
     return json(response, 200, { ...(page.length ? { recordings: page } : {}), ...(offset + pageSize < all.length ? { nextPageToken: String(offset + pageSize) } : {}) });
   }
 
+  async function sendEmail(request: IncomingMessage, response: ServerResponse) {
+    const scopes = bearer(request, response);
+    if (!scopes) return;
+    if (injected('gmail.send', response)) return;
+    if (!scopes.includes(SCOPE_GMAIL_SEND)) return googleError(response, 403, 'PERMISSION_DENIED', 'Request had insufficient authentication scopes.');
+    let body: { raw?: unknown };
+    try {
+      body = JSON.parse((await readBody(request)) || '{}');
+    } catch {
+      return googleError(response, 400, 'INVALID_ARGUMENT', 'Invalid JSON payload received.');
+    }
+    if (typeof body.raw !== 'string' || !/^[A-Za-z0-9_-]+={0,2}$/.test(body.raw)) return googleError(response, 400, 'INVALID_ARGUMENT', "Invalid value at 'message.raw' (TYPE_BYTES), Base64 decoding failed.");
+    const raw = Buffer.from(body.raw, 'base64url').toString('utf8');
+    const message = readMime(raw);
+    if (!message.to.length && !message.bcc.length) return googleError(response, 400, 'FAILED_PRECONDITION', 'Recipient address required.');
+    emails.push({ ...message, raw });
+    return json(response, 200, { id: random(12).replace(/[-_]/g, 'm'), threadId: random(12).replace(/[-_]/g, 't'), labelIds: ['SENT'] });
+  }
+
   // ---- Control (tests and the browser suite) ----
 
   function addConference(space: string, times: { startTime: Date; endTime?: Date | null }): string {
@@ -305,6 +358,7 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
   async function control(url: URL, request: IncomingMessage, response: ServerResponse) {
     if (url.pathname === '/__fake/spaces' && request.method === 'GET') return json(response, 200, { spaces: [...spaces.values()] });
     if (url.pathname === '/__fake/calls' && request.method === 'GET') return json(response, 200, { calls });
+    if (url.pathname === '/__fake/emails' && request.method === 'GET') return json(response, 200, { emails: emails.map(({ raw: _raw, ...email }) => email) });
     if (url.pathname === '/__fake/conference' && request.method === 'POST') {
       const body = JSON.parse(await readBody(request)) as { spaceName: string; startTime: string; endTime: string; recordings: Array<{ state: RecordingState; startTime: string }> };
       if (!spaces.has(body.spaceName)) return json(response, 404, { error: 'unknown space' });
@@ -333,7 +387,9 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
                 ? 'conferenceRecords.list'
                 : recordingsMatch
                   ? 'recordings.list'
-                  : path.startsWith('/__fake/')
+                  : path === '/gmail/v1/users/me/messages/send'
+                    ? 'gmail.send'
+                    : path.startsWith('/__fake/')
                     ? 'control'
                     : 'other';
     const entry = { method, path, query: decodeURIComponent(url.search.replaceAll('+', ' ')), endpoint };
@@ -345,6 +401,7 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
       if (endpoint === 'spaces.create' && method === 'POST') return createSpace(request, response);
       if (endpoint === 'conferenceRecords.list' && method === 'GET') return listConferences(url, request, response);
       if (recordingsMatch && method === 'GET') return listRecordings(recordingsMatch[1]!, url, request, response);
+      if (endpoint === 'gmail.send' && method === 'POST') return sendEmail(request, response);
       if (endpoint === 'control') return control(url, request, response);
       return googleError(response, 404, 'NOT_FOUND', 'Not found.');
     };
@@ -358,6 +415,8 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
     calls,
     consent,
     spaces,
+    /** Messages Gmail accepted, oldest first. */
+    emails,
     secrets,
     /** Requests made to one endpoint so far. */
     count: (endpoint: FakeEndpoint | 'authorize') => calls.filter((call) => call.endpoint === endpoint).length,
@@ -390,6 +449,7 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
     setRecordingState,
     reset() {
       calls.length = 0;
+      emails.length = 0;
       failures.clear();
       consent.grantedScopes = null;
     },

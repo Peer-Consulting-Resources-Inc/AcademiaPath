@@ -9,8 +9,9 @@
  * and never mark a read one unread again. The title is the approved title, never the working copy.
  *
  * Limits: a reminder appears only when the student opens the app (nothing is sent to them otherwise), so a student who
- * does not open it during the last 24 hours gets none. E-mail or scheduled delivery awaits a decision (it would need
- * an outbound channel and a scheduler, neither of which exists).
+ * does not open it during the last 24 hours gets none. Reminders stay in-app only, even with AP-MAIL-01 email on: they
+ * are created by the student's own visit, not at a set time, and there is no scheduler to email them before the
+ * deadline (messaging/email/outbox.ts never queues them).
  */
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';

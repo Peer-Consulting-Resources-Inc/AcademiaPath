@@ -116,6 +116,8 @@ describe('database migrations (PostgreSQL)', { skip: testServerUrl ? false : 'TE
         'document_search_pages',
         'document_storage_intents',
         'document_summaries',
+        'email_outbox',
+        'email_settings',
         'enrollments',
         'forum_posts',
         'forum_topics',

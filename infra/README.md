@@ -406,10 +406,12 @@ needs Claudio's approval. AcademiaPath adds no Google Cloud resource for this fe
    - Audience: user type **External**, publishing status **In production**, **not Testing**. With Testing, Google's
      refresh tokens expire after 7 days and the page shows "Reconnect needed" every week.
    - Branding: app name "AcademiaPath", a support email.
-   - Data access (scopes): `openid`, `.../auth/userinfo.email`, `.../auth/meetings.space.created` and
-     `.../auth/meetings.space.settings`. Nothing else, no Drive scope. `meetings.space.created` is classified
-     Sensitive by Google, so an unverified app may show an "unverified app" warning on the consent page; for the one
-     organizer account this is expected (or submit the app for verification).
+   - Data access (scopes): `openid`, `.../auth/userinfo.email`, `.../auth/meetings.space.created`,
+     `.../auth/meetings.space.settings` and `.../auth/gmail.send` (AP-MAIL-01 notification emails; optional: Meet works
+     if it is unticked, and email stays "Not granted"). Nothing else, no Drive scope, nothing that reads mail.
+     `meetings.space.created` and `gmail.send` are classified Sensitive by Google, so an unverified app may show an
+     "unverified app" warning on the consent page; for the one organizer account this is expected (or submit the app
+     for verification). Email is sent only after an administrator turns it on under Administration › Integrations.
 4. **OAuth client:** Google Auth Platform › Clients › Create client › type **Web application**, name "AcademiaPath
    web". Authorized redirect URIs: exactly
    `https://academiapath-web-871079669510.us-central1.run.app/api/v1/integrations/google-meet/callback`, plus the same

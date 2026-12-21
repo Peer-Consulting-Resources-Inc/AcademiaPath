@@ -81,6 +81,9 @@ import type {
   ForumTopicAction,
   ForumTopicInput,
   ForumTopicPage,
+  EmailIntegration,
+  EmailSendResult,
+  EmailTestResult,
   GoogleMeetAvailability,
   GoogleMeetConnect,
   GoogleMeetDisconnect,
@@ -520,6 +523,11 @@ export const api = {
   googleMeetAvailability: () => apiRequest<GoogleMeetAvailability>('GET', '/integrations/google-meet/availability'),
   connectGoogleMeet: (csrfToken: string) => apiRequest<GoogleMeetConnect>('POST', '/integrations/google-meet/connect', { csrfToken }),
   disconnectGoogleMeet: (csrfToken: string) => apiRequest<GoogleMeetDisconnect>('DELETE', '/integrations/google-meet', { csrfToken }),
+  // AP-MAIL-01 email notifications from the connected Google account (administrators).
+  emailIntegration: () => apiRequest<EmailIntegration>('GET', '/integrations/email'),
+  setEmailNotifications: (enabled: boolean, csrfToken: string) => apiRequest<EmailIntegration>('PUT', '/integrations/email', { csrfToken, body: { enabled } }),
+  sendTestEmail: (csrfToken: string) => apiRequest<EmailTestResult>('POST', '/integrations/email/test', { csrfToken }),
+  sendWaitingEmails: (csrfToken: string) => apiRequest<EmailSendResult>('POST', '/integrations/email/send-waiting', { csrfToken }),
 
   // Messaging and notifications (AP-026): who may read or write is decided by the API on every request.
   messagingSummary: () => apiRequest<MessagingSummary>('GET', '/me/messaging/summary'),

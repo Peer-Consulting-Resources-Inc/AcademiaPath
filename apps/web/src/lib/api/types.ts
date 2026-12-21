@@ -182,6 +182,9 @@ export type GoogleMeetIntegration = Schemas['GoogleMeetIntegration'];
 export type GoogleMeetAvailability = Schemas['GoogleMeetAvailability'];
 export type GoogleMeetConnect = Schemas['GoogleMeetConnect'];
 export type GoogleMeetDisconnect = Schemas['GoogleMeetDisconnect'];
+export type EmailIntegration = Schemas['EmailIntegration'];
+export type EmailTestResult = Schemas['EmailTestResult'];
+export type EmailSendResult = Schemas['EmailSendResult'];
 
 export type TutorLanguage = Schemas['TutorLanguage'];
 export type TutorGuideAction = Schemas['TutorGuideAction'];

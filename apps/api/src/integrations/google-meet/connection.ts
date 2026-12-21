@@ -13,7 +13,8 @@ import type { FastifyInstance } from 'fastify';
 import type { GoogleMeetConfig } from '../../config.js';
 import { googleMeetConnection, googleOauthStates } from '../../db/schema/index.js';
 import { ApiProblem } from '../../http/errors.js';
-import { exchangeCode, GoogleRequestError, readIdToken, refreshAccessToken, REQUESTED_SCOPES, revokeToken, SCOPE_SPACE_CREATED, SCOPE_SPACE_SETTINGS } from './google.js';
+import { stopEmail } from '../../messaging/email/outbox.js';
+import { exchangeCode, GoogleRequestError, readIdToken, refreshAccessToken, REQUESTED_SCOPES, revokeToken, SCOPE_GMAIL_SEND, SCOPE_SPACE_CREATED, SCOPE_SPACE_SETTINGS } from './google.js';
 import { openToken, sealToken } from './token-box.js';
 
 export type MeetContext = Pick<FastifyInstance, 'config' | 'db' | 'now' | 'log'>;
@@ -158,6 +159,8 @@ export async function completeAuthorization(
     .values({ id: 1, ...values })
     .onConflictDoUpdate({ target: googleMeetConnection.id, set: values })
     .returning();
+  // AP-MAIL-01: gmail.send is optional; an account connected without it cannot send email, so email stops.
+  if (!scopes.includes(SCOPE_GMAIL_SEND)) await stopEmail(ctx.db, now);
   // The grant of another account this one replaces is given back to Google.
   if (replaced && !sameAccount) {
     try {
@@ -169,10 +172,14 @@ export async function completeAuthorization(
   return { result: 'connected', connection: connection!, replaced };
 }
 
-/** Removes the connection: the refresh token is revoked at Google (best effort) and deleted here in any case. */
+/**
+ * Removes the connection: the refresh token is revoked at Google (best effort) and deleted here in any case. Email
+ * stops too (AP-MAIL-01: switch off, emails still waiting dropped).
+ */
 export async function disconnect(ctx: MeetContext): Promise<{ removed: ConnectionRow | null; revokedAtGoogle: boolean }> {
   const meet = requireMeetConfig(ctx);
   const [removed] = await ctx.db.delete(googleMeetConnection).where(eq(googleMeetConnection.id, 1)).returning();
+  await stopEmail(ctx.db, ctx.now());
   if (!removed) return { removed: null, revokedAtGoogle: false };
   let refreshToken: string | null = null;
   try {

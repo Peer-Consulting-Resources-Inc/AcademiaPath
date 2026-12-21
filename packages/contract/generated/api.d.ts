@@ -4199,9 +4199,87 @@ export interface paths {
          *     any case; `revokedAtGoogle` says whether Google confirmed it (if not, remove AcademiaPath's access in the
          *     Google account's security settings). Without a connection: `revokedAtGoogle: false`. Audited
          *     (`google_meet.disconnected`, with the account email). `409 MEET_NOT_CONFIGURED` without the settings.
-         *     Meetings already created keep working; no new ones are created and no recordings are imported.
+         *     Meetings already created keep working; no new ones are created and no recordings are imported. Email
+         *     notifications stop (AP-MAIL-01): the switch goes off and emails still waiting are dropped.
          */
         delete: operations["disconnectGoogleMeet"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Email notifications (administrators)
+         * @description AP-MAIL-01. Administrators only (`403` for everyone else). `not_granted` until the Google account connected
+         *     under Integrations granted `https://www.googleapis.com/auth/gmail.send` (also without the server's Google
+         *     settings, or while the account must be connected again); `off` when granted but switched off (the default);
+         *     `on` when notification emails are sent. `senderEmail` is the connected account (emails come from it);
+         *     `waiting` counts emails due and not yet sent, `failed` those that failed three times.
+         */
+        get: operations["getEmailIntegration"];
+        /**
+         * Turn email notifications on or off (administrators)
+         * @description AP-MAIL-01. Administrators only. On needs the gmail.send permission (`409 EMAIL_NOT_GRANTED` otherwise).
+         *     While off nothing is queued; turning it off drops the emails still waiting. Audited (`email.enabled`,
+         *     `email.disabled`) without addresses.
+         */
+        put: operations["setEmailNotifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/email/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test email to the administrator (administrators)
+         * @description AP-MAIL-01. Administrators only. Sends one email, in the caller's language, from the connected account to the
+         *     caller's own address; works while email notifications are off. `409 EMAIL_NOT_GRANTED` without the gmail.send
+         *     permission; `409 EMAIL_ADDRESS_RESERVED` when the caller's address is in a reserved test domain
+         *     (example.com/.net/.org, .test, .invalid, .localhost, .example); `502 EMAIL_SEND_FAILED` when Google refuses
+         *     it. Audited (`email.test_sent`) without the address.
+         */
+        post: operations["sendTestEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/email/send-waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the notification emails still waiting (administrators)
+         * @description AP-MAIL-01. Administrators only. Sends waiting emails for up to about 20 seconds (one Gmail message per event,
+         *     language and group of at most 90 recipients in Bcc); what is left stays waiting. An email is tried at most
+         *     three times, then counted as failed. `409 EMAIL_NOT_GRANTED` without the permission, `409 EMAIL_OFF` while
+         *     off. Emails are otherwise sent right after the request that caused them, within about 8 seconds.
+         */
+        post: operations["sendWaitingEmails"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4243,8 +4321,10 @@ export interface paths {
          *     flow for web server applications: `response_type=code`, PKCE (`code_challenge_method=S256`),
          *     `access_type=offline`, `prompt=consent`, a random `state` bound to the caller's sign-in session (stored only
          *     as a hash, single use, valid 10 minutes) and the scopes `openid`, `email`,
-         *     `https://www.googleapis.com/auth/meetings.space.created` and
-         *     `https://www.googleapis.com/auth/meetings.space.settings` (no Drive scope). The redirect URI is the callback
+         *     `https://www.googleapis.com/auth/meetings.space.created`,
+         *     `https://www.googleapis.com/auth/meetings.space.settings` and, optional for Meet,
+         *     `https://www.googleapis.com/auth/gmail.send` (AP-MAIL-01 email notifications; no Drive scope, nothing that
+         *     reads mail). A grant without gmail.send turns email notifications off. The redirect URI is the callback
          *     on the web origin the request came from (`Origin`, if allowed; else the first allowed origin).
          *     `409 MEET_NOT_CONFIGURED` without the settings.
          */
@@ -5069,18 +5149,20 @@ export interface paths {
         };
         /**
          * The caller's notification preferences
-         * @description AP-NOTIF-01. Every notification type on every active channel, with whether it is on. Only the `in_app`
-         *     channel exists today (another one, such as e-mail, can be added later without changing this shape). A type
-         *     the caller never changed is on. Only the caller's own preferences: no query parameters are accepted and no
-         *     route reads anyone else's.
+         * @description AP-NOTIF-01. Every notification type on every channel, with whether it is on. A type the caller never changed
+         *     is on in the app; by email (AP-MAIL-01) it is on for `announcement`, `grade_released`, `live_class` and
+         *     `course_added` and off for the others. Deadline reminders are in-app only (no `email` entry). `emailAvailable`
+         *     says whether email is on platform-wide. Only the caller's own preferences: no query parameters are accepted and
+         *     no route reads anyone else's.
          */
         get: operations["getMyNotificationPreferences"];
         /**
          * Turn notification types on or off for the caller
          * @description AP-NOTIF-01. Sets the listed types on or off for the listed channels; the others keep their state. A type
-         *     that is off creates no new notifications for the caller (existing ones stay). Unknown types or channels,
-         *     extra fields, an empty list or a type and channel listed twice are refused with `400 VALIDATION_ERROR` and
-         *     change nothing. Returns the full, updated preferences.
+         *     that is off creates no new notifications for the caller on that channel (existing ones stay). Email choices
+         *     can be saved while email is off platform-wide and apply once it is on. Unknown types or channels,
+         *     `deadline_reminder` on `email`, extra fields, an empty list or a type and channel listed twice are refused
+         *     with `400 VALIDATION_ERROR` and change nothing. Returns the full, updated preferences.
          */
         put: operations["updateMyNotificationPreferences"];
         post?: never;
@@ -8831,6 +8913,24 @@ export interface components {
             accessType: "OPEN" | "TRUSTED" | "RESTRICTED" | null;
             redirectUris: string[];
         };
+        EmailIntegration: {
+            /** @enum {string} */
+            status: "not_granted" | "off" | "on";
+            senderEmail: string | null;
+            waiting: number;
+            failed: number;
+        };
+        EmailSwitch: {
+            enabled: boolean;
+        };
+        EmailTestResult: {
+            sentTo: string;
+        };
+        EmailSendResult: {
+            sent: number;
+            failed: number;
+            waiting: number;
+        };
         GoogleMeetAvailability: {
             status: components["schemas"]["GoogleMeetStatus"];
         };
@@ -9411,7 +9511,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "message.hidden" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "message.hidden" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -10364,14 +10464,15 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            type: "direct_message" | "course_message" | "announcement" | "grade_released" | "certificate_issued" | "forum_reply" | "forum_topic" | "deadline_reminder" | "recording_available";
+            type: "direct_message" | "course_message" | "announcement" | "grade_released" | "certificate_issued" | "forum_reply" | "forum_topic" | "deadline_reminder" | "recording_available" | "live_class" | "course_added";
             course: components["schemas"]["CourseRef"] | null;
             /**
              * @description Display values the recipient may see: `senderName`, `courseCode`, `title` (announcements),
              *     `activityTitle` (grades), `courseTitle` (certificates), `topicTitle`, `authorName` and `postId`
              *     (forums), `groupName` (group discussions), `activityTitle` (approved title), `courseCode` and `dueAt`
-             *     (deadline reminders), `courseCode`, `sessionNumber` and `recordingTitle` (class recordings, AP-MEET-01).
-             *     Never message or post text, or grade values.
+             *     (deadline reminders), `courseCode`, `sessionNumber` and `recordingTitle` (class recordings, AP-MEET-01),
+             *     `courseCode`, `title`, `change` (`scheduled`, `changed` or `cancelled`) and `startsAt` (live classes, AP-MAIL-01),
+             *     `courseCode` (added to a course, AP-MAIL-01). Never message or post text, or grade values.
              */
             data: {
                 [key: string]: string;
@@ -10384,17 +10485,23 @@ export interface components {
         };
         NotificationPreference: {
             /** @enum {string} */
-            type: "direct_message" | "course_message" | "announcement" | "grade_released" | "certificate_issued" | "forum_reply" | "forum_topic" | "deadline_reminder" | "recording_available";
+            type: "direct_message" | "course_message" | "announcement" | "grade_released" | "certificate_issued" | "forum_reply" | "forum_topic" | "deadline_reminder" | "recording_available" | "live_class" | "course_added";
             /**
-             * @description Only `in_app` today; a later channel (e.g. `email`) is a new value here.
+             * @description `in_app` (the notification center) or `email` (AP-MAIL-01, sent only while an administrator has email
+             *     turned on). Deadline reminders are in-app only: they have no `email` entry.
              * @enum {string}
              */
-            channel: "in_app";
+            channel: "in_app" | "email";
             enabled: boolean;
         };
         NotificationPreferences: {
-            channels: "in_app"[];
-            /** @description Every type on every channel in `channels`. */
+            channels: ("in_app" | "email")[];
+            /**
+             * @description AP-MAIL-01. Whether email notifications are on platform-wide. While false, the `email` choices are kept but
+             *     nothing is emailed.
+             */
+            emailAvailable: boolean;
+            /** @description Every type on every channel in `channels` (on `email`, every type but `deadline_reminder`). */
             preferences: components["schemas"]["NotificationPreference"][];
         };
         NotificationPreferencesUpdate: {
@@ -16997,6 +17104,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GoogleMeetDisconnect"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getEmailIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailIntegration"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setEmailNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailSwitch"];
+            };
+        };
+        responses: {
+            /** @description The email integration after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailIntegration"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    sendTestEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sent. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailTestResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            502: components["responses"]["BadGateway"];
+        };
+    };
+    sendWaitingEmails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was sent and what is still waiting. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSendResult"];
                 };
             };
             401: components["responses"]["Unauthorized"];

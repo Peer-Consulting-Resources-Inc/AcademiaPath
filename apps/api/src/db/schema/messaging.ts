@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, index, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, index, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { primaryId, timestamps } from './columns.js';
 import { courses } from './courses.js';
 import { conversationKindEnum, notificationChannelEnum, notificationTypeEnum } from './enums.js';
@@ -148,4 +148,63 @@ export const notificationPreferences = pgTable(
     ...timestamps(),
   },
   (t) => [uniqueIndex('notification_preferences_user_type_channel_unique').on(t.userId, t.type, t.channel)],
+);
+
+/**
+ * AP-MAIL-01: whether notification emails are sent (an administrator's switch, off by default). A single row (id 1);
+ * no row means off. Email also needs the Google connection with the gmail.send permission.
+ */
+export const emailSettings = pgTable(
+  'email_settings',
+  {
+    id: smallint('id').primaryKey().default(1),
+    enabled: boolean('enabled').notNull().default(false),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('email_settings_singleton_check', sql`${t.id} = 1`)],
+);
+
+/**
+ * AP-MAIL-01: notification emails waiting to be sent, one row per recipient and email key, written in the same
+ * transaction as the in-app notification. Only display values every recipient may see are kept (never a body, grade or
+ * feedback). `queued` rows are sent after the request commits (or by an administrator's "Send waiting emails"); a row
+ * that fails three times is `failed`. `last_error` holds only a sanitized kind, HTTP status and Google error code.
+ * `locked_until` is the lease of the request sending it, so two requests never send the same row.
+ */
+export const emailOutbox = pgTable(
+  'email_outbox',
+  {
+    id: primaryId(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    dedupeKey: text('dedupe_key').notNull(),
+    type: notificationTypeEnum('type').notNull(),
+    courseId: uuid('course_id').references(() => courses.id, { onDelete: 'cascade' }),
+    entityId: uuid('entity_id').notNull(),
+    data: jsonb('data')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    /** Application path the email links to (the in-app notification's destination). */
+    link: text('link').notNull(),
+    status: text('status').notNull().default('queued'),
+    attempts: smallint('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    /** Not sent before this instant (a scheduled announcement). */
+    notBefore: timestamp('not_before', { withTimezone: true }).notNull().defaultNow(),
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('email_outbox_user_dedupe_unique').on(t.userId, t.dedupeKey),
+    index('email_outbox_dedupe_idx').on(t.dedupeKey),
+    index('email_outbox_queued_idx').on(t.notBefore).where(sql`${t.status} = 'queued'`),
+    index('email_outbox_course_id_idx').on(t.courseId),
+    check('email_outbox_status_check', sql`${t.status} IN ('queued', 'sent', 'failed')`),
+    check('email_outbox_attempts_check', sql`${t.attempts} BETWEEN 0 AND 3`),
+    check('email_outbox_dedupe_check', sql`char_length(${t.dedupeKey}) BETWEEN 1 AND 200`),
+  ],
 );

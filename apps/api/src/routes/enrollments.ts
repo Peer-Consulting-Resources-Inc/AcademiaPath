@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../audit.js';
+import { notifyCourseAdded } from '../messaging/notify.js';
 import { getAuth } from '../auth/hooks.js';
 import type { Database } from '../db/client.js';
 import { getPgError } from '../db/errors.js';
@@ -163,6 +164,7 @@ export const enrollmentRoutes: FastifyPluginAsync = async (app) => {
           before: { courseId: enrollment.courseId, userId: enrollment.userId, role: enrollment.role, status: enrollment.status },
           after: { courseId: updated.courseId, userId: updated.userId, role: updated.role, status: updated.status },
         });
+        if (reactivated) await notifyCourseAdded(tx, updated.courseId, [updated.userId], app.now());
         return present(updated);
       });
     },
@@ -315,6 +317,7 @@ export const enrollmentRoutes: FastifyPluginAsync = async (app) => {
               after: { courseId: course.id, userId: enrollment.userId, role: enrollment.role, status: enrollment.status, source: 'csv_import' },
             });
           }
+          await notifyCourseAdded(tx, course.id, changing.map((row) => row.userId!), app.now());
           for (const row of creating) {
             // The same rules as one account: never with delivery disabled; local links only for synthetic addresses.
             if (delivery === 'disabled' || (delivery === 'local_link' && !isSyntheticAddress(row.email))) {

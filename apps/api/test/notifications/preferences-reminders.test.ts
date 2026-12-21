@@ -1,5 +1,5 @@
 /**
- * AP-NOTIF-01: notification preferences (per user, type and channel; only `in_app` is active) and deadline reminders
+ * AP-NOTIF-01: notification preferences (per user, type and channel; `email` since AP-MAIL-01) and deadline reminders
  * computed on read. Preferences belong to the caller only (`/me`); muting a type stops new notifications of that type
  * and of no other. A reminder is created when a student loads their notifications (the list or the unread count) for
  * each approved assignment of a published course they are enrolled in as a student, due within 24 hours and not yet
@@ -10,7 +10,13 @@ import { after, before, describe, it } from 'node:test';
 import { testServerUrl } from '../helpers/database.js';
 import { createWorld, expectProblem, expectStatus, IN_A, PEOPLE, ROLES, type Person, type World } from '../helpers/authz.js';
 
-const TYPES = ['direct_message', 'course_message', 'announcement', 'grade_released', 'certificate_issued', 'forum_reply', 'forum_topic', 'deadline_reminder', 'recording_available'];
+const TYPES = ['direct_message', 'course_message', 'announcement', 'grade_released', 'certificate_issued', 'forum_reply', 'forum_topic', 'deadline_reminder', 'recording_available', 'live_class', 'course_added'];
+/** AP-MAIL-01: by email, every type but deadline reminders; on by default only for these. */
+const EMAIL_ON = ['announcement', 'grade_released', 'live_class', 'course_added'];
+const DEFAULTS = [
+  ...TYPES.map((type) => ({ type, channel: 'in_app', enabled: true })),
+  ...TYPES.filter((type) => type !== 'deadline_reminder').map((type) => ({ type, channel: 'email', enabled: EMAIL_ON.includes(type) })),
+];
 const HOUR = 3_600_000;
 type Preference = { type: string; channel: string; enabled: boolean };
 
@@ -22,6 +28,7 @@ describe('AP-NOTIF-01 notification preferences and deadline reminders (PostgreSQ
   const setPrefs = (who: Person, preferences: unknown, options: { csrf?: string | null } = {}) =>
     w.call(who, 'PUT', '/me/notification-preferences', { payload: { preferences } as object, ...options });
   const enabledMap = (body: { preferences: Preference[] }) => Object.fromEntries(body.preferences.map((p) => [`${p.type}/${p.channel}`, p.enabled]));
+  const inApp = (body: { preferences: Preference[] }) => body.preferences.filter((p) => p.channel === 'in_app');
   const sql = async <T = Record<string, unknown>>(text: string, params: unknown[] = []) => (await w.database.pool.query(text, params)).rows as T[];
   const reminderRows = (userId: string) =>
     sql<{ id: string; entity_id: string; dedupe_key: string; read_at: Date | null; data: Record<string, string> }>(
@@ -45,11 +52,12 @@ describe('AP-NOTIF-01 notification preferences and deadline reminders (PostgreSQ
   });
 
   describe('preferences', () => {
-    it('default: every type is on for the in_app channel, for each of the five roles', async () => {
+    it('default: every type is on in the app; by email only the AP-MAIL-01 defaults (email off platform-wide), for each of the five roles', async () => {
       for (const role of ROLES) {
         const body = expectStatus(await prefs(IN_A[role]), 200);
-        assert.deepEqual(body.channels, ['in_app'], role);
-        assert.deepEqual(body.preferences, TYPES.map((type) => ({ type, channel: 'in_app', enabled: true })), role);
+        assert.deepEqual(body.channels, ['in_app', 'email'], role);
+        assert.equal(body.emailAvailable, false, role);
+        assert.deepEqual(body.preferences, DEFAULTS, role);
       }
     });
 
@@ -62,18 +70,18 @@ describe('AP-NOTIF-01 notification preferences and deadline reminders (PostgreSQ
 
     it('a caller mutes and unmutes their own types; the response and later reads reflect it', async () => {
       const muted = expectStatus(await setPrefs('student', [{ type: 'announcement', channel: 'in_app', enabled: false }, { type: 'forum_topic', channel: 'in_app', enabled: false }]), 200);
-      assert.equal(muted.preferences.length, TYPES.length, 'the full list is returned');
+      assert.equal(muted.preferences.length, DEFAULTS.length, 'the full list is returned');
       const map = enabledMap(muted);
       assert.deepEqual([map['announcement/in_app'], map['forum_topic/in_app'], map['grade_released/in_app']], [false, false, true]);
       assert.deepEqual(enabledMap(expectStatus(await prefs('student'), 200)), map);
       const restored = expectStatus(await setPrefs('student', [{ type: 'announcement', channel: 'in_app', enabled: true }, { type: 'forum_topic', channel: 'in_app', enabled: true }]), 200);
-      assert.ok(restored.preferences.every((p: Preference) => p.enabled));
+      assert.ok(inApp(restored).every((p: Preference) => p.enabled));
     });
 
     it('rejects unknown types and channels, extra fields, empty lists and duplicates (400), changing nothing', async () => {
       const invalid = [
         [{ type: 'sms_blast', channel: 'in_app', enabled: false }],
-        [{ type: 'announcement', channel: 'email', enabled: false }],
+        [{ type: 'deadline_reminder', channel: 'email', enabled: true }],
         [{ type: 'announcement', channel: 'push', enabled: false }],
         [{ type: 'announcement', channel: 'in_app' }],
         [{ type: 'announcement', channel: 'in_app', enabled: 'no' }],
@@ -83,7 +91,7 @@ describe('AP-NOTIF-01 notification preferences and deadline reminders (PostgreSQ
       ];
       for (const preferences of invalid) expectProblem(await setPrefs('student', preferences), 400, 'VALIDATION_ERROR');
       expectProblem(await w.call('student', 'PUT', '/me/notification-preferences', { payload: { preferences: [{ type: 'announcement', channel: 'in_app', enabled: false }], userId: w.userId('classmate') } }), 400, 'VALIDATION_ERROR');
-      assert.ok(expectStatus(await prefs('student'), 200).preferences.every((p: Preference) => p.enabled), 'nothing was stored');
+      assert.deepEqual(expectStatus(await prefs('student'), 200).preferences, DEFAULTS, 'nothing was stored');
     });
 
     it("each person's preferences are their own: no request reads or changes someone else's", async () => {
@@ -104,7 +112,7 @@ describe('AP-NOTIF-01 notification preferences and deadline reminders (PostgreSQ
         expectProblem(await w.call(who, 'GET', `/users/${other}/notification-preferences`), 404, 'NOT_FOUND');
         expectProblem(await w.call(who, 'PUT', `/users/${other}/notification-preferences`, { payload: { preferences: [{ type: 'announcement', channel: 'in_app', enabled: false }] } }), 404, 'NOT_FOUND');
       }
-      assert.ok(expectStatus(await prefs('classmate'), 200).preferences.every((p: Preference) => p.enabled), "the classmate's preferences are untouched");
+      assert.deepEqual(expectStatus(await prefs('classmate'), 200).preferences, DEFAULTS, "the classmate's preferences are untouched");
       for (const role of ROLES) expectStatus(await setPrefs(IN_A[role], [{ type: mine[role]!, channel: 'in_app', enabled: true }]), 200);
     });
   });

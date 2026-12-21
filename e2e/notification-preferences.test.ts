@@ -47,7 +47,7 @@ describe('notification settings (AP-NOTIF-01)', () => {
     await settle(page);
     assert.equal(await page.locator('main h1').innerText(), en.preferences.title);
 
-    const announcements = page.getByRole('checkbox', { name: en.preferences.types.announcement });
+    const announcements = page.getByRole('checkbox', { name: en.preferences.types.announcement, exact: true });
     assert.equal(await announcements.isChecked(), true, 'on by default');
     await announcements.focus();
     await page.keyboard.press('Space');
@@ -58,8 +58,8 @@ describe('notification settings (AP-NOTIF-01)', () => {
 
     await page.reload();
     await settle(page);
-    assert.equal(await page.getByRole('checkbox', { name: en.preferences.types.announcement }).isChecked(), false, 'the choice survives a reload');
-    assert.equal(await page.getByRole('checkbox', { name: en.preferences.types.deadline_reminder }).isChecked(), true, 'other types stay on');
+    assert.equal(await page.getByRole('checkbox', { name: en.preferences.types.announcement, exact: true }).isChecked(), false, 'the choice survives a reload');
+    assert.equal(await page.getByRole('checkbox', { name: en.preferences.types.deadline_reminder, exact: true }).isChecked(), true, 'other types stay on');
     const stored = await apiGet<Preferences>('student', '/me/notification-preferences');
     assert.equal(stored.preferences.find((p) => p.type === 'announcement' && p.channel === 'in_app')?.enabled, false);
 
@@ -103,7 +103,7 @@ describe('notification settings (AP-NOTIF-01)', () => {
     await page.goto(`${BASE}/notifications/preferences`);
     await settle(page);
     assert.equal(await page.locator('main h1').innerText(), es.preferences.title);
-    assert.equal(await page.getByRole('checkbox', { name: es.preferences.types.announcement }).isChecked(), false);
+    assert.equal(await page.getByRole('checkbox', { name: es.preferences.types.announcement, exact: true }).isChecked(), false);
     assert.ok(await page.getByRole('button', { name: es.preferences.save }).isVisible());
     assert.deepEqual(await leaks(page, 'es'), []);
     await ctx.close();

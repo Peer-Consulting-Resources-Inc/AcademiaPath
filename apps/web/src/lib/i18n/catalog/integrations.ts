@@ -2,6 +2,7 @@
 type Status = 'not_configured' | 'disconnected' | 'connected' | 'reconnect_needed';
 type AccessType = 'OPEN' | 'TRUSTED' | 'RESTRICTED';
 type Result = 'connected' | 'denied' | 'invalid_state' | 'expired' | 'failed' | 'scopes_missing' | 'not_configured' | 'forbidden' | 'signed_out';
+type EmailStatus = 'not_granted' | 'off' | 'on';
 
 const en = {
   title: 'Integrations',
@@ -32,7 +33,8 @@ const en = {
     } as Record<AccessType, string>,
     accessTypeNote: 'Set on the server (MEET_ACCESS_TYPE); it applies to meetings created from now on.',
     redirectUris: 'Redirect URI to register on the Google OAuth client',
-    scopes: 'AcademiaPath asks only to create meetings, change their settings and see the account’s email address. It never asks for access to Google Drive.',
+    scopes:
+      'AcademiaPath asks only to create meetings, change their settings, see the account’s email address and, optionally, send email from it (notification emails). It never asks to read email or for access to Google Drive.',
     drive:
       'Recordings are saved in the organizer account’s Google Drive. AcademiaPath links to them and changes no sharing: students can open a recording only if that account’s Drive sharing allows it (for example, its “Meet Recordings” folder shared with the university).',
     connect: 'Connect Google account',
@@ -56,6 +58,31 @@ const en = {
       forbidden: 'Only administrators can connect the Google account.',
       signed_out: 'Your session ended before Google sent you back. Sign in and start again.',
     } as Record<Result, string>,
+  },
+  // AP-MAIL-01: notification emails sent from the connected Google account.
+  email: {
+    heading: 'Email notifications',
+    intro:
+      'AcademiaPath can email notifications from the connected Google account. Each person chooses which ones they receive by email in their notification settings. Emails never include grades, scores, feedback or message text.',
+    loading: 'Loading the email settings…',
+    statusLabel: 'Status',
+    status: { not_granted: 'Not granted', off: 'Off', on: 'On' } as Record<EmailStatus, string>,
+    notGranted:
+      'The connected Google account has not allowed AcademiaPath to send email. Connect it again under Google Meet and allow sending email; Google Meet works either way.',
+    off: 'Email notifications are off: nothing is queued or sent.',
+    on: 'Email notifications are on: emails are sent right after the action that causes them.',
+    sender: 'Sent from',
+    turnOn: 'Turn on email notifications',
+    turnOff: 'Turn off email notifications',
+    turnedOn: 'Email notifications are on.',
+    turnedOff: 'Email notifications are off. Emails that were waiting were discarded.',
+    offNote: 'Turning email off discards the emails still waiting.',
+    test: 'Send me a test email',
+    testSent: (to: string) => `A test email was sent to ${to}.`,
+    waiting: (n: number) => (n === 0 ? 'No emails are waiting.' : n === 1 ? '1 email is waiting to be sent.' : `${n} emails are waiting to be sent.`),
+    failed: (n: number) => (n === 1 ? '1 email could not be sent after three tries.' : `${n} emails could not be sent after three tries.`),
+    sendWaiting: 'Send waiting emails',
+    sendWaitingDone: (sent: number, waiting: number) => `${sent} sent; ${waiting} still waiting.`,
   },
 };
 
@@ -90,7 +117,8 @@ const es: IntegrationMessages = {
     },
     accessTypeNote: 'Se configura en el servidor (MEET_ACCESS_TYPE) y se aplica a las reuniones que se creen desde ahora.',
     redirectUris: 'URI de redirección que se registra en el cliente OAuth de Google',
-    scopes: 'AcademiaPath solo pide crear reuniones, cambiar su configuración y ver la dirección de correo de la cuenta. Nunca pide acceso a Google Drive.',
+    scopes:
+      'AcademiaPath solo pide crear reuniones, cambiar su configuración, ver la dirección de correo de la cuenta y, de forma opcional, enviar correo desde ella (notificaciones por correo). Nunca pide leer el correo ni acceso a Google Drive.',
     drive:
       'Las grabaciones se guardan en el Google Drive de la cuenta organizadora. AcademiaPath enlaza a ellas y no cambia permisos: los estudiantes solo pueden abrir una grabación si el uso compartido de Drive de esa cuenta lo permite (por ejemplo, su carpeta “Meet Recordings” compartida con la universidad).',
     connect: 'Conectar cuenta de Google',
@@ -114,6 +142,30 @@ const es: IntegrationMessages = {
       forbidden: 'Solo los administradores pueden conectar la cuenta de Google.',
       signed_out: 'Tu sesión terminó antes de que Google te devolviera. Inicia sesión y empieza de nuevo.',
     },
+  },
+  email: {
+    heading: 'Notificaciones por correo',
+    intro:
+      'AcademiaPath puede enviar notificaciones por correo desde la cuenta de Google conectada. Cada persona elige cuáles recibe por correo en su configuración de notificaciones. Los correos nunca incluyen notas, puntajes, retroalimentación ni el texto de los mensajes.',
+    loading: 'Cargando la configuración de correo…',
+    statusLabel: 'Estado',
+    status: { not_granted: 'Sin permiso', off: 'Desactivadas', on: 'Activadas' },
+    notGranted:
+      'La cuenta de Google conectada no permitió que AcademiaPath envíe correo. Vuelve a conectarla en Google Meet y permite el envío de correo; Google Meet funciona en ambos casos.',
+    off: 'Las notificaciones por correo están desactivadas: no se encola ni se envía nada.',
+    on: 'Las notificaciones por correo están activadas: los correos se envían justo después de la acción que los origina.',
+    sender: 'Se envían desde',
+    turnOn: 'Activar notificaciones por correo',
+    turnOff: 'Desactivar notificaciones por correo',
+    turnedOn: 'Las notificaciones por correo están activadas.',
+    turnedOff: 'Las notificaciones por correo están desactivadas. Se descartaron los correos que estaban en espera.',
+    offNote: 'Al desactivar el correo se descartan los correos que aún esperan envío.',
+    test: 'Enviarme un correo de prueba',
+    testSent: (to: string) => `Se envió un correo de prueba a ${to}.`,
+    waiting: (n: number) => (n === 0 ? 'No hay correos en espera.' : n === 1 ? 'Hay 1 correo en espera de envío.' : `Hay ${n} correos en espera de envío.`),
+    failed: (n: number) => (n === 1 ? '1 correo no se pudo enviar después de tres intentos.' : `${n} correos no se pudieron enviar después de tres intentos.`),
+    sendWaiting: 'Enviar correos en espera',
+    sendWaitingDone: (sent: number, waiting: number) => `${sent} enviados; ${waiting} aún en espera.`,
   },
 };
 
