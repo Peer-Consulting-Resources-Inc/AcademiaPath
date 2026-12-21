@@ -171,11 +171,19 @@ export const sessionRecordings = pgTable(
       .references(() => users.id, { onDelete: 'restrict' }),
     /** AP-MEET-02: the Google Meet recording it was imported from (`conferenceRecords/…/recordings/…`); null when added by hand. */
     sourceName: text('source_name'),
+    /**
+     * AP-MEET-03: the Microsoft Teams recording it was imported from (Graph callRecording id). While `url` is Graph's
+     * content address the recording opens through AcademiaPath (a short-lived pre-authenticated link); once staff paste a
+     * share link instead, that link is used.
+     */
+    teamsRecordingId: text('teams_recording_id'),
     ...timestamps(),
   },
   (t) => [
     index('session_recordings_event_position_idx').on(t.eventId, t.position),
     uniqueIndex('session_recordings_source_unique').on(t.sourceName).where(sql`${t.sourceName} IS NOT NULL`),
+    uniqueIndex('session_recordings_teams_unique').on(t.eventId, t.teamsRecordingId).where(sql`${t.teamsRecordingId} IS NOT NULL`),
+    check('session_recordings_teams_check', sql`${t.teamsRecordingId} IS NULL OR (${t.teamsRecordingId} ~ '^[!-~]+$' AND char_length(${t.teamsRecordingId}) <= 1024 AND ${t.sourceName} IS NULL)`),
     check('session_recordings_source_check', sql`${t.sourceName} IS NULL OR ${t.sourceName} ~ '^conferenceRecords/[A-Za-z0-9_-]{1,128}/recordings/[A-Za-z0-9_-]{1,128}$'`),
     index('session_recordings_course_idx').on(t.courseId),
     foreignKey({ name: 'session_recordings_event_fk', columns: [t.eventId, t.courseId], foreignColumns: [calendarEvents.id, calendarEvents.courseId] }).onDelete('cascade'),

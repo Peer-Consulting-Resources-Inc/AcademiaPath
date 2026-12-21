@@ -8,7 +8,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { canInCourse, type CourseAccess } from '../auth/authorization.js';
 import type { Database } from '../db/client.js';
-import { activities, calendarEventMeetSpaces, calendarEvents, calendarEventUnits, sections, teachingSessionModeEnum } from '../db/schema/index.js';
+import { activities, calendarEventMeetSpaces, calendarEventPlatforms, calendarEvents, calendarEventTeamsMeetings, calendarEventUnits, sections, teachingSessionModeEnum } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
 import { lockedSectionIds } from '../progress/model.js';
 import { recordingsOf, recordingsVisible, type RecordingView } from './recordings.js';
@@ -25,6 +25,10 @@ export type SessionView = {
   recordings: RecordingView[];
   /** AP-MEET-02: AcademiaPath created a Google Meet for this session. */
   googleMeet: boolean;
+  /** AP-MEET-03: AcademiaPath created a Microsoft Teams meeting for this session. */
+  teamsMeeting: boolean;
+  /** AP-MEET-03: the live-class platform the session was created with (null for older sessions). */
+  platform: 'google_meet' | 'microsoft_teams' | 'zoom' | 'other' | null;
 };
 /** What one viewer may see in one course (derived from their course permissions). */
 export type SessionViewer = { hiddenUnits: boolean; unapprovedActivities: boolean; lockedSections: Set<string>; anyJoinUrl: boolean; anyRecordings: boolean };
@@ -148,6 +152,16 @@ export async function sessionViews(reader: Reader, rows: readonly EventRecord[],
   const meetSpaces = new Set(
     (await reader.select({ eventId: calendarEventMeetSpaces.eventId }).from(calendarEventMeetSpaces).where(inArray(calendarEventMeetSpaces.eventId, sessions.map((row) => row.id)))).map((row) => row.eventId),
   );
+  const teamsMeetings = new Set(
+    (await reader.select({ eventId: calendarEventTeamsMeetings.eventId }).from(calendarEventTeamsMeetings).where(inArray(calendarEventTeamsMeetings.eventId, sessions.map((row) => row.id)))).map(
+      (row) => row.eventId,
+    ),
+  );
+  const platforms = new Map(
+    (await reader.select({ eventId: calendarEventPlatforms.eventId, platform: calendarEventPlatforms.platform }).from(calendarEventPlatforms).where(inArray(calendarEventPlatforms.eventId, sessions.map((row) => row.id)))).map(
+      (row) => [row.eventId, row.platform as NonNullable<SessionView['platform']>],
+    ),
+  );
   for (const row of sessions) {
     const viewer = viewerFor(row.courseId!);
     const activity = row.sessionActivityId ? activityById.get(row.sessionActivityId) : undefined;
@@ -168,6 +182,8 @@ export async function sessionViews(reader: Reader, rows: readonly EventRecord[],
       activity: shownActivity,
       recordings: recordingsVisible(viewer.anyRecordings, row.status) ? (recordings.get(row.id) ?? []) : [],
       googleMeet: meetSpaces.has(row.id),
+      teamsMeeting: teamsMeetings.has(row.id),
+      platform: platforms.get(row.id) ?? null,
     });
   }
   return result;

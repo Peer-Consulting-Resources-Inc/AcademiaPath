@@ -88,3 +88,122 @@ export const calendarEventMeetSpaces = pgTable(
     check('calendar_event_meet_spaces_access_check', sql`${t.accessType} IN ('OPEN', 'TRUSTED', 'RESTRICTED')`),
   ],
 );
+
+/**
+ * AP-MEET-03: the live-class platform new teaching sessions use (an administrator's setting). A single row (id 1); no
+ * row means Google Meet, today's behaviour (a Meet is offered when Google is connected; otherwise a pasted link).
+ */
+export const liveClassSettings = pgTable(
+  'live_class_settings',
+  {
+    id: smallint('id').primaryKey().default(1),
+    platform: text('platform').notNull().default('google_meet'),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('live_class_settings_singleton_check', sql`${t.id} = 1`),
+    check('live_class_settings_platform_check', sql`${t.platform} IN ('google_meet', 'microsoft_teams', 'zoom', 'other')`),
+  ],
+);
+
+/**
+ * AP-MEET-03: the one Microsoft 365 account AcademiaPath creates Teams meetings with, connected by an administrator
+ * through the OAuth 2.0 authorization-code flow with PKCE on the Microsoft identity platform (the tenant from the
+ * configuration). A single row (id 1). Tokens are sealed like Google's (token-box.ts, key from MEET_TOKEN_KEY) and are
+ * never returned, logged or audited. `reconnect_needed`: Microsoft refused the refresh token.
+ */
+export const microsoftTeamsConnection = pgTable(
+  'microsoft_teams_connection',
+  {
+    id: smallint('id').primaryKey().default(1),
+    accountEmail: text('account_email').notNull(),
+    /** The account's object id (`oid`) and its tenant (`tid`). */
+    accountObjectId: text('account_object_id').notNull(),
+    tenantId: text('tenant_id').notNull(),
+    /** The delegated permissions granted (short names, e.g. OnlineMeetings.ReadWrite). */
+    scopes: text('scopes').array().notNull(),
+    refreshTokenEnc: text('refresh_token_enc').notNull(),
+    accessTokenEnc: text('access_token_enc'),
+    accessTokenExpiresAt: timestamp('access_token_expires_at', { withTimezone: true }),
+    status: text('status').notNull(),
+    connectedByUserId: uuid('connected_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    connectedAt: timestamp('connected_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('microsoft_teams_connection_singleton_check', sql`${t.id} = 1`),
+    check('microsoft_teams_connection_status_check', sql`${t.status} IN ('connected', 'reconnect_needed')`),
+  ],
+);
+
+/** AP-MEET-03: pending Microsoft authorization requests (as google_oauth_states: hashed state, sealed PKCE verifier). */
+export const microsoftOauthStates = pgTable(
+  'microsoft_oauth_states',
+  {
+    stateHash: text('state_hash').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    codeVerifierEnc: text('code_verifier_enc').notNull(),
+    redirectUri: text('redirect_uri').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('microsoft_oauth_states_expires_idx').on(t.expiresAt)],
+);
+
+/**
+ * AP-MEET-03: the Teams online meeting created for a live online teaching session (one per session, removed with it).
+ * Its join link is the session's classroom link; its subject and times follow the session; it is deleted at Microsoft
+ * when the session is cancelled. `recordingsCheckedAt` throttles the recording import like Meet's.
+ */
+export const calendarEventTeamsMeetings = pgTable(
+  'calendar_event_teams_meetings',
+  {
+    eventId: uuid('event_id').primaryKey(),
+    courseId: uuid('course_id')
+      .notNull()
+      .references(() => courses.id, { onDelete: 'cascade' }),
+    /** Graph's onlineMeeting id (opaque). */
+    meetingId: text('meeting_id').notNull(),
+    joinUrl: text('join_url').notNull(),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Set when Microsoft deleted the meeting (the session was cancelled). */
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    recordingsCheckedAt: timestamp('recordings_checked_at', { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({ name: 'calendar_event_teams_meetings_event_fk', columns: [t.eventId, t.courseId], foreignColumns: [calendarEvents.id, calendarEvents.courseId] }).onDelete('cascade'),
+    index('calendar_event_teams_meetings_course_idx').on(t.courseId),
+    check('calendar_event_teams_meetings_id_check', sql`${t.meetingId} ~ '^[!-~]+$' AND char_length(${t.meetingId}) <= 1024`),
+    check('calendar_event_teams_meetings_url_check', sql`${t.joinUrl} LIKE 'https://%' AND char_length(${t.joinUrl}) <= 2000`),
+  ],
+);
+
+/**
+ * AP-MEET-03: the live-class platform a teaching session was created with (kept when an administrator switches
+ * platforms, so the class keeps working with it). No row: an older session, which follows the current setting.
+ */
+export const calendarEventPlatforms = pgTable(
+  'calendar_event_platforms',
+  {
+    eventId: uuid('event_id').primaryKey(),
+    courseId: uuid('course_id')
+      .notNull()
+      .references(() => courses.id, { onDelete: 'cascade' }),
+    platform: text('platform').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: 'calendar_event_platforms_event_fk', columns: [t.eventId, t.courseId], foreignColumns: [calendarEvents.id, calendarEvents.courseId] }).onDelete('cascade'),
+    index('calendar_event_platforms_course_idx').on(t.courseId),
+    check('calendar_event_platforms_platform_check', sql`${t.platform} IN ('google_meet', 'microsoft_teams', 'zoom', 'other')`),
+  ],
+);

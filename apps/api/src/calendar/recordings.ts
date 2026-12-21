@@ -72,13 +72,19 @@ export function recordingsVisible(seesAllEvents: boolean, status: EventStatus): 
   return seesAllEvents || status === 'published';
 }
 
+/**
+ * AP-MEET-03: a Teams recording that opens through AcademiaPath is shown with the address the web app opens (the API
+ * sends the browser on to Microsoft's short-lived pre-authenticated link); every other recording with its own link.
+ */
+const TEAMS_RECORDING_URL = 'https://graph.microsoft.com/v1.0/me/onlineMeetings';
 export function recordingView(row: RecordingRecord): RecordingView {
+  const throughTeams = Boolean(row.teamsRecordingId) && row.url === TEAMS_RECORDING_URL;
   return {
     id: row.id,
     eventId: row.eventId,
     title: row.title,
-    url: row.url,
-    host: new URL(row.url).hostname,
+    url: throughTeams ? `/api/v1/calendar/events/${row.eventId}/recordings/${row.id}/open` : row.url,
+    host: throughTeams ? 'teams.microsoft.com' : new URL(row.url).hostname,
     position: row.position,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

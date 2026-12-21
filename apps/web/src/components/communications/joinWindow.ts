@@ -55,3 +55,16 @@ export function linkHost(url: string): string {
     return '';
   }
 }
+
+/** AP-MEET-03: a Microsoft Teams meeting link. */
+export function isTeamsMeeting(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === 'teams.microsoft.com' || host.endsWith('.teams.microsoft.com');
+  } catch {
+    return false;
+  }
+}
+
+/** AP-MEET-03: a Teams recording that opens through AcademiaPath (the API sends the browser on to Microsoft). */
+export const opensThroughApp = (url: string) => /^\/api\/v1\/calendar\/events\/[0-9a-f-]{36}\/recordings\/[0-9a-f-]{36}\/open$/.test(url);

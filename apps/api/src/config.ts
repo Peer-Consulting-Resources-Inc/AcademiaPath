@@ -150,6 +150,27 @@ export type AppConfig = {
    */
   googleMeet: GoogleMeetConfig | null;
   googleMeetMissing: string[];
+  /**
+   * AP-MEET-03 Microsoft Teams through Microsoft Graph with one organizer account. Null (completely inert, "Not set
+   * up") unless MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET, MICROSOFT_TENANT_ID and MEET_TOKEN_KEY (shared
+   * with Google: tokens are sealed the same way) are set; `microsoftTeamsMissing` names the missing ones when only some
+   * are. See integrations/microsoft-teams and infra/README.md.
+   */
+  microsoftTeams: MicrosoftTeamsConfig | null;
+  microsoftTeamsMissing: string[];
+};
+
+export type MicrosoftTeamsConfig = {
+  clientId: string;
+  clientSecret: string;
+  /** The Entra tenant (directory) id; only accounts of this tenant can be connected. */
+  tenantId: string;
+  /** AES-256 key derived from MEET_TOKEN_KEY (token-box.ts). */
+  tokenKey: Buffer;
+  /** The Microsoft identity platform (v2.0) endpoints of the tenant and Microsoft Graph v1.0; a loopback fake in tests. */
+  endpoints: { authorize: string; token: string; graph: string };
+  /** Longest wait for one Microsoft request (6 s, as Google's). */
+  timeoutMs: number;
 };
 
 /** How people outside the organizer account's organization join (Meet `SpaceConfig.accessType`). */
@@ -384,6 +405,48 @@ const GOOGLE_MEET_SETTINGS = ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SEC
  * AP-MEET-02: Google Meet is configured only when all three settings are set (missing ones are reported by name). A
  * value that is set must be well formed, or the API does not start; error messages never include the value.
  */
+const MICROSOFT_TEAMS_SETTINGS = ['MICROSOFT_OAUTH_CLIENT_ID', 'MICROSOFT_OAUTH_CLIENT_SECRET', 'MICROSOFT_TENANT_ID'] as const;
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * AP-MEET-03: Microsoft Teams is configured only when its three settings and MEET_TOKEN_KEY are set (missing ones are
+ * reported by name). A value that is set must be well formed, or the API does not start; messages never include it.
+ */
+function parseMicrosoftTeams(env: NodeJS.ProcessEnv, isProduction: boolean): { microsoftTeams: MicrosoftTeamsConfig | null; microsoftTeamsMissing: string[] } {
+  const value = (name: string) => env[name]?.trim() ?? '';
+  const fakeBase = value('MICROSOFT_FAKE_BASE_URL');
+  if (fakeBase && isProduction) throw new Error('MICROSOFT_FAKE_BASE_URL cannot be set in production');
+  if (fakeBase && !/^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/.test(fakeBase)) throw new Error('MICROSOFT_FAKE_BASE_URL must be a loopback http://127.0.0.1:<port> address (tests only)');
+  const set = MICROSOFT_TEAMS_SETTINGS.filter((name) => value(name));
+  if (!set.length) return { microsoftTeams: null, microsoftTeamsMissing: [] };
+  const missing = [...MICROSOFT_TEAMS_SETTINGS, 'MEET_TOKEN_KEY'].filter((name) => !value(name));
+  if (missing.length) return { microsoftTeams: null, microsoftTeamsMissing: missing };
+  const clientId = value('MICROSOFT_OAUTH_CLIENT_ID').toLowerCase();
+  if (!GUID.test(clientId)) throw new Error('MICROSOFT_OAUTH_CLIENT_ID must be the application (client) id of the Entra app registration (a GUID)');
+  const clientSecret = value('MICROSOFT_OAUTH_CLIENT_SECRET');
+  if (!/^[A-Za-z0-9~._-]{16,256}$/.test(clientSecret)) throw new Error('MICROSOFT_OAUTH_CLIENT_SECRET must be the client secret value of the app registration (16 to 256 letters, digits, ~ . _ or -)');
+  const tenantId = value('MICROSOFT_TENANT_ID').toLowerCase();
+  if (!GUID.test(tenantId)) throw new Error('MICROSOFT_TENANT_ID must be the directory (tenant) id of the Entra tenant (a GUID)');
+  const tokenKey = value('MEET_TOKEN_KEY');
+  if (!/^(?:[0-9A-Fa-f]{2}){32,}$/.test(tokenKey)) throw new Error('MEET_TOKEN_KEY must be at least 64 hexadecimal characters (an even number; for example from `openssl rand -hex 32`)');
+  const login = fakeBase || 'https://login.microsoftonline.com';
+  return {
+    microsoftTeams: {
+      clientId,
+      clientSecret,
+      tenantId,
+      tokenKey: deriveTokenKey(tokenKey),
+      endpoints: {
+        authorize: `${login}/${tenantId}/oauth2/v2.0/authorize`,
+        token: `${login}/${tenantId}/oauth2/v2.0/token`,
+        graph: fakeBase ? `${fakeBase}/v1.0` : 'https://graph.microsoft.com/v1.0',
+      },
+      timeoutMs: 6_000,
+    },
+    microsoftTeamsMissing: [],
+  };
+}
+
 function parseGoogleMeet(env: NodeJS.ProcessEnv, isProduction: boolean): { googleMeet: GoogleMeetConfig | null; googleMeetMissing: string[] } {
   const value = (name: string) => env[name]?.trim() ?? '';
   const accessType = value('MEET_ACCESS_TYPE') || 'TRUSTED';
@@ -503,6 +566,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       gcpProjectId: parseOptional(env.GOOGLE_CLOUD_PROJECT, /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, 'GOOGLE_CLOUD_PROJECT must be a Google Cloud project id'),
     },
     ...parseGoogleMeet(env, isProduction),
+    ...parseMicrosoftTeams(env, isProduction),
   };
 }
 

@@ -3,6 +3,8 @@ type Status = 'not_configured' | 'disconnected' | 'connected' | 'reconnect_neede
 type AccessType = 'OPEN' | 'TRUSTED' | 'RESTRICTED';
 type Result = 'connected' | 'denied' | 'invalid_state' | 'expired' | 'failed' | 'scopes_missing' | 'not_configured' | 'forbidden' | 'signed_out';
 type EmailStatus = 'not_granted' | 'off' | 'on';
+type Platform = 'google_meet' | 'microsoft_teams' | 'zoom' | 'other';
+type TeamsResult = 'connected' | 'denied' | 'invalid_state' | 'expired' | 'failed' | 'scopes_missing' | 'wrong_tenant' | 'not_configured' | 'forbidden' | 'signed_out';
 
 const en = {
   title: 'Integrations',
@@ -83,6 +85,72 @@ const en = {
     failed: (n: number) => (n === 1 ? '1 email could not be sent after three tries.' : `${n} emails could not be sent after three tries.`),
     sendWaiting: 'Send waiting emails',
     sendWaitingDone: (sent: number, waiting: number) => `${sent} sent; ${waiting} still waiting.`,
+  },
+  // AP-MEET-03: the platform new live classes use.
+  platform: {
+    heading: 'Live class platform',
+    intro: 'The platform new live classes use. Classes already created keep the platform they were created with: their links, changes, cancellation and recordings keep working.',
+    legend: 'Platform for new live classes',
+    options: {
+      google_meet: 'Google Meet',
+      microsoft_teams: 'Microsoft Teams',
+      zoom: 'Zoom (paste the link)',
+      other: 'Other (paste the link)',
+    } as Record<Platform, string>,
+    hints: {
+      google_meet: 'A Google Meet is created for each live online class while Google is connected; otherwise staff paste a link.',
+      microsoft_teams: 'A Teams meeting is created for each live online class, with its title and times, and follows its changes.',
+      zoom: 'Staff paste the Zoom meeting link in each class. Nothing is created automatically.',
+      other: 'Staff paste the meeting link in each class. Nothing is created automatically.',
+    } as Record<Platform, string>,
+    needsConnection: 'Connect it below first.',
+    current: 'Current platform',
+    save: 'Save platform',
+    saved: 'The live class platform was saved.',
+    loading: 'Loading the live class platform…',
+  },
+  // AP-MEET-03: Microsoft Teams through Microsoft Graph (one organizer account).
+  teams: {
+    heading: 'Microsoft Teams',
+    intro:
+      'AcademiaPath can create a Microsoft Teams meeting for live online classes with one organizer Microsoft 365 account, keep it in step with the class, and list its recordings for course members.',
+    loading: 'Loading the Microsoft Teams settings…',
+    statusLabel: 'Status',
+    status: { not_configured: 'Not set up', disconnected: 'Not connected', connected: 'Connected', reconnect_needed: 'Reconnect needed' } as Record<Status, string>,
+    notConfigured:
+      'This server has no Microsoft app registration, so nothing about Teams is active. The technical lead sets MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET and MICROSOFT_TENANT_ID (setup checklist in infra/README.md).',
+    disconnected: 'No Microsoft account is connected. Staff can still paste meeting links by hand.',
+    reconnectNeeded: 'Microsoft no longer accepts the stored authorization. Connect the account again; until then no Teams meetings are created or changed.',
+    account: 'Microsoft account',
+    connectedAt: 'Connected on',
+    tenant: 'Tenant',
+    recordings: 'Recordings',
+    recordingsOn: 'Listed for staff after each class; they open with a short-lived link from Microsoft.',
+    recordingsOff: 'Not allowed: the account did not grant permission to read meeting recordings. Connect again and allow it.',
+    scopes:
+      'AcademiaPath asks to sign in (your email), create and change online meetings, read their recordings and read files (to open recordings). You sign in on Microsoft’s page only; AcademiaPath never sees your password.',
+    redirectUris: 'Redirect URI to register on the Entra app registration',
+    connect: 'Connect Microsoft account',
+    reconnect: 'Connect again',
+    connecting: 'Opening Microsoft…',
+    disconnect: 'Disconnect',
+    disconnectConfirm:
+      'Disconnect the Microsoft account? Its tokens are deleted here. Meetings already created keep working, but no new ones are created and classes no longer update their meetings. To revoke access at Microsoft too, remove AcademiaPath in the account’s or tenant’s settings.',
+    keep: 'Keep it connected',
+    disconnectedDone: 'Disconnected. The tokens were deleted.',
+    notCurrentPlatform: 'Microsoft Teams is the live class platform but is not connected: new classes get a pasted link until it is connected again.',
+    results: {
+      connected: 'The Microsoft account is connected.',
+      denied: 'Access was not granted on Microsoft’s page. Nothing changed.',
+      invalid_state: 'This connection attempt is not valid (it was already used or started in another browser session). Start again.',
+      expired: 'The connection attempt took longer than 10 minutes. Start again.',
+      failed: 'Microsoft did not complete the connection. Nothing changed; try again.',
+      scopes_missing: 'The permission to create online meetings was not granted, so nothing was connected. Start again and allow it.',
+      wrong_tenant: 'That account belongs to another Microsoft 365 organization. Sign in with an account of the institution’s tenant.',
+      not_configured: 'Microsoft Teams is not set up on this server.',
+      forbidden: 'Only administrators can connect the Microsoft account.',
+      signed_out: 'Your session ended before Microsoft sent you back. Sign in and start again.',
+    } as Record<TeamsResult, string>,
   },
 };
 
@@ -166,6 +234,70 @@ const es: IntegrationMessages = {
     failed: (n: number) => (n === 1 ? '1 correo no se pudo enviar después de tres intentos.' : `${n} correos no se pudieron enviar después de tres intentos.`),
     sendWaiting: 'Enviar correos en espera',
     sendWaitingDone: (sent: number, waiting: number) => `${sent} enviados; ${waiting} aún en espera.`,
+  },
+  platform: {
+    heading: 'Plataforma de clases en vivo',
+    intro: 'La plataforma que usan las nuevas clases en vivo. Las clases ya creadas conservan la plataforma con la que se crearon: sus enlaces, cambios, cancelación y grabaciones siguen funcionando.',
+    legend: 'Plataforma para nuevas clases en vivo',
+    options: {
+      google_meet: 'Google Meet',
+      microsoft_teams: 'Microsoft Teams',
+      zoom: 'Zoom (pegar el enlace)',
+      other: 'Otra (pegar el enlace)',
+    },
+    hints: {
+      google_meet: 'Se crea un Google Meet para cada clase en vivo en línea mientras Google esté conectado; si no, el personal pega un enlace.',
+      microsoft_teams: 'Se crea una reunión de Teams para cada clase en vivo en línea, con su título y horario, y sigue sus cambios.',
+      zoom: 'El personal pega el enlace de la reunión de Zoom en cada clase. No se crea nada automáticamente.',
+      other: 'El personal pega el enlace de la reunión en cada clase. No se crea nada automáticamente.',
+    },
+    needsConnection: 'Primero conéctala más abajo.',
+    current: 'Plataforma actual',
+    save: 'Guardar plataforma',
+    saved: 'Se guardó la plataforma de clases en vivo.',
+    loading: 'Cargando la plataforma de clases en vivo…',
+  },
+  teams: {
+    heading: 'Microsoft Teams',
+    intro:
+      'AcademiaPath puede crear una reunión de Microsoft Teams para las clases en vivo en línea con una sola cuenta organizadora de Microsoft 365, mantenerla al día con la clase y listar sus grabaciones para los miembros del curso.',
+    loading: 'Cargando la configuración de Microsoft Teams…',
+    statusLabel: 'Estado',
+    status: { not_configured: 'No configurado', disconnected: 'Sin conectar', connected: 'Conectado', reconnect_needed: 'Requiere reconexión' },
+    notConfigured:
+      'Este servidor no tiene un registro de aplicación de Microsoft, así que nada de Teams está activo. El líder técnico configura MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET y MICROSOFT_TENANT_ID (lista de pasos en infra/README.md).',
+    disconnected: 'No hay una cuenta de Microsoft conectada. El personal puede seguir pegando enlaces de reunión a mano.',
+    reconnectNeeded: 'Microsoft ya no acepta la autorización guardada. Vuelve a conectar la cuenta; mientras tanto no se crean ni se modifican reuniones de Teams.',
+    account: 'Cuenta de Microsoft',
+    connectedAt: 'Conectada el',
+    tenant: 'Inquilino (tenant)',
+    recordings: 'Grabaciones',
+    recordingsOn: 'Se listan para el personal después de cada clase; se abren con un enlace temporal de Microsoft.',
+    recordingsOff: 'No permitido: la cuenta no concedió permiso para leer las grabaciones de reuniones. Vuelve a conectarla y permítelo.',
+    scopes:
+      'AcademiaPath pide iniciar sesión (tu correo), crear y modificar reuniones en línea, leer sus grabaciones y leer archivos (para abrir las grabaciones). Inicias sesión solo en la página de Microsoft; AcademiaPath nunca ve tu contraseña.',
+    redirectUris: 'URI de redirección que se registra en el registro de aplicación de Entra',
+    connect: 'Conectar cuenta de Microsoft',
+    reconnect: 'Volver a conectar',
+    connecting: 'Abriendo Microsoft…',
+    disconnect: 'Desconectar',
+    disconnectConfirm:
+      '¿Desconectar la cuenta de Microsoft? Sus tokens se eliminan aquí. Las reuniones ya creadas siguen funcionando, pero no se crean nuevas y las clases ya no actualizan sus reuniones. Para revocar también el acceso en Microsoft, quita AcademiaPath en la configuración de la cuenta o del inquilino.',
+    keep: 'Mantenerla conectada',
+    disconnectedDone: 'Desconectada. Se eliminaron los tokens.',
+    notCurrentPlatform: 'Microsoft Teams es la plataforma de clases en vivo pero no está conectado: las nuevas clases reciben un enlace pegado hasta que se vuelva a conectar.',
+    results: {
+      connected: 'La cuenta de Microsoft está conectada.',
+      denied: 'No se concedió el acceso en la página de Microsoft. No cambió nada.',
+      invalid_state: 'Este intento de conexión no es válido (ya se usó o se inició en otra sesión del navegador). Empieza de nuevo.',
+      expired: 'El intento de conexión tardó más de 10 minutos. Empieza de nuevo.',
+      failed: 'Microsoft no completó la conexión. No cambió nada; inténtalo de nuevo.',
+      scopes_missing: 'No se concedió el permiso para crear reuniones en línea, así que no se conectó nada. Empieza de nuevo y permítelo.',
+      wrong_tenant: 'Esa cuenta pertenece a otra organización de Microsoft 365. Inicia sesión con una cuenta del inquilino de la institución.',
+      not_configured: 'Microsoft Teams no está configurado en este servidor.',
+      forbidden: 'Solo los administradores pueden conectar la cuenta de Microsoft.',
+      signed_out: 'Tu sesión terminó antes de que Microsoft te devolviera. Inicia sesión y empieza de nuevo.',
+    },
   },
 };
 

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.61.0
+  version: 0.62.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -314,7 +314,9 @@ tags:
     description: |
       AP-MEET-02 Google Meet automation with one organizer account (inert until GOOGLE_OAUTH_CLIENT_ID,
       GOOGLE_OAUTH_CLIENT_SECRET and MEET_TOKEN_KEY are set); AP-MAIL-01 email notifications sent from that account
-      (inert until it grants gmail.send and an administrator turns email on)
+      (inert until it grants gmail.send and an administrator turns email on); AP-MEET-03 the live-class platform setting
+      and Microsoft Teams through Microsoft Graph (inert until MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET,
+      MICROSOFT_TENANT_ID and MEET_TOKEN_KEY are set and an account is connected)
 paths:
   /api/v1/health:
     get:
@@ -7625,7 +7627,9 @@ paths:
         `409 MEET_NOT_CONNECTED`, `409 MEET_RECONNECT_NEEDED`, `409 EVENT_CANCELLED`, `409 MEET_JOIN_LINK_EXISTS`
         (a manual link is never replaced), `422 MEET_SESSION_REQUIRED` (live online teaching sessions only) and
         `502 MEET_UNAVAILABLE` (Google failed or did not answer; nothing changed). Audited
-        (`google_meet.space_created` and `calendar_event.updated`; never the link itself).
+        (`google_meet.space_created` and `calendar_event.updated`; never the link itself). AP-MEET-03: only for a
+        session of the Google Meet platform (the one it was created with, else the current setting); otherwise
+        `409 PLATFORM_MISMATCH`.
       tags: [Calendar, Integrations]
       security:
         - sessionCookie: []
@@ -7635,6 +7639,46 @@ paths:
       responses:
         "200":
           description: The event with the Meet link as its classroom link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarEvent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+  /api/v1/calendar/events/{eventId}/teams:
+    post:
+      operationId: createSessionTeamsMeeting
+      summary: Create a Microsoft Teams meeting for a live online teaching session
+      description: |
+        AP-MEET-03. `calendar.manage` in the event's course (instructors, administrators); others who can see the
+        event get `403`, everyone else `404`. Only for a session of the Microsoft Teams platform (the one it was created
+        with, else the current setting; otherwise `409 PLATFORM_MISMATCH`). Creates one Teams online meeting through
+        Microsoft Graph (`POST /me/onlineMeetings`, as the connected account) with the session's title and times; its
+        join link becomes the session's classroom link. When the session's title or times change the meeting is
+        updated, and when it is cancelled or deleted the meeting is deleted at Microsoft (if Microsoft fails, nothing
+        changes: `502`). Asking again returns the same meeting. Refusals: `409 TEAMS_NOT_CONFIGURED`,
+        `409 TEAMS_NOT_CONNECTED`, `409 TEAMS_RECONNECT_NEEDED`, `409 EVENT_CANCELLED`, `409 TEAMS_JOIN_LINK_EXISTS`
+        (a manual link is never replaced), `422 TEAMS_SESSION_REQUIRED` (live online teaching sessions only) and
+        `502 TEAMS_UNAVAILABLE`. Audited (`microsoft_teams.meeting_created` and `calendar_event.updated`).
+      tags: [Calendar, Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: The event with the Teams link as its classroom link.
           content:
             application/json:
               schema:
@@ -7664,7 +7708,11 @@ paths:
         limit of 10 per session; audited as `recording.imported` by the system; students of a published session
         are notified as for any new recording. Whether students can open the Drive file depends on the organizer
         account's Drive sharing. Refusals: `409 MEET_NOT_CONFIGURED`, `409 MEET_NO_SPACE`,
-        `409 MEET_NOT_CONNECTED`, `409 MEET_RECONNECT_NEEDED`, `502 MEET_UNAVAILABLE`.
+        `409 MEET_NOT_CONNECTED`, `409 MEET_RECONNECT_NEEDED`, `502 MEET_UNAVAILABLE`. AP-MEET-03: a session with a
+        Microsoft Teams meeting is checked through Microsoft Graph instead (the meeting's recordings, keyed by their
+        Graph id, opening through AcademiaPath); refusals `409 TEAMS_NOT_CONFIGURED`, `409 TEAMS_NOT_CONNECTED`,
+        `409 TEAMS_RECONNECT_NEEDED`, `409 TEAMS_RECORDINGS_NOT_GRANTED`, `502 TEAMS_UNAVAILABLE`. Teams recordings are
+        also listed when staff (not students) open the session or the course's recordings.
       tags: [Calendar, Integrations]
       security:
         - sessionCookie: []
@@ -7850,6 +7898,189 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/microsoft-teams:
+    get:
+      operationId: getMicrosoftTeamsIntegration
+      summary: The Microsoft Teams integration (administrators)
+      description: |
+        AP-MEET-03. Administrators only (`403` for everyone else). The connected account's email and connection time
+        (never a token), whether recordings can be listed (OnlineMeetingRecording.Read.All granted), the configured
+        tenant, and the exact redirect URIs to register on the Entra app registration (one per allowed web origin).
+        `not_configured` ("Not set up") when the server lacks MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET,
+        MICROSOFT_TENANT_ID or MEET_TOKEN_KEY.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrosoftTeamsIntegration"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: disconnectMicrosoftTeams
+      summary: Disconnect the Microsoft account (administrators)
+      description: |
+        AP-MEET-03. Administrators only. Deletes the stored tokens (Microsoft has no endpoint that revokes one refresh
+        token; remove the app's access in the account's or tenant's settings to revoke it there). Audited
+        (`microsoft_teams.disconnected`, with the account email). `409 TEAMS_NOT_CONFIGURED` without the settings.
+        Meetings already created keep working; their classes still change here, and no new meetings are created.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "200":
+          description: Disconnected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrosoftTeamsDisconnect"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/microsoft-teams/availability:
+    get:
+      operationId: getMicrosoftTeamsAvailability
+      summary: Whether Microsoft Teams meetings can be created
+      description: AP-MEET-03. Any signed-in person. Only the status (no account details).
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrosoftTeamsAvailability"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/integrations/microsoft-teams/connect:
+    post:
+      operationId: connectMicrosoftTeams
+      summary: Start connecting the Microsoft account (administrators)
+      description: |
+        AP-MEET-03. Administrators only. Returns the Microsoft identity platform's authorization URL for the configured
+        tenant (OAuth 2.0 authorization-code flow): `response_type=code`, `response_mode=query`, PKCE
+        (`code_challenge_method=S256`), a random `state` bound to the caller's sign-in session (stored only as a hash,
+        single use, valid 10 minutes) and the delegated scopes `openid`, `email`, `offline_access`, `User.Read`,
+        `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All` and `Files.Read`. The administrator signs in on
+        Microsoft's page only. `409 TEAMS_NOT_CONFIGURED` without the settings.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "200":
+          description: Open this URL in the browser.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrosoftTeamsConnect"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/microsoft-teams/callback:
+    get:
+      operationId: microsoftTeamsCallback
+      summary: Microsoft's redirect back after consent (browser navigation)
+      description: |
+        AP-MEET-03. Always answers `302` to `/admin/integrations?microsoftTeams=<result>`: `connected`, `denied`,
+        `invalid_state` (unknown, used, or created by another sign-in session), `expired`, `failed` (the code exchange
+        or the identity check failed), `scopes_missing` (OnlineMeetings.ReadWrite was not granted), `wrong_tenant` (an
+        account of another tenant), `forbidden`, `signed_out` or `not_configured`. The code is exchanged with the
+        request's PKCE verifier and redirect URI; the refresh token is stored sealed (AES-256-GCM, key from
+        MEET_TOKEN_KEY). Code and state values are redacted from request logs. Audited (`microsoft_teams.connected`,
+        with the account email and granted scopes; never a token).
+      tags: [Integrations]
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect to the Integrations page with the result.
+          headers:
+            Location:
+              schema:
+                type: string
+              description: /admin/integrations?microsoftTeams=<result>
+  /api/v1/integrations/live-class-platform:
+    get:
+      operationId: getLiveClassPlatform
+      summary: The live-class platform new teaching sessions use
+      description: |
+        AP-MEET-03. Any signed-in person (the class form follows it). `google_meet` (the default: a Meet is offered
+        while Google is connected, else a pasted link), `microsoft_teams`, `zoom` or `other` (a pasted https meeting
+        link). `choices` says which can be chosen now (Meet and Teams only while connected).
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveClassPlatform"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      operationId: setLiveClassPlatform
+      summary: Choose the live-class platform (administrators)
+      description: |
+        AP-MEET-03. Administrators only. A platform that needs a connection can only be chosen while it is connected
+        (`409 PLATFORM_NOT_CONNECTED`). Existing sessions keep the platform they were created with (their join link,
+        updates, cancellation and recordings keep working). Audited (`live_class.platform_changed`).
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LiveClassPlatformInput"
+      responses:
+        "200":
+          description: The setting after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveClassPlatform"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /api/v1/integrations/google-meet/availability:
     get:
       operationId: getGoogleMeetAvailability
@@ -7976,13 +8207,42 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/calendar/events/{eventId}/recordings/{recordingId}/open:
+    get:
+      operationId: openSessionRecording
+      summary: Open a class recording (browser navigation)
+      description: |
+        AP-MEET-03. Whoever may see the session's recordings (otherwise `404`) is redirected: a recording imported from
+        Microsoft Teams to the short-lived pre-authenticated address Microsoft gives for it (the content request's
+        redirect, else its file in the organizer's OneDrive "Recordings" folder when exactly one video file there
+        starts with the class title and was created within an hour after the recording ended); any other recording to
+        its own link. No video passes through AcademiaPath. When a Teams recording cannot be resolved, the redirect goes
+        to `/courses/{courseId}/recordings?recording=unavailable` (staff can paste a share link instead).
+      tags: [Calendar, Integrations]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/RecordingId"
+      responses:
+        "302":
+          description: Redirect to the recording (or back to the Class recordings page when it cannot be resolved).
+          headers:
+            Location:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/calendar/events/{eventId}/recordings/{recordingId}:
     put:
       operationId: updateSessionRecording
       summary: Change a recording's title and link
       description: |
         AP-MEET-01. Same permission as adding (cancelled sessions included). Does not notify again. Audited
-        (`recording.updated`).
+        (`recording.updated`). AP-MEET-03: a Teams recording sent back with its link as shown keeps opening through
+        AcademiaPath; any other https link (a share link) replaces it.
       tags: [Calendar]
       security:
         - sessionCookie: []
@@ -17451,8 +17711,10 @@ components:
         AP-045. Session details as the caller may see them: students see only visible units, only activities they
         can open, and the classroom link of published sessions only. Null for ordinary events. AP-MEET-01:
         `recordings` is empty for callers without `calendar.viewAll` unless the session is published. AP-MEET-02:
-        `googleMeet` says AcademiaPath created a Google Meet for the session.
-      required: [number, deliveryMode, joinUrl, units, activity, recordings, googleMeet]
+        `googleMeet` says AcademiaPath created a Google Meet for the session. AP-MEET-03: `teamsMeeting` says it created a
+        Microsoft Teams meeting; `platform` is the live-class platform the session was created with (null for sessions
+        created before AP-MEET-03 without a Meet: they follow the current setting).
+      required: [number, deliveryMode, joinUrl, units, activity, recordings, googleMeet, teamsMeeting, platform]
       additionalProperties: false
       properties:
         number:
@@ -17494,6 +17756,11 @@ components:
             $ref: "#/components/schemas/SessionRecording"
         googleMeet:
           type: boolean
+        teamsMeeting:
+          type: boolean
+        platform:
+          type: [string, "null"]
+          enum: [google_meet, microsoft_teams, zoom, other, null]
     SessionRecordingCheck:
       type: object
       description: AP-MEET-02 "Check for recordings now".
@@ -17513,6 +17780,82 @@ components:
           description: The session's recordings afterwards, in display order.
           items:
             $ref: "#/components/schemas/SessionRecording"
+    MicrosoftTeamsStatus:
+      type: string
+      description: |
+        AP-MEET-03. `not_configured`: the server lacks the settings ("Not set up"); `disconnected`: no account;
+        `connected`; `reconnect_needed`: Microsoft refused the stored grant until an administrator connects again.
+      enum: [not_configured, disconnected, connected, reconnect_needed]
+    MicrosoftTeamsIntegration:
+      type: object
+      required: [status, accountEmail, connectedAt, recordings, tenantId, redirectUris]
+      additionalProperties: false
+      properties:
+        status:
+          $ref: "#/components/schemas/MicrosoftTeamsStatus"
+        accountEmail:
+          type: [string, "null"]
+        connectedAt:
+          type: [string, "null"]
+          format: date-time
+        recordings:
+          type: boolean
+          description: Meeting recordings can be listed (OnlineMeetingRecording.Read.All was granted).
+        tenantId:
+          type: [string, "null"]
+        redirectUris:
+          type: array
+          items:
+            type: string
+    MicrosoftTeamsAvailability:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          $ref: "#/components/schemas/MicrosoftTeamsStatus"
+    MicrosoftTeamsConnect:
+      type: object
+      required: [authorizationUrl]
+      additionalProperties: false
+      properties:
+        authorizationUrl:
+          type: string
+    MicrosoftTeamsDisconnect:
+      type: object
+      required: [disconnected]
+      additionalProperties: false
+      properties:
+        disconnected:
+          type: boolean
+    LivePlatform:
+      type: string
+      enum: [google_meet, microsoft_teams, zoom, other]
+    LiveClassPlatform:
+      type: object
+      required: [platform, choices]
+      additionalProperties: false
+      properties:
+        platform:
+          $ref: "#/components/schemas/LivePlatform"
+        choices:
+          type: array
+          items:
+            type: object
+            required: [platform, available]
+            additionalProperties: false
+            properties:
+              platform:
+                $ref: "#/components/schemas/LivePlatform"
+              available:
+                type: boolean
+    LiveClassPlatformInput:
+      type: object
+      required: [platform]
+      additionalProperties: false
+      properties:
+        platform:
+          $ref: "#/components/schemas/LivePlatform"
     GoogleMeetStatus:
       type: string
       description: |
@@ -17611,7 +17954,10 @@ components:
       type: object
       description: |
         AP-MEET-01. A link to a class recording hosted elsewhere (AcademiaPath stores no video and calls no
-        external service). `host` is the link's host name, for display.
+        external service). `host` is the link's host name, for display. AP-MEET-03: a recording imported from a
+        Microsoft Teams meeting has `url` `/api/v1/calendar/events/{eventId}/recordings/{recordingId}/open` (relative to
+        the web origin; the browser is sent on to Microsoft) and `host` `teams.microsoft.com`, until staff paste a share
+        link instead.
       required: [id, eventId, title, url, host, position, createdAt, updatedAt]
       additionalProperties: false
       properties:
@@ -18838,7 +19184,11 @@ components:
         - group.member_removed
         - group.restored
         - group.updated
+        - live_class.platform_changed
         - message.hidden
+        - microsoft_teams.connected
+        - microsoft_teams.disconnected
+        - microsoft_teams.meeting_created
         - program.created
         - program.updated
         - program_manager.granted

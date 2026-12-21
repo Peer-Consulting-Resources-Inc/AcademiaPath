@@ -466,6 +466,62 @@ these are plain environment variables of the API service, readable by anyone who
 | Students cannot open a recording | Drive sharing of the organizer account (step 9). |
 | Students wait in the lobby | Expected with `TRUSTED` for accounts outside the organization and with `RESTRICTED`; the host admits them, or use `OPEN`. |
 
+## Microsoft Teams (AP-MEET-03)
+
+Administration › Integrations › **Live class platform** chooses what new live classes use: Google Meet (the default,
+as before), Microsoft Teams, Zoom or another platform (both: staff paste the meeting link). Teams, like Google Meet,
+uses one organizer account connected by an administrator (OAuth 2.0 with PKCE on the Microsoft identity platform; the
+administrator signs in on Microsoft's page only). AcademiaPath then creates a Teams meeting through Microsoft Graph for
+each live online class, keeps its title and times in step, deletes it when the class is cancelled, and lists its
+recordings for course members (opened with Microsoft's short-lived pre-authenticated link; no video passes through
+Cloud Run). Existing classes keep the platform they were created with. Without the three settings below Teams shows
+"Not set up" and nothing is called. No Google Cloud resource or cost is added.
+
+### Setup checklist (technical lead)
+
+Merging to `main` deploys, and deploying needs Sagar's authorization. Creating the app registration needs an
+administrator of the institution's Microsoft 365 tenant.
+
+1. **Organizer account.** A licensed Microsoft 365 account of the institution's tenant that may create Teams meetings
+   and record them (meeting recordings are saved in the OneDrive of whoever records).
+2. **App registration** (Microsoft Entra admin center › Identity › Applications › App registrations › New
+   registration): name "AcademiaPath", supported account types **Accounts in this organizational directory only**
+   (single tenant). Note the **Application (client) ID** and the **Directory (tenant) ID** on its Overview page.
+3. **Redirect URI** (Authentication › Add a platform › **Web**): exactly
+   `https://academiapath-web-871079669510.us-central1.run.app/api/v1/integrations/microsoft-teams/callback`, plus the
+   same path on the default `*.a.run.app` URL if administrators use that one. The Integrations page lists the exact URIs.
+   Leave the implicit grant (access and ID tokens) unticked.
+4. **API permissions** (API permissions › Add a permission › Microsoft Graph › **Delegated**): `openid`, `email`,
+   `offline_access`, `User.Read`, `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All` and `Files.Read`. Nothing
+   else, and no application permissions. Then **Grant admin consent** for the tenant (`OnlineMeetingRecording.Read.All`
+   needs it).
+5. **Client secret** (Certificates & secrets › New client secret): copy its **Value** once into the GitHub secret below
+   (never on screen, in a file or in a chat). Note its expiry date: a new secret must be set before then.
+6. **GitHub secrets** (`gh secret set` asks for the value; `MEET_TOKEN_KEY`, shared with Google Meet, must be set too):
+   ```bash
+   gh secret set MICROSOFT_OAUTH_CLIENT_ID --repo Peer-Consulting-Resources-Inc/AcademiaPath
+   ```
+   ```bash
+   gh secret set MICROSOFT_OAUTH_CLIENT_SECRET --repo Peer-Consulting-Resources-Inc/AcademiaPath
+   ```
+   ```bash
+   gh secret set MICROSOFT_TENANT_ID --repo Peer-Consulting-Resources-Inc/AcademiaPath
+   ```
+7. **Redeploy** (with authorization). The step "Check the optional Microsoft Teams settings" must say they are set and
+   well formed (all three or none, and `MEET_TOKEN_KEY`; it never prints a value). The API logs `Microsoft Teams
+   automation is configured`.
+8. **Connect:** Administration › Integrations › Microsoft Teams › "Connect Microsoft account", sign in as the organizer
+   account and accept. Back on the page: "Connected", the account, recordings allowed. Only accounts of the configured
+   tenant are accepted.
+9. **Choose the platform:** Live class platform › Microsoft Teams › Save (only possible while connected). Test with a
+   live online class: its join button opens Teams; after a recorded meeting, staff open the class or press "Check for
+   recordings now" and the recording appears for course members. If a recording cannot be opened from AcademiaPath,
+   staff edit it and paste its share link.
+
+**Turn it off:** choose another platform, disconnect, then delete the three secrets and redeploy; existing Teams links
+and imported recordings stay. **Disconnect** deletes the tokens here; to revoke access at Microsoft as well, remove the
+app's consent in Entra (Enterprise applications › AcademiaPath › Permissions) or in the account's My Apps page.
+
 ## Rules for changing the deployment
 
 - **No secrets in Git:** they go to Secret Manager and are mounted with `--set-secrets`.

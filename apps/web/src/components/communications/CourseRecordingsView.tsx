@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { contentAbilities } from '@/components/content/contentDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
@@ -32,6 +33,8 @@ function CourseRecordingsPage({ courseId, user }: { courseId: string; user: Curr
   const r = t.communications.recordings;
   const c = t.communications.calendar;
   const { handleUnauthorized } = useSession();
+  // AP-MEET-03: the API sent the browser back because a Teams recording could not be opened.
+  const unavailable = useSearchParams().get('recording') === 'unavailable';
   const [state, setState] = useState<Load>({ status: 'loading' });
   const load = useCallback(async () => {
     try {
@@ -68,6 +71,11 @@ function CourseRecordingsPage({ courseId, user }: { courseId: string; user: Curr
         breadcrumbs={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title, href: `/courses/${courseId}` }, { label: r.title }]}
       />
       <LiveClassTabs courseId={courseId} />
+      {unavailable ? (
+        <div data-recording-unavailable>
+          <Alert tone="error">{abilities.manageCommunications ? r.unavailableStaff : r.unavailable}</Alert>
+        </div>
+      ) : null}
       {abilities.manageCommunications ? (
         <Alert tone="info">
           <span className="block">{r.staffIntro}</span>

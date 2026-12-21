@@ -4138,9 +4138,40 @@ export interface paths {
          *     `409 MEET_NOT_CONNECTED`, `409 MEET_RECONNECT_NEEDED`, `409 EVENT_CANCELLED`, `409 MEET_JOIN_LINK_EXISTS`
          *     (a manual link is never replaced), `422 MEET_SESSION_REQUIRED` (live online teaching sessions only) and
          *     `502 MEET_UNAVAILABLE` (Google failed or did not answer; nothing changed). Audited
-         *     (`google_meet.space_created` and `calendar_event.updated`; never the link itself).
+         *     (`google_meet.space_created` and `calendar_event.updated`; never the link itself). AP-MEET-03: only for a
+         *     session of the Google Meet platform (the one it was created with, else the current setting); otherwise
+         *     `409 PLATFORM_MISMATCH`.
          */
         post: operations["createSessionGoogleMeet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/events/{eventId}/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a Microsoft Teams meeting for a live online teaching session
+         * @description AP-MEET-03. `calendar.manage` in the event's course (instructors, administrators); others who can see the
+         *     event get `403`, everyone else `404`. Only for a session of the Microsoft Teams platform (the one it was created
+         *     with, else the current setting; otherwise `409 PLATFORM_MISMATCH`). Creates one Teams online meeting through
+         *     Microsoft Graph (`POST /me/onlineMeetings`, as the connected account) with the session's title and times; its
+         *     join link becomes the session's classroom link. When the session's title or times change the meeting is
+         *     updated, and when it is cancelled or deleted the meeting is deleted at Microsoft (if Microsoft fails, nothing
+         *     changes: `502`). Asking again returns the same meeting. Refusals: `409 TEAMS_NOT_CONFIGURED`,
+         *     `409 TEAMS_NOT_CONNECTED`, `409 TEAMS_RECONNECT_NEEDED`, `409 EVENT_CANCELLED`, `409 TEAMS_JOIN_LINK_EXISTS`
+         *     (a manual link is never replaced), `422 TEAMS_SESSION_REQUIRED` (live online teaching sessions only) and
+         *     `502 TEAMS_UNAVAILABLE`. Audited (`microsoft_teams.meeting_created` and `calendar_event.updated`).
+         */
+        post: operations["createSessionTeamsMeeting"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4166,7 +4197,11 @@ export interface paths {
          *     limit of 10 per session; audited as `recording.imported` by the system; students of a published session
          *     are notified as for any new recording. Whether students can open the Drive file depends on the organizer
          *     account's Drive sharing. Refusals: `409 MEET_NOT_CONFIGURED`, `409 MEET_NO_SPACE`,
-         *     `409 MEET_NOT_CONNECTED`, `409 MEET_RECONNECT_NEEDED`, `502 MEET_UNAVAILABLE`.
+         *     `409 MEET_NOT_CONNECTED`, `409 MEET_RECONNECT_NEEDED`, `502 MEET_UNAVAILABLE`. AP-MEET-03: a session with a
+         *     Microsoft Teams meeting is checked through Microsoft Graph instead (the meeting's recordings, keyed by their
+         *     Graph id, opening through AcademiaPath); refusals `409 TEAMS_NOT_CONFIGURED`, `409 TEAMS_NOT_CONNECTED`,
+         *     `409 TEAMS_RECONNECT_NEEDED`, `409 TEAMS_RECORDINGS_NOT_GRANTED`, `502 TEAMS_UNAVAILABLE`. Teams recordings are
+         *     also listed when staff (not students) open the session or the course's recordings.
          */
         post: operations["checkSessionRecordings"];
         delete?: never;
@@ -4285,6 +4320,136 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/microsoft-teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Microsoft Teams integration (administrators)
+         * @description AP-MEET-03. Administrators only (`403` for everyone else). The connected account's email and connection time
+         *     (never a token), whether recordings can be listed (OnlineMeetingRecording.Read.All granted), the configured
+         *     tenant, and the exact redirect URIs to register on the Entra app registration (one per allowed web origin).
+         *     `not_configured` ("Not set up") when the server lacks MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET,
+         *     MICROSOFT_TENANT_ID or MEET_TOKEN_KEY.
+         */
+        get: operations["getMicrosoftTeamsIntegration"];
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect the Microsoft account (administrators)
+         * @description AP-MEET-03. Administrators only. Deletes the stored tokens (Microsoft has no endpoint that revokes one refresh
+         *     token; remove the app's access in the account's or tenant's settings to revoke it there). Audited
+         *     (`microsoft_teams.disconnected`, with the account email). `409 TEAMS_NOT_CONFIGURED` without the settings.
+         *     Meetings already created keep working; their classes still change here, and no new meetings are created.
+         */
+        delete: operations["disconnectMicrosoftTeams"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/microsoft-teams/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether Microsoft Teams meetings can be created
+         * @description AP-MEET-03. Any signed-in person. Only the status (no account details).
+         */
+        get: operations["getMicrosoftTeamsAvailability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/microsoft-teams/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start connecting the Microsoft account (administrators)
+         * @description AP-MEET-03. Administrators only. Returns the Microsoft identity platform's authorization URL for the configured
+         *     tenant (OAuth 2.0 authorization-code flow): `response_type=code`, `response_mode=query`, PKCE
+         *     (`code_challenge_method=S256`), a random `state` bound to the caller's sign-in session (stored only as a hash,
+         *     single use, valid 10 minutes) and the delegated scopes `openid`, `email`, `offline_access`, `User.Read`,
+         *     `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All` and `Files.Read`. The administrator signs in on
+         *     Microsoft's page only. `409 TEAMS_NOT_CONFIGURED` without the settings.
+         */
+        post: operations["connectMicrosoftTeams"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/microsoft-teams/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Microsoft's redirect back after consent (browser navigation)
+         * @description AP-MEET-03. Always answers `302` to `/admin/integrations?microsoftTeams=<result>`: `connected`, `denied`,
+         *     `invalid_state` (unknown, used, or created by another sign-in session), `expired`, `failed` (the code exchange
+         *     or the identity check failed), `scopes_missing` (OnlineMeetings.ReadWrite was not granted), `wrong_tenant` (an
+         *     account of another tenant), `forbidden`, `signed_out` or `not_configured`. The code is exchanged with the
+         *     request's PKCE verifier and redirect URI; the refresh token is stored sealed (AES-256-GCM, key from
+         *     MEET_TOKEN_KEY). Code and state values are redacted from request logs. Audited (`microsoft_teams.connected`,
+         *     with the account email and granted scopes; never a token).
+         */
+        get: operations["microsoftTeamsCallback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/live-class-platform": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The live-class platform new teaching sessions use
+         * @description AP-MEET-03. Any signed-in person (the class form follows it). `google_meet` (the default: a Meet is offered
+         *     while Google is connected, else a pasted link), `microsoft_teams`, `zoom` or `other` (a pasted https meeting
+         *     link). `choices` says which can be chosen now (Meet and Teams only while connected).
+         */
+        get: operations["getLiveClassPlatform"];
+        /**
+         * Choose the live-class platform (administrators)
+         * @description AP-MEET-03. Administrators only. A platform that needs a connection can only be chosen while it is connected
+         *     (`409 PLATFORM_NOT_CONNECTED`). Existing sessions keep the platform they were created with (their join link,
+         *     updates, cancellation and recordings keep working). Audited (`live_class.platform_changed`).
+         */
+        put: operations["setLiveClassPlatform"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations/google-meet/availability": {
         parameters: {
             query?: never;
@@ -4384,6 +4549,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendar/events/{eventId}/recordings/{recordingId}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a class recording (browser navigation)
+         * @description AP-MEET-03. Whoever may see the session's recordings (otherwise `404`) is redirected: a recording imported from
+         *     Microsoft Teams to the short-lived pre-authenticated address Microsoft gives for it (the content request's
+         *     redirect, else its file in the organizer's OneDrive "Recordings" folder when exactly one video file there
+         *     starts with the class title and was created within an hour after the recording ended); any other recording to
+         *     its own link. No video passes through AcademiaPath. When a Teams recording cannot be resolved, the redirect goes
+         *     to `/courses/{courseId}/recordings?recording=unavailable` (staff can paste a share link instead).
+         */
+        get: operations["openSessionRecording"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calendar/events/{eventId}/recordings/{recordingId}": {
         parameters: {
             query?: never;
@@ -4395,7 +4585,8 @@ export interface paths {
         /**
          * Change a recording's title and link
          * @description AP-MEET-01. Same permission as adding (cancelled sessions included). Does not notify again. Audited
-         *     (`recording.updated`).
+         *     (`recording.updated`). AP-MEET-03: a Teams recording sent back with its link as shown keeps opening through
+         *     AcademiaPath; any other https link (a share link) replaces it.
          */
         put: operations["updateSessionRecording"];
         post?: never;
@@ -8865,7 +9056,9 @@ export interface components {
          * @description AP-045. Session details as the caller may see them: students see only visible units, only activities they
          *     can open, and the classroom link of published sessions only. Null for ordinary events. AP-MEET-01:
          *     `recordings` is empty for callers without `calendar.viewAll` unless the session is published. AP-MEET-02:
-         *     `googleMeet` says AcademiaPath created a Google Meet for the session.
+         *     `googleMeet` says AcademiaPath created a Google Meet for the session. AP-MEET-03: `teamsMeeting` says it created a
+         *     Microsoft Teams meeting; `platform` is the live-class platform the session was created with (null for sessions
+         *     created before AP-MEET-03 without a Meet: they follow the current setting).
          */
         TeachingSession: {
             number: number;
@@ -8886,6 +9079,9 @@ export interface components {
             /** @description In display order. */
             recordings: components["schemas"]["SessionRecording"][];
             googleMeet: boolean;
+            teamsMeeting: boolean;
+            /** @enum {string|null} */
+            platform: "google_meet" | "microsoft_teams" | "zoom" | "other" | null;
         } | null;
         /** @description AP-MEET-02 "Check for recordings now". */
         SessionRecordingCheck: {
@@ -8894,6 +9090,43 @@ export interface components {
             imported: number;
             /** @description The session's recordings afterwards, in display order. */
             items: components["schemas"]["SessionRecording"][];
+        };
+        /**
+         * @description AP-MEET-03. `not_configured`: the server lacks the settings ("Not set up"); `disconnected`: no account;
+         *     `connected`; `reconnect_needed`: Microsoft refused the stored grant until an administrator connects again.
+         * @enum {string}
+         */
+        MicrosoftTeamsStatus: "not_configured" | "disconnected" | "connected" | "reconnect_needed";
+        MicrosoftTeamsIntegration: {
+            status: components["schemas"]["MicrosoftTeamsStatus"];
+            accountEmail: string | null;
+            /** Format: date-time */
+            connectedAt: string | null;
+            /** @description Meeting recordings can be listed (OnlineMeetingRecording.Read.All was granted). */
+            recordings: boolean;
+            tenantId: string | null;
+            redirectUris: string[];
+        };
+        MicrosoftTeamsAvailability: {
+            status: components["schemas"]["MicrosoftTeamsStatus"];
+        };
+        MicrosoftTeamsConnect: {
+            authorizationUrl: string;
+        };
+        MicrosoftTeamsDisconnect: {
+            disconnected: boolean;
+        };
+        /** @enum {string} */
+        LivePlatform: "google_meet" | "microsoft_teams" | "zoom" | "other";
+        LiveClassPlatform: {
+            platform: components["schemas"]["LivePlatform"];
+            choices: {
+                platform: components["schemas"]["LivePlatform"];
+                available: boolean;
+            }[];
+        };
+        LiveClassPlatformInput: {
+            platform: components["schemas"]["LivePlatform"];
         };
         /**
          * @description AP-MEET-02. `not_configured`: the server lacks the settings (inert); `disconnected`: no account;
@@ -8942,7 +9175,10 @@ export interface components {
         };
         /**
          * @description AP-MEET-01. A link to a class recording hosted elsewhere (AcademiaPath stores no video and calls no
-         *     external service). `host` is the link's host name, for display.
+         *     external service). `host` is the link's host name, for display. AP-MEET-03: a recording imported from a
+         *     Microsoft Teams meeting has `url` `/api/v1/calendar/events/{eventId}/recordings/{recordingId}/open` (relative to
+         *     the web origin; the browser is sent on to Microsoft) and `host` `teams.microsoft.com`, until staff paste a share
+         *     link instead.
          */
         SessionRecording: {
             /** Format: uuid */
@@ -9511,7 +9747,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "message.hidden" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -17039,6 +17275,34 @@ export interface operations {
             502: components["responses"]["BadGateway"];
         };
     };
+    createSessionTeamsMeeting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event with the Teams link as its classroom link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarEvent"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            502: components["responses"]["BadGateway"];
+        };
+    };
     checkSessionRecordings: {
         parameters: {
             query?: never;
@@ -17208,6 +17472,168 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    getMicrosoftTeamsIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MicrosoftTeamsIntegration"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    disconnectMicrosoftTeams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MicrosoftTeamsDisconnect"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getMicrosoftTeamsAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MicrosoftTeamsAvailability"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    connectMicrosoftTeams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open this URL in the browser. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MicrosoftTeamsConnect"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    microsoftTeamsCallback: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the Integrations page with the result. */
+            302: {
+                headers: {
+                    /** @description /admin/integrations?microsoftTeams=<result> */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getLiveClassPlatform: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveClassPlatform"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    setLiveClassPlatform: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveClassPlatformInput"];
+            };
+        };
+        responses: {
+            /** @description The setting after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveClassPlatform"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     getGoogleMeetAvailability: {
         parameters: {
             query?: never;
@@ -17305,6 +17731,30 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    openSessionRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+                recordingId: components["parameters"]["RecordingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the recording (or back to the Class recordings page when it cannot be resolved). */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     updateSessionRecording: {

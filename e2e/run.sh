@@ -31,6 +31,7 @@ esac
 API_PORT="${E2E_API_PORT:-4000}"
 WEB_PORT="${E2E_WEB_PORT:-3000}"
 FAKE_GOOGLE_PORT="${E2E_FAKE_GOOGLE_PORT:-4555}"
+FAKE_MS_PORT="${E2E_FAKE_MICROSOFT_PORT:-4556}"
 DB="ap_e2e_$(date +%s)_$$"
 DB_URL="${ADMIN_URL%/*}/$DB"
 WORK="$(mktemp -d)"
@@ -51,11 +52,12 @@ psql_admin() { node -e '
 ' "$ADMIN_URL" "$1"; }
 export PG_MODULE="$ROOT/apps/api/node_modules/pg/lib/index.js"
 
-API_PID=""; WEB_PID=""; FAKE_PID=""
+API_PID=""; WEB_PID=""; FAKE_PID=""; FAKE_MS_PID=""
 cleanup() {
   if [ -n "$WEB_PID" ]; then kill "$WEB_PID" 2>/dev/null || true; fi
   if [ -n "$API_PID" ]; then kill "$API_PID" 2>/dev/null || true; fi
   if [ -n "$FAKE_PID" ]; then kill "$FAKE_PID" 2>/dev/null || true; fi
+  if [ -n "$FAKE_MS_PID" ]; then kill "$FAKE_MS_PID" 2>/dev/null || true; fi
   wait 2>/dev/null || true
   psql_admin "DROP DATABASE IF EXISTS $DB WITH (FORCE)" || true
   rm -rf "$WORK"
@@ -88,10 +90,20 @@ export E2E_FAKE_GOOGLE="http://127.0.0.1:$FAKE_GOOGLE_PORT"
 (cd "$ROOT/apps/api" && FAKE_GOOGLE_PORT="$FAKE_GOOGLE_PORT" FAKE_GOOGLE_CLIENT_ID="$GOOGLE_OAUTH_CLIENT_ID" FAKE_GOOGLE_CLIENT_SECRET="$GOOGLE_OAUTH_CLIENT_SECRET" \
   FAKE_GOOGLE_REDIRECT_URIS="$BASE/api/v1/integrations/google-meet/callback" exec node --import tsx test/helpers/fake-google-server.ts > "$WORK/fake-google.log" 2>&1) &
 FAKE_PID=$!
+# AP-MEET-03: Microsoft Teams runs against a FAKE Microsoft on 127.0.0.1 (apps/api/test/helpers/fake-microsoft-server.ts);
+# no real Microsoft endpoint is ever called. The ids and client secret are random per run and never printed.
+MICROSOFT_OAUTH_CLIENT_ID="$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')"
+MICROSOFT_TENANT_ID="$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')"
+MICROSOFT_OAUTH_CLIENT_SECRET="e2e~$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))')"
+export E2E_FAKE_MICROSOFT="http://127.0.0.1:$FAKE_MS_PORT"
+(cd "$ROOT/apps/api" && FAKE_MS_PORT="$FAKE_MS_PORT" FAKE_MS_CLIENT_ID="$MICROSOFT_OAUTH_CLIENT_ID" FAKE_MS_CLIENT_SECRET="$MICROSOFT_OAUTH_CLIENT_SECRET" FAKE_MS_TENANT_ID="$MICROSOFT_TENANT_ID" \
+  FAKE_MS_REDIRECT_URIS="$BASE/api/v1/integrations/microsoft-teams/callback" exec node --import tsx test/helpers/fake-microsoft-server.ts > "$WORK/fake-microsoft.log" 2>&1) &
+FAKE_MS_PID=$!
 # ARCHIVE_IMPORT_ENABLED=true: the archive import (AP-038C2E/F) is tested here, on this disposable local server only. It is
 # off by default and refused in production.
 (cd "$ROOT/apps/api" && NODE_ENV=development API_PORT="$API_PORT" APP_ORIGINS="$BASE" LOG_LEVEL=warn LOGIN_RATE_LIMIT_MAX="$E2E_LOGIN_RATE_LIMIT_MAX" ARCHIVE_IMPORT_ENABLED=true \
   GOOGLE_OAUTH_CLIENT_ID="$GOOGLE_OAUTH_CLIENT_ID" GOOGLE_OAUTH_CLIENT_SECRET="$GOOGLE_OAUTH_CLIENT_SECRET" MEET_TOKEN_KEY="$MEET_TOKEN_KEY" GOOGLE_FAKE_BASE_URL="$E2E_FAKE_GOOGLE" \
+  MICROSOFT_OAUTH_CLIENT_ID="$MICROSOFT_OAUTH_CLIENT_ID" MICROSOFT_OAUTH_CLIENT_SECRET="$MICROSOFT_OAUTH_CLIENT_SECRET" MICROSOFT_TENANT_ID="$MICROSOFT_TENANT_ID" MICROSOFT_FAKE_BASE_URL="$E2E_FAKE_MICROSOFT" \
   exec node dist/server.js > "$WORK/api.log" 2>&1) &
 API_PID=$!
 (cd "$ROOT/apps/web" && API_ORIGIN="http://127.0.0.1:$API_PORT" exec node node_modules/next/dist/bin/next start --port "$WEB_PORT" > "$WORK/web.log" 2>&1) &
@@ -99,6 +111,7 @@ WEB_PID=$!
 for _ in $(seq 60); do curl -sf "http://127.0.0.1:$API_PORT/api/v1/health" > /dev/null 2>&1 && break; sleep 1; done
 for _ in $(seq 60); do curl -sf -o /dev/null "$BASE/login" 2>/dev/null && break; sleep 1; done
 for _ in $(seq 30); do curl -s -o /dev/null "$E2E_FAKE_GOOGLE/__fake/spaces" 2>/dev/null && break; sleep 1; done
+for _ in $(seq 30); do curl -s -o /dev/null "$E2E_FAKE_MICROSOFT/__fake/meetings" 2>/dev/null && break; sleep 1; done
 
 export E2E_BASE="$BASE" E2E_PASSWORD="$DEV_SEED_PASSWORD"
 FILES=()
@@ -120,4 +133,6 @@ for secret in "$GOOGLE_OAUTH_CLIENT_SECRET" "$MEET_TOKEN_KEY"; do
   if grep -qF "$secret" "$WORK/api.log" "$WORK/web.log" "$WORK/seed.log"; then echo "A Google Meet setting was found in a log." >&2; STATUS=1; fi
 done
 if grep -F 'google-meet/callback' "$WORK/api.log" | grep -qE '[?&](code|state)=[^[&"]'; then echo "A Google authorization code or state was found in the API log." >&2; STATUS=1; fi
+if grep -qF "$MICROSOFT_OAUTH_CLIENT_SECRET" "$WORK/api.log" "$WORK/web.log" "$WORK/seed.log"; then echo "The Microsoft client secret was found in a log." >&2; STATUS=1; fi
+if grep -F 'microsoft-teams/callback' "$WORK/api.log" | grep -qE '[?&](code|state)=[^[&"]'; then echo "A Microsoft authorization code or state was found in the API log." >&2; STATUS=1; fi
 exit $STATUS

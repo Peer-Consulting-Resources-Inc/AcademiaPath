@@ -1,0 +1,392 @@
+/**
+ * AP-MEET-03: a fake Microsoft for tests and the browser suite. No real Microsoft endpoint is ever called. It implements
+ * the parts AcademiaPath uses, with the shapes of Microsoft's documentation:
+ *
+ * - Microsoft identity platform v2.0, per tenant (`/{tenant}/oauth2/v2.0/authorize` and `/token`): a consent page with
+ *   Allow and Deny; authorization codes (single use, PKCE S256 checked, redirect URI must match a registered one); a
+ *   refresh token only with `offline_access`, rotated on refresh; an unsigned JWT-shaped ID token with Microsoft's
+ *   claims (iss, aud, tid, oid, email, preferred_username, exp). Granted scopes are reported with Graph's prefix.
+ * - Microsoft Graph v1.0 as the signed-in account: onlineMeetings create, update, delete; the meeting's recordings
+ *   (list, get, content: a redirect to a pre-authenticated address, or the bytes, per recording); the account's
+ *   OneDrive "Recordings" folder and a file's content (a redirect). Calls need a valid bearer token with the scope.
+ *
+ * Tests drive it in process (`startFakeMicrosoft`); e2e/run.sh runs it as a server (fake-microsoft-server.ts) and the
+ * browser suite uses its /__fake/* control endpoints. Everything it issues is random and synthetic.
+ */
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+const GRAPH = 'https://graph.microsoft.com/';
+export const MS_SCOPES = { meetings: 'OnlineMeetings.ReadWrite', recordings: 'OnlineMeetingRecording.Read.All', files: 'Files.Read', user: 'User.Read' } as const;
+/** Where the fake's pre-authenticated links point (never fetched by AcademiaPath). */
+export const MEDIA_ORIGIN = 'https://media.fake-microsoft.invalid';
+
+export type FakeMsEndpoint = 'token' | 'refresh' | 'meetings.create' | 'meetings.update' | 'meetings.delete' | 'recordings.list' | 'recordings.get' | 'recordings.content' | 'drive.list' | 'drive.content';
+export type FakeMsFailure = { status: number; body?: unknown } | 'hang';
+type Grant = { redirectUri: string; challenge: string; scopes: string[]; email: string; oid: string; tid: string; used: boolean };
+type Meeting = { id: string; owner: string; subject: string; startDateTime: string; endDateTime: string; joinWebUrl: string; deleted: boolean };
+type Recording = { id: string; meetingId: string; createdDateTime: string; endDateTime: string; content: 'redirect' | 'bytes' };
+type DriveFile = { id: string; owner: string; name: string; createdDateTime: string; mimeType: string };
+
+export type FakeMicrosoftOptions = {
+  clientId: string;
+  clientSecret: string;
+  tenantId: string;
+  redirectUris: string[];
+  now?: () => Date;
+  accessTokenSeconds?: number;
+  port?: number;
+};
+
+const b64url = (value: Buffer | string) => Buffer.from(value).toString('base64url');
+const random = (bytes = 24) => randomBytes(bytes).toString('base64url');
+const html = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+async function readBody(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
+  const now = options.now ?? (() => new Date());
+  const lifetime = options.accessTokenSeconds ?? 3599;
+  const grants = new Map<string, Grant>();
+  const refreshTokens = new Map<string, { scopes: string[]; oid: string; revoked: boolean }>();
+  const accessTokens = new Map<string, { scopes: string[]; oid: string; expiresAt: number; revoked: boolean }>();
+  const meetings = new Map<string, Meeting>();
+  const recordings: Recording[] = [];
+  const files: DriveFile[] = [];
+  const failures = new Map<FakeMsEndpoint, FakeMsFailure[]>();
+  const calls: Array<{ method: string; path: string; endpoint: FakeMsEndpoint | 'authorize' | 'control' | 'other' }> = [];
+  const secrets = new Set<string>();
+  /** What the consent page grants; tests change it (another account, another tenant, unticked scopes). */
+  const consent: { email: string; oid: string; tenantId: string; grantedScopes: string[] | null } = {
+    email: 'teams.organizer@academiapath.example',
+    oid: randomUUID(),
+    tenantId: options.tenantId,
+    grantedScopes: null,
+  };
+
+  const json = (response: ServerResponse, status: number, body: unknown) => {
+    response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+    response.end(JSON.stringify(body));
+  };
+  const graphError = (response: ServerResponse, status: number, code: string, message: string) => json(response, status, { error: { code, message, innerError: { 'request-id': randomUUID() } } });
+  const injected = (endpoint: FakeMsEndpoint, response: ServerResponse) => {
+    const next = failures.get(endpoint)?.shift();
+    if (!next) return false;
+    if (next === 'hang') return true;
+    json(response, next.status, next.body ?? { error: { code: 'generalException', message: 'Injected failure with a secret detail' } });
+    return true;
+  };
+  /** The token's account and scopes, or null after answering 401. */
+  const bearer = (request: IncomingMessage, response: ServerResponse) => {
+    const header = request.headers.authorization ?? '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+    const found = accessTokens.get(token);
+    if (!found || found.revoked || found.expiresAt <= now().getTime()) {
+      graphError(response, 401, 'InvalidAuthenticationToken', 'Access token has expired or is not yet valid.');
+      return null;
+    }
+    return found;
+  };
+  const requireScope = (scopes: string[], wanted: string, response: ServerResponse) => {
+    if (scopes.some((scope) => scope.toLowerCase() === wanted.toLowerCase())) return true;
+    graphError(response, 403, 'Forbidden', 'Insufficient privileges to complete the operation.');
+    return false;
+  };
+  const issueAccess = (oid: string, scopes: string[]) => {
+    const token = `eyJ0eXAiOiJKV1QifQ.fake-${random(40)}.sig`;
+    secrets.add(token);
+    accessTokens.set(token, { oid, scopes, expiresAt: now().getTime() + lifetime * 1000, revoked: false });
+    return token;
+  };
+  const issueRefresh = (oid: string, scopes: string[]) => {
+    const token = `0.fake-refresh-${random(48)}`;
+    secrets.add(token);
+    refreshTokens.set(token, { oid, scopes, revoked: false });
+    return token;
+  };
+  const idToken = (grant: Pick<Grant, 'email' | 'oid' | 'tid'>) => {
+    const iat = Math.floor(now().getTime() / 1000);
+    const payload = { aud: options.clientId, iss: `https://login.microsoftonline.com/${grant.tid}/v2.0`, iat, nbf: iat, exp: iat + 3600, tid: grant.tid, oid: grant.oid, email: grant.email, preferred_username: grant.email, ver: '2.0' };
+    const token = `${b64url(JSON.stringify({ alg: 'RS256', kid: 'fake', typ: 'JWT' }))}.${b64url(JSON.stringify(payload))}.${b64url('fake-signature')}`;
+    secrets.add(token);
+    return token;
+  };
+  /** Granted scopes as Microsoft reports them: Graph permissions with the resource prefix, OIDC scopes as they are. */
+  const reported = (scopes: string[]) => scopes.filter((scope) => scope !== 'offline_access').map((scope) => (['openid', 'email', 'profile'].includes(scope) ? scope : `${GRAPH}${scope}`)).join(' ');
+
+  function authorize(tenant: string, url: URL, response: ServerResponse) {
+    const q = url.searchParams;
+    const problem = (text: string) => {
+      response.writeHead(400, { 'content-type': 'text/html; charset=utf-8' });
+      response.end(`<!doctype html><title>Error</title><h1>${html(text)}</h1>`);
+    };
+    if (tenant !== options.tenantId) return problem('AADSTS90002: Tenant not found.');
+    if (q.get('client_id') !== options.clientId) return problem('AADSTS700016: Application not found in the directory.');
+    const redirectUri = q.get('redirect_uri') ?? '';
+    if (!options.redirectUris.includes(redirectUri)) return problem('AADSTS50011: The redirect URI does not match.');
+    if (q.get('response_type') !== 'code') return problem('AADSTS900144: response_type is required.');
+    const challenge = q.get('code_challenge') ?? '';
+    if (q.get('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(challenge)) return problem('AADSTS501491: PKCE S256 required by this fake.');
+    const requested = (q.get('scope') ?? '').split(' ').filter(Boolean);
+    if (!requested.includes('openid')) return problem('AADSTS900144: openid is required by this fake.');
+    const state = q.get('state') ?? '';
+    const code = `0.fake-code-${random(30)}`;
+    secrets.add(code);
+    const scopes = consent.grantedScopes ?? requested;
+    grants.set(code, { redirectUri, challenge, scopes, email: consent.email, oid: consent.oid, tid: consent.tenantId, used: false });
+    const allow = new URL(redirectUri);
+    allow.searchParams.set('code', code);
+    allow.searchParams.set('state', state);
+    allow.searchParams.set('session_state', randomUUID());
+    const deny = new URL(redirectUri);
+    deny.searchParams.set('error', 'access_denied');
+    deny.searchParams.set('error_description', 'AADSTS65004: User declined to consent.');
+    deny.searchParams.set('state', state);
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fake Microsoft sign-in</title></head><body>` +
+        `<h1>Fake Microsoft</h1><p>Signed in as <strong>${html(consent.email)}</strong>.</p><p>AcademiaPath wants to:</p>` +
+        `<ul>${requested.map((scope) => `<li>${html(scope)}</li>`).join('')}</ul>` +
+        `<p><a id="allow" href="${html(allow.toString())}">Accept</a> <a id="deny" href="${html(deny.toString())}">Cancel</a></p></body></html>`,
+    );
+  }
+
+  async function token(tenant: string, request: IncomingMessage, response: ServerResponse, entry: (typeof calls)[number]) {
+    const form = new URLSearchParams(await readBody(request));
+    const grantType = form.get('grant_type');
+    if (grantType === 'refresh_token') entry.endpoint = 'refresh';
+    if (injected(grantType === 'refresh_token' ? 'refresh' : 'token', response)) return;
+    if (tenant !== options.tenantId) return json(response, 400, { error: 'invalid_request', error_description: 'AADSTS90002: Tenant not found.' });
+    const secret = form.get('client_secret');
+    if (secret) secrets.add(secret);
+    if (form.get('client_id') !== options.clientId || secret !== options.clientSecret) return json(response, 401, { error: 'invalid_client', error_description: 'AADSTS7000215: Invalid client secret provided.' });
+    if (grantType === 'authorization_code') {
+      const code = form.get('code') ?? '';
+      const verifier = form.get('code_verifier') ?? '';
+      if (verifier) secrets.add(verifier);
+      const grant = grants.get(code);
+      if (!grant || grant.used) return json(response, 400, { error: 'invalid_grant', error_description: 'AADSTS70008: The provided authorization code has expired or was already used.' });
+      grant.used = true;
+      if (form.get('redirect_uri') !== grant.redirectUri) return json(response, 400, { error: 'invalid_grant', error_description: 'AADSTS50011: redirect_uri mismatch.' });
+      if (createHash('sha256').update(verifier).digest('base64url') !== grant.challenge) return json(response, 400, { error: 'invalid_grant', error_description: 'AADSTS501481: The code verifier does not match.' });
+      const refreshToken = grant.scopes.includes('offline_access') ? issueRefresh(grant.oid, grant.scopes) : null;
+      return json(response, 200, {
+        token_type: 'Bearer',
+        scope: reported(grant.scopes),
+        expires_in: lifetime,
+        ext_expires_in: lifetime,
+        access_token: issueAccess(grant.oid, grant.scopes),
+        ...(refreshToken ? { refresh_token: refreshToken } : {}),
+        id_token: idToken(grant),
+      });
+    }
+    if (grantType === 'refresh_token') {
+      const old = form.get('refresh_token') ?? '';
+      const found = refreshTokens.get(old);
+      if (!found || found.revoked) return json(response, 400, { error: 'invalid_grant', error_description: 'AADSTS700082: The refresh token has expired or been revoked.' });
+      return json(response, 200, { token_type: 'Bearer', scope: reported(found.scopes), expires_in: lifetime, access_token: issueAccess(found.oid, found.scopes), refresh_token: issueRefresh(found.oid, found.scopes) });
+    }
+    return json(response, 400, { error: 'unsupported_grant_type' });
+  }
+
+  const meetingView = (meeting: Meeting) => ({
+    id: meeting.id,
+    subject: meeting.subject,
+    startDateTime: meeting.startDateTime,
+    endDateTime: meeting.endDateTime,
+    joinWebUrl: meeting.joinWebUrl,
+    creationDateTime: now().toISOString(),
+    participants: { organizer: { identity: { user: { id: meeting.owner } } } },
+  });
+  const ownMeeting = (id: string, oid: string) => {
+    const meeting = meetings.get(id);
+    return meeting && !meeting.deleted && meeting.owner === oid ? meeting : null;
+  };
+  const media = (path: string) => `${MEDIA_ORIGIN}/${path}?sig=${random(18)}&se=${encodeURIComponent(new Date(now().getTime() + 3_600_000).toISOString())}`;
+
+  async function graph(method: string, segments: string[], url: URL, request: IncomingMessage, response: ServerResponse, entry: (typeof calls)[number]) {
+    const who = bearer(request, response);
+    if (!who) return;
+    // /me/onlineMeetings[/{id}[/recordings[/{rid}[/content]]]]
+    if (segments[0] === 'me' && segments[1] === 'onlineMeetings') {
+      const id = segments[2] ? decodeURIComponent(segments[2]) : null;
+      if (!id && method === 'POST') {
+        entry.endpoint = 'meetings.create';
+        if (injected('meetings.create', response)) return;
+        if (!requireScope(who.scopes, MS_SCOPES.meetings, response)) return;
+        const body = JSON.parse((await readBody(request)) || '{}') as Record<string, unknown>;
+        if (typeof body.startDateTime !== 'string' || typeof body.endDateTime !== 'string') return graphError(response, 400, 'BadRequest', 'Missing times.');
+        const meetingId = `MSo${random(60)}`;
+        const meeting: Meeting = {
+          id: meetingId,
+          owner: who.oid,
+          subject: String(body.subject ?? ''),
+          startDateTime: body.startDateTime,
+          endDateTime: body.endDateTime,
+          joinWebUrl: `https://teams.microsoft.com/l/meetup-join/19%3ameeting_${random(24)}%40thread.v2/0?context=%7b%22Tid%22%3a%22${options.tenantId}%22%7d`,
+          deleted: false,
+        };
+        meetings.set(meetingId, meeting);
+        return json(response, 201, meetingView(meeting));
+      }
+      if (id && segments.length === 3 && (method === 'PATCH' || method === 'DELETE')) {
+        entry.endpoint = method === 'PATCH' ? 'meetings.update' : 'meetings.delete';
+        if (injected(entry.endpoint, response)) return;
+        if (!requireScope(who.scopes, MS_SCOPES.meetings, response)) return;
+        const meeting = ownMeeting(id, who.oid);
+        if (!meeting) return graphError(response, 404, 'NotFound', 'The meeting was not found.');
+        if (method === 'DELETE') {
+          meeting.deleted = true;
+          response.writeHead(204);
+          return response.end();
+        }
+        const body = JSON.parse((await readBody(request)) || '{}') as Record<string, unknown>;
+        if (typeof body.subject === 'string') meeting.subject = body.subject;
+        if (typeof body.startDateTime === 'string') meeting.startDateTime = body.startDateTime;
+        if (typeof body.endDateTime === 'string') meeting.endDateTime = body.endDateTime;
+        return json(response, 200, meetingView(meeting));
+      }
+      if (id && segments[3] === 'recordings' && method === 'GET') {
+        const recordingId = segments[4] ? decodeURIComponent(segments[4]) : null;
+        entry.endpoint = !recordingId ? 'recordings.list' : segments[5] === 'content' ? 'recordings.content' : 'recordings.get';
+        if (injected(entry.endpoint, response)) return;
+        if (!requireScope(who.scopes, MS_SCOPES.recordings, response)) return;
+        const meeting = ownMeeting(id, who.oid) ?? (meetings.get(id)?.owner === who.oid ? meetings.get(id)! : null);
+        if (!meeting) return graphError(response, 404, 'NotFound', 'The meeting was not found.');
+        const own = recordings.filter((recording) => recording.meetingId === id);
+        const view = (recording: Recording) => ({
+          id: recording.id,
+          meetingId: recording.meetingId,
+          createdDateTime: recording.createdDateTime,
+          endDateTime: recording.endDateTime,
+          recordingContentUrl: `${GRAPH}v1.0/me/onlineMeetings/${encodeURIComponent(id)}/recordings/${encodeURIComponent(recording.id)}/content`,
+          meetingOrganizer: { user: { id: meeting.owner } },
+        });
+        if (!recordingId) return json(response, 200, { '@odata.context': 'fake', value: own.map(view) });
+        const recording = own.find((item) => item.id === recordingId);
+        if (!recording) return graphError(response, 404, 'NotFound', 'The recording was not found.');
+        if (entry.endpoint === 'recordings.get') return json(response, 200, view(recording));
+        if (recording.content === 'redirect') {
+          response.writeHead(302, { location: media(`recordings/${encodeURIComponent(recording.id)}`) });
+          return response.end();
+        }
+        response.writeHead(200, { 'content-type': 'application/octet-stream' });
+        return response.end(randomBytes(4096));
+      }
+    }
+    // /me/drive/root:/Recordings:/children and /me/drive/items/{id}/content
+    if (segments[0] === 'me' && segments[1] === 'drive' && method === 'GET') {
+      if (segments[2] === 'root:' && segments[3] === 'Recordings:' && segments[4] === 'children') {
+        entry.endpoint = 'drive.list';
+        if (injected('drive.list', response)) return;
+        if (!requireScope(who.scopes, MS_SCOPES.files, response)) return;
+        const own = files.filter((file) => file.owner === who.oid);
+        if (!own.length && !files.some((file) => file.owner === who.oid)) return graphError(response, 404, 'itemNotFound', 'The resource could not be found.');
+        return json(response, 200, { value: own.map((file) => ({ id: file.id, name: file.name, createdDateTime: file.createdDateTime, file: { mimeType: file.mimeType } })) });
+      }
+      if (segments[2] === 'items' && segments[3] && segments[4] === 'content') {
+        entry.endpoint = 'drive.content';
+        if (injected('drive.content', response)) return;
+        if (!requireScope(who.scopes, MS_SCOPES.files, response)) return;
+        const file = files.find((item) => item.id === decodeURIComponent(segments[3]!) && item.owner === who.oid);
+        if (!file) return graphError(response, 404, 'itemNotFound', 'The resource could not be found.');
+        response.writeHead(302, { location: media(`drive/${encodeURIComponent(file.id)}`) });
+        return response.end();
+      }
+    }
+    void url;
+    return graphError(response, 404, 'NotFound', 'Unknown fake Graph path.');
+  }
+
+  // ---- Control (tests and the browser suite) ----
+
+  /** A recording of a meeting (its content redirects, or answers with the bytes), optionally with its OneDrive file. */
+  function addRecording(meetingId: string, values: { createdAt: Date; endAt: Date; content?: 'redirect' | 'bytes'; file?: { name: string; createdAt: Date } }): string {
+    const id = `VjEj${random(48)}`;
+    recordings.push({ id, meetingId, createdDateTime: values.createdAt.toISOString(), endDateTime: values.endAt.toISOString(), content: values.content ?? 'redirect' });
+    const owner = meetings.get(meetingId)?.owner ?? consent.oid;
+    if (values.file) files.push({ id: `01${random(18)}`, owner, name: values.file.name, createdDateTime: values.file.createdAt.toISOString(), mimeType: 'video/mp4' });
+    return id;
+  }
+  function addFile(values: { name: string; createdAt: Date; owner?: string; mimeType?: string }) {
+    files.push({ id: `01${random(18)}`, owner: values.owner ?? consent.oid, name: values.name, createdDateTime: values.createdAt.toISOString(), mimeType: values.mimeType ?? 'video/mp4' });
+  }
+
+  async function control(url: URL, request: IncomingMessage, response: ServerResponse) {
+    if (url.pathname === '/__fake/meetings' && request.method === 'GET') return json(response, 200, { meetings: [...meetings.values()] });
+    if (url.pathname === '/__fake/calls' && request.method === 'GET') return json(response, 200, { calls });
+    if (url.pathname === '/__fake/recording' && request.method === 'POST') {
+      const body = JSON.parse(await readBody(request)) as { meetingId: string; createdAt: string; endAt: string; content?: 'redirect' | 'bytes' };
+      if (!meetings.has(body.meetingId)) return json(response, 404, { error: 'unknown meeting' });
+      return json(response, 200, { id: addRecording(body.meetingId, { createdAt: new Date(body.createdAt), endAt: new Date(body.endAt), content: body.content }) });
+    }
+    return json(response, 404, { error: 'unknown control endpoint' });
+  }
+
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://fake.invalid');
+    const method = request.method ?? 'GET';
+    const segments = url.pathname.split('/').filter(Boolean);
+    const login = segments.length === 4 && segments[1] === 'oauth2' && segments[2] === 'v2.0' ? segments[3] : null;
+    const entry: (typeof calls)[number] = { method, path: url.pathname, endpoint: login === 'authorize' ? 'authorize' : login === 'token' ? 'token' : url.pathname.startsWith('/__fake/') ? 'control' : 'other' };
+    calls.push(entry);
+    const run = async () => {
+      if (login === 'authorize' && method === 'GET') return authorize(segments[0]!, url, response);
+      if (login === 'token' && method === 'POST') return token(segments[0]!, request, response, entry);
+      if (segments[0] === 'v1.0') return graph(method, segments.slice(1), url, request, response, entry);
+      if (entry.endpoint === 'control') return control(url, request, response);
+      return json(response, 404, { error: 'not found' });
+    };
+    run().catch(() => json(response, 500, { error: { code: 'generalException', message: 'Fake server error.' } }));
+  });
+  await new Promise<void>((resolve) => server.listen(options.port ?? 0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  return {
+    baseUrl,
+    calls,
+    consent,
+    meetings,
+    recordings,
+    files,
+    secrets,
+    count: (endpoint: FakeMsEndpoint | 'authorize') => calls.filter((call) => call.endpoint === endpoint).length,
+    failNext: (endpoint: FakeMsEndpoint, how: FakeMsFailure) => failures.set(endpoint, [...(failures.get(endpoint) ?? []), how]),
+    /** Opens the consent page of an authorization URL and returns where "Accept" (or "Cancel") sends the browser. */
+    async decide(authorizationUrl: string, decision: 'allow' | 'deny' = 'allow'): Promise<URL> {
+      const page = await fetch(authorizationUrl);
+      const text = await page.text();
+      if (page.status !== 200) throw new Error(`The fake consent page refused the request: ${text}`);
+      const href = new RegExp(`id="${decision}" href="([^"]+)"`).exec(text)?.[1];
+      if (!href) throw new Error('No consent link');
+      return new URL(href.replaceAll('&#38;', '&'));
+    },
+    /** The account withdrew consent: every token stops working; refresh gives invalid_grant. */
+    revokeAll() {
+      for (const grant of refreshTokens.values()) grant.revoked = true;
+      for (const entry of accessTokens.values()) entry.revoked = true;
+    },
+    expireAccessTokens() {
+      for (const entry of accessTokens.values()) entry.expiresAt = 0;
+    },
+    addRecording,
+    addFile,
+    reset() {
+      calls.length = 0;
+      failures.clear();
+      consent.grantedScopes = null;
+      consent.tenantId = options.tenantId;
+    },
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+export type FakeMicrosoft = Awaited<ReturnType<typeof startFakeMicrosoft>>;

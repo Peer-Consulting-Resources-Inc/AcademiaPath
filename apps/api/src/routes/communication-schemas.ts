@@ -123,7 +123,7 @@ const recordingView = {
 } as const;
 const sessionView = {
   type: ['object', 'null'],
-  required: ['number', 'deliveryMode', 'joinUrl', 'units', 'activity', 'recordings', 'googleMeet'],
+  required: ['number', 'deliveryMode', 'joinUrl', 'units', 'activity', 'recordings', 'googleMeet', 'teamsMeeting', 'platform'],
   additionalProperties: false,
   properties: {
     number: { type: 'integer' },
@@ -139,6 +139,10 @@ const sessionView = {
     recordings: { type: 'array', maxItems: 10, items: recordingView },
     /** AP-MEET-02: AcademiaPath created a Google Meet for this session (its link is, or was, the classroom link). */
     googleMeet: { type: 'boolean' },
+    /** AP-MEET-03: AcademiaPath created a Microsoft Teams meeting for this session. */
+    teamsMeeting: { type: 'boolean' },
+    /** AP-MEET-03: the live-class platform the session was created with (null for older sessions). */
+    platform: { type: ['string', 'null'], enum: ['google_meet', 'microsoft_teams', 'zoom', 'other', null] },
   },
 } as const;
 

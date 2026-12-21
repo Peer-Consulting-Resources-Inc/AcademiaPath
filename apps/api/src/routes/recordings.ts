@@ -8,6 +8,10 @@
  * Adding a recording to a published session of a published course notifies the course's students with an active
  * enrollment (`recording_available`, once per recording, respecting notification preferences), in the same
  * transaction. Removing it withdraws that notification.
+ *
+ * AP-MEET-03: recordings imported from a Microsoft Teams meeting open through `…/recordings/:recordingId/open`: after
+ * the same visibility check, the browser is sent to Microsoft's short-lived pre-authenticated link (no video passes
+ * through AcademiaPath). When one cannot be resolved, staff paste a share link instead (editing its link).
  */
 import { and, asc, count, eq, gt, isNotNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -17,10 +21,13 @@ import { getAuth } from '../auth/hooks.js';
 import { checkRecordingUrl, MAX_RECORDINGS_PER_SESSION, notifyRecordingStudents, recordingDedupeKey, recordingsOf, recordingsVisible, recordingView } from '../calendar/recordings.js';
 import { sessionViewerOf, sessionViews } from '../calendar/sessions.js';
 import type { Database } from '../db/client.js';
-import { calendarEventMeetSpaces, calendarEvents, sessionRecordings } from '../db/schema/index.js';
+import { calendarEventMeetSpaces, calendarEvents, calendarEventTeamsMeetings, sessionRecordings } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
 import { requireMeetConfig } from '../integrations/google-meet/connection.js';
-import { checkNow, importOnVisit } from '../integrations/google-meet/recordings-import.js';
+import { checkNow } from '../integrations/google-meet/recordings-import.js';
+import { importRecordingsOnVisit } from '../integrations/live-class/registry.js';
+import { microsoftTeamsProvider } from '../integrations/microsoft-teams/provider.js';
+import { opensThroughTeams, resolveTeamsRecording, TEAMS_RECORDING_URL, teamsOpenPath } from '../integrations/microsoft-teams/recordings.js';
 import { withdrawNotifications } from '../messaging/notify.js';
 import { courseRecordingsSchema, eventParamsSchema, recordingCheckSchema, recordingInputSchema, recordingListSchema, recordingOrderSchema, recordingParamsSchema, recordingSchema } from './communication-schemas.js';
 import { courseParamsSchema } from './grading-schemas.js';
@@ -85,9 +92,9 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     '/calendar/events/:eventId/recordings',
     { ...authenticated, schema: { params: eventParamsSchema, response: { 200: recordingListSchema } } },
     async (request) => {
-      const { row } = await sessionAccess(db, request, request.params.eventId, false);
+      const { row, access } = await sessionAccess(db, request, request.params.eventId, false);
       if (!row.sessionMode) throw sessionNotFound();
-      await importOnVisit(app, [row]);
+      await importRecordingsOnVisit(app, [row], { staff: canInCourse(access, 'calendar.viewAll') });
       return { items: await listOf(db, row.id) };
     },
   );
@@ -100,12 +107,19 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
       const access = await getCourseAccess(db, getAuth(request).user, request.params.id);
       if (!access) throw new ApiProblem(404, 'NOT_FOUND', 'Course not found.');
       const seesAllEvents = canInCourse(access, 'calendar.viewAll');
-      // AP-MEET-02: sessions of this course with a Google Meet that the caller may see are checked first (throttled).
-      const meetSessions = await db
+      // AP-MEET-02/03: sessions of this course with a meeting that the caller may see are checked first (throttled; Teams
+      // meetings only for staff).
+      const meetingSessions = await db
         .select()
         .from(calendarEvents)
-        .where(and(eq(calendarEvents.courseId, access.course.id), sql`EXISTS (SELECT 1 FROM ${calendarEventMeetSpaces} ms WHERE ms.event_id = ${calendarEvents.id})`));
-      await importOnVisit(app, meetSessions.filter((row) => recordingsVisible(seesAllEvents, row.status)));
+        .where(
+          and(
+            eq(calendarEvents.courseId, access.course.id),
+            sql`(EXISTS (SELECT 1 FROM ${calendarEventMeetSpaces} ms WHERE ms.event_id = ${calendarEvents.id})
+              OR EXISTS (SELECT 1 FROM ${calendarEventTeamsMeetings} tm WHERE tm.event_id = ${calendarEvents.id}))`,
+          ),
+        );
+      await importRecordingsOnVisit(app, meetingSessions.filter((row) => recordingsVisible(seesAllEvents, row.status)), { staff: seesAllEvents });
       const rows = (
         await db
           .select()
@@ -180,7 +194,8 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
       const updated = await db.transaction(async (tx) => {
         const { row: event } = await managed(tx, request, request.params.eventId);
         const current = await loadRecording(tx, event.id, request.params.recordingId);
-        const url = checkRecordingUrl(request.body.url);
+        // AP-MEET-03: a Teams recording keeps opening through AcademiaPath while its link is left as shown.
+        const url = opensThroughTeams(current) && request.body.url === teamsOpenPath(current) ? TEAMS_RECORDING_URL : checkRecordingUrl(request.body.url);
         const [row] = await tx
           .update(sessionRecordings)
           .set({ title: request.body.title.trim(), url, updatedAt: app.now() })
@@ -224,9 +239,30 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     async (request) => {
       const { row, manage } = await sessionAccess(db, request, request.params.eventId, false);
       if (!manage) throw forbidden();
+      // AP-MEET-03: a class with a Teams meeting is checked through Microsoft Graph; every other one as before (Meet).
+      if (row.sessionMode && (await microsoftTeamsProvider.meetingsOf(db, [row.id])).has(row.id)) return microsoftTeamsProvider.checkRecordingsNow(app, row);
       requireMeetConfig(app);
       if (!row.sessionMode) throw new ApiProblem(409, 'MEET_NO_SPACE', 'This session has no Google Meet created by AcademiaPath.');
       return checkNow(app, row);
+    },
+  );
+
+  /**
+   * AP-MEET-03: opens a Teams recording (a browser navigation). Whoever may see the session's recordings is sent to
+   * Microsoft's short-lived pre-authenticated link; if it cannot be resolved, back to the course's Class recordings page
+   * with `?recording=unavailable`. Any other recording opens its own link. No video passes through AcademiaPath.
+   */
+  app.get<{ Params: { eventId: string; recordingId: string } }>(
+    '/calendar/events/:eventId/recordings/:recordingId/open',
+    { ...authenticated, schema: { params: recordingParamsSchema } },
+    async (request, reply) => {
+      const { row: event } = await sessionAccess(db, request, request.params.eventId, false);
+      const recording = await loadRecording(db, event.id, request.params.recordingId);
+      reply.header('cache-control', 'no-store');
+      reply.header('referrer-policy', 'no-referrer');
+      if (!opensThroughTeams(recording)) return reply.redirect(recording.url, 302);
+      const target = await resolveTeamsRecording(app, event, recording);
+      return reply.redirect(target ?? `/courses/${event.courseId}/recordings?recording=unavailable`, 302);
     },
   );
 
