@@ -164,7 +164,7 @@ export type GoogleMeetConfig = {
   /** MEET_ACCESS_TYPE (default TRUSTED). */
   accessType: MeetAccessType;
   /** Google's endpoints; a loopback fake (GOOGLE_FAKE_BASE_URL) in tests only, never in production. */
-  endpoints: { authorize: string; token: string; revoke: string; meet: string };
+  endpoints: { authorize: string; token: string; revoke: string; meet: string; gmail: string };
   /**
    * Longest wait for one Google request (6 s; tests shorten it). Creating a meeting makes at most four (refresh,
    * create, and once more after a 401), so the answer comes before the web proxy's 30-second timeout.
@@ -376,6 +376,7 @@ const GOOGLE_ENDPOINTS = {
   token: 'https://oauth2.googleapis.com/token',
   revoke: 'https://oauth2.googleapis.com/revoke',
   meet: 'https://meet.googleapis.com/v2',
+  gmail: 'https://gmail.googleapis.com/gmail/v1',
 } as const;
 const GOOGLE_MEET_SETTINGS = ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'MEET_TOKEN_KEY'] as const;
 
@@ -406,7 +407,9 @@ function parseGoogleMeet(env: NodeJS.ProcessEnv, isProduction: boolean): { googl
       clientSecret,
       tokenKey: deriveTokenKey(tokenKey),
       accessType: accessType as MeetAccessType,
-      endpoints: fakeBase ? { authorize: `${fakeBase}/o/oauth2/v2/auth`, token: `${fakeBase}/token`, revoke: `${fakeBase}/revoke`, meet: `${fakeBase}/v2` } : { ...GOOGLE_ENDPOINTS },
+      endpoints: fakeBase
+        ? { authorize: `${fakeBase}/o/oauth2/v2/auth`, token: `${fakeBase}/token`, revoke: `${fakeBase}/revoke`, meet: `${fakeBase}/v2`, gmail: `${fakeBase}/gmail/v1` }
+        : { ...GOOGLE_ENDPOINTS },
       timeoutMs: 6_000,
     },
     googleMeetMissing: [],

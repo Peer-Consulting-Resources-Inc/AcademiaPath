@@ -157,11 +157,11 @@ describe('class recordings and Google Meet (AP-MEET-01)', () => {
     assert.equal(await item.getByRole('link', { name: en.open }).getAttribute('href'), `/courses/${course.courseId}/recordings`);
     await page.goto(`${BASE}/notifications/preferences`);
     await settle(page);
-    assert.equal(await page.getByRole('checkbox', { name: en.preferences.types.recording_available }).isChecked(), true);
+    assert.equal(await page.getByRole('checkbox', { name: en.preferences.types.recording_available, exact: true }).isChecked(), true);
     await page.context().close();
     const es = MESSAGES.es.messaging.notifications;
     const spanish = await open('es', 'student', '/notifications/preferences');
-    assert.ok(await spanish.getByRole('checkbox', { name: es.preferences.types.recording_available }).isVisible());
+    assert.ok(await spanish.getByRole('checkbox', { name: es.preferences.types.recording_available, exact: true }).isVisible());
     assert.deepEqual(await leaks(spanish, 'es'), []);
     await spanish.context().close();
   });

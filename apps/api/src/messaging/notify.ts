@@ -10,10 +10,15 @@
  *
  * AP-NOTIF-01: a person who turned a type off (`notification_preferences`, in_app channel) gets no new notification of
  * that type; the check runs in the caller's transaction, like the insert. Existing notifications are left as they are.
+ *
+ * AP-MAIL-01: when email is on (email/outbox.ts), the same transaction also queues the event's email for the recipients
+ * whose email preference for the type is on (independent of the in-app one); it is sent after the request commits.
  */
 import { and, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { calendarEvents, courses, enrollments, forumPosts, forumTopics, notificationPreferences, notifications, notificationTypeEnum, sessionRecordings, studentGroupMembers, users } from '../db/schema/index.js';
+
+import { cancelQueuedEmails, emailQueueOpen, enqueueEmails } from './email/outbox.js';
 
 export type NotificationType = (typeof notificationTypeEnum.enumValues)[number];
 type Executor = Pick<Database, 'insert' | 'update' | 'select'>;
@@ -28,6 +33,11 @@ export type NotificationEvent = {
   at: Date;
   /** Hidden until then (scheduled announcements); defaults to `at`. */
   availableAt?: Date;
+  /**
+   * AP-MAIL-01: one email per person and email key (defaults to `dedupeKey`). A distinct key emails again for an event
+   * whose in-app notification is refreshed (a live class that changed).
+   */
+  emailKey?: string;
 };
 
 const BATCH = 500;
@@ -57,8 +67,11 @@ export async function mutedUserIds(tx: Pick<Database, 'select'>, userIds: string
 export async function notifyUsers(tx: Executor, userIds: Iterable<string>, event: NotificationEvent, options: { keepExisting?: boolean } = {}): Promise<number> {
   const recipients = [...new Set(userIds)];
   let notified = 0;
+  const email = recipients.length ? await emailQueueOpen(tx) : false;
+  const link = notificationLink(event);
   for (let i = 0; i < recipients.length; i += BATCH) {
     const batch = recipients.slice(i, i + BATCH);
+    if (email) await enqueueEmails(tx, batch, event, link, options);
     const muted = await mutedUserIds(tx, batch, event.type);
     const wanted = batch.filter((userId) => !muted.has(userId));
     if (!wanted.length) continue;
@@ -97,12 +110,16 @@ export async function notifyUsers(tx: Executor, userIds: Iterable<string>, event
   return notified;
 }
 
-/** The event no longer applies (e.g. an announcement was archived): its notifications are hidden, not deleted. */
-export async function withdrawNotifications(tx: Executor, dedupeKey: string, at: Date): Promise<void> {
+/**
+ * The event no longer applies (e.g. an announcement was archived): its notifications are hidden, not deleted, and its
+ * emails still waiting are dropped.
+ */
+export async function withdrawNotifications(tx: Executor & Pick<Database, 'delete'>, dedupeKey: string, at: Date): Promise<void> {
   await tx
     .update(notifications)
     .set({ withdrawnAt: at })
     .where(and(eq(notifications.dedupeKey, dedupeKey), isNull(notifications.withdrawnAt)));
+  await cancelQueuedEmails(tx, dedupeKey);
 }
 
 /** Active accounts with an active enrollment in the course (optionally only some roles), except one person. */
@@ -139,7 +156,8 @@ export async function activeUserIds(tx: Executor, except?: string): Promise<stri
  * Forum notifications (AP-027) also need a forum role in a published course, and disappear while their topic,
  * the reply they announce or that reply's parent is hidden by moderation. A group topic's notifications (AP-028)
  * show only while the reader is the course's teaching staff or a current member of the group. A recording notification
- * (AP-MEET-01) shows only while the recording exists and its session is published (not hidden again or cancelled).
+ * (AP-MEET-01) shows only while the recording exists and its session is published (not hidden again or cancelled). A live
+ * class notification (AP-MAIL-01) shows while its session is published or cancelled (not hidden again).
  */
 export function visibleTo(userId: string, at: Date): SQL {
   return and(
@@ -165,6 +183,8 @@ export function visibleTo(userId: string, at: Date): SQL {
         AND (${notifications.type} <> 'recording_available'
              OR EXISTS (SELECT 1 FROM ${sessionRecordings} sr JOIN ${calendarEvents} ce ON ce.id = sr.event_id
                         WHERE sr.id = ${notifications.entityId} AND sr.course_id = c.id AND ce.status = 'published'))
+        AND (${notifications.type} <> 'live_class'
+             OR EXISTS (SELECT 1 FROM ${calendarEvents} ce WHERE ce.id = ${notifications.entityId} AND ce.course_id = c.id AND ce.status IN ('published', 'cancelled')))
     ))`,
   )!;
 }
@@ -188,5 +208,29 @@ export function notificationLink(row: { type: NotificationType; courseId: string
       return row.courseId ? `/courses/${row.courseId}/activities/${row.entityId}` : '/dashboard';
     case 'recording_available':
       return row.courseId ? `/courses/${row.courseId}/recordings` : '/dashboard';
+    case 'live_class':
+      return row.courseId ? `/courses/${row.courseId}/calendar` : '/dashboard';
+    case 'course_added':
+      return row.courseId ? `/courses/${row.courseId}` : '/dashboard';
   }
+}
+
+/**
+ * AP-MAIL-01: people were added to a course (enrolled or re-activated). One in-app notification per person and course
+ * (refreshed when it happens again); each addition emails again. Shown, like other course notifications, only while
+ * the person has access to the course.
+ */
+export async function notifyCourseAdded(tx: Executor, courseId: string, userIds: string[], at: Date): Promise<void> {
+  if (!userIds.length) return;
+  const [course] = await tx.select({ code: courses.code }).from(courses).where(eq(courses.id, courseId));
+  if (!course) return;
+  await notifyUsers(tx, userIds, {
+    type: 'course_added',
+    courseId,
+    entityId: courseId,
+    dedupeKey: `course_added:${courseId}`,
+    emailKey: `course_added:${courseId}:${at.getTime()}`,
+    data: { courseCode: course.code },
+    at,
+  });
 }

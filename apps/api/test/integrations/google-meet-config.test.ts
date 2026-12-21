@@ -35,6 +35,7 @@ describe('Google Meet settings (AP-MEET-02)', () => {
       token: 'https://oauth2.googleapis.com/token',
       revoke: 'https://oauth2.googleapis.com/revoke',
       meet: 'https://meet.googleapis.com/v2',
+      gmail: 'https://gmail.googleapis.com/gmail/v1',
     });
     assert.equal(meet.tokenKey.length, 32);
     assert.equal(meet.timeoutMs, 6000, 'four Google requests at most still answer within the web proxy\'s 30 s');
@@ -67,6 +68,7 @@ describe('Google Meet settings (AP-MEET-02)', () => {
       token: 'http://127.0.0.1:4555/token',
       revoke: 'http://127.0.0.1:4555/revoke',
       meet: 'http://127.0.0.1:4555/v2',
+      gmail: 'http://127.0.0.1:4555/gmail/v1',
     });
     assert.throws(() => loadConfig({ ...ALL, GOOGLE_FAKE_BASE_URL: 'https://evil.example' }), /GOOGLE_FAKE_BASE_URL must be a loopback/);
     assert.throws(() => loadConfig({ ...PRODUCTION, GOOGLE_FAKE_BASE_URL: 'http://127.0.0.1:4555' }), /GOOGLE_FAKE_BASE_URL cannot be set in production/);

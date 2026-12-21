@@ -4,6 +4,7 @@ import { readAssignment } from '../assignments/model.js';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, isAdministrator, type CourseAccess } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
+import { notifyLiveClass } from '../calendar/live-class.js';
 import { notifyRecordingStudents, recordingsVisible, sessionRecordingRows } from '../calendar/recordings.js';
 import { FULL_VIEWER, NO_SESSION, resolveSession, saveUnits, sessionViewerOf, sessionViews, unitIdsOf, type SessionInput, type SessionView, type SessionViewer } from '../calendar/sessions.js';
 import { isCalendarDate, isValidTimeZone, nextDay, startOfDay } from '../calendar/time.js';
@@ -346,6 +347,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         before: null,
         after: { scope, courseId: row.courseId, ...auditView(row), unitIds: [...session.unitIds].sort() },
       });
+      if (course) await notifyLiveClass(tx, course, null, row, user.id, at);
       return view(row, course, (await sessionViews(tx, [row], () => FULL_VIEWER)).get(row.id) ?? null);
     }).catch(rethrowSessionConflict);
   }
@@ -410,6 +412,12 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
     if (previous.status !== 'hidden' || row.status !== 'published' || !row.sessionMode || !access) return;
     await notifyRecordingStudents(tx, access.course, row, await sessionRecordingRows(tx, row.id), at, { keepExisting: true });
   };
+  /** AP-MAIL-01: a live class scheduled, changed or cancelled (calendar/live-class.ts). */
+  const announceLiveClass =
+    (request: FastifyRequest): Changed =>
+    async (previous, row, access, at, tx) => {
+      if (access) await notifyLiveClass(tx, access.course, previous, row, getAuth(request).user.id, at);
+    };
 
   app.put<{ Params: { eventId: string }; Body: EventBody }>(
     '/calendar/events/:eventId',
@@ -434,7 +442,10 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
           },
           ...(resolved ? { unitIds: resolved.unitIds } : {}),
         };
-      }, announceRecordings);
+      }, async (...args) => {
+        await announceRecordings(...args);
+        await announceLiveClass(request)(...args);
+      });
     },
   );
 
@@ -486,7 +497,13 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
     '/calendar/events/:eventId/cancel',
     { ...authenticatedWrite, schema: { params: eventParamsSchema, response: { 200: eventSchema } } },
     async (request) =>
-      change(request, request.params.eventId, 'calendar_event.cancelled', (row, at) => (row.status === 'cancelled' ? null : { values: { status: 'cancelled', cancelledAt: at } })),
+      change(
+        request,
+        request.params.eventId,
+        'calendar_event.cancelled',
+        (row, at) => (row.status === 'cancelled' ? null : { values: { status: 'cancelled', cancelledAt: at } }),
+        announceLiveClass(request),
+      ),
   );
 
   /** Deleting is only for events students never saw; anything ever published is cancelled instead. */

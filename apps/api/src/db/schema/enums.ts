@@ -75,13 +75,17 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'deadline_reminder',
   // AP-MEET-01: a recording was added to a published teaching session of a student's course.
   'recording_available',
+  // AP-MAIL-01: a published teaching session (live class) of a course was scheduled, changed or cancelled; a person
+  // was added to a course (enrolled or re-activated).
+  'live_class',
+  'course_added',
 ]);
 
 /**
- * AP-NOTIF-01: how a notification reaches a person. Only `in_app` exists today; another channel (e.g. `email`) is
- * added later with `ALTER TYPE ... ADD VALUE`, without changing the preferences table.
+ * AP-NOTIF-01: how a notification reaches a person. AP-MAIL-01 added `email` (sent from the institution's Google
+ * account once an administrator turns it on; see messaging/email/).
  */
-export const notificationChannelEnum = pgEnum('notification_channel', ['in_app']);
+export const notificationChannelEnum = pgEnum('notification_channel', ['in_app', 'email']);
 
 /** Tutor usage accounting: request kind and grounding outcome (never the question text). */
 export const tutorRequestKindEnum = pgEnum('tutor_request_kind', ['message', 'practice']);

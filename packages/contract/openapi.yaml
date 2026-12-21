@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.60.0
+  version: 0.61.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -313,7 +313,8 @@ tags:
   - name: Integrations
     description: |
       AP-MEET-02 Google Meet automation with one organizer account (inert until GOOGLE_OAUTH_CLIENT_ID,
-      GOOGLE_OAUTH_CLIENT_SECRET and MEET_TOKEN_KEY are set)
+      GOOGLE_OAUTH_CLIENT_SECRET and MEET_TOKEN_KEY are set); AP-MAIL-01 email notifications sent from that account
+      (inert until it grants gmail.send and an administrator turns email on)
 paths:
   /api/v1/health:
     get:
@@ -7719,7 +7720,8 @@ paths:
         any case; `revokedAtGoogle` says whether Google confirmed it (if not, remove AcademiaPath's access in the
         Google account's security settings). Without a connection: `revokedAtGoogle: false`. Audited
         (`google_meet.disconnected`, with the account email). `409 MEET_NOT_CONFIGURED` without the settings.
-        Meetings already created keep working; no new ones are created and no recordings are imported.
+        Meetings already created keep working; no new ones are created and no recordings are imported. Email
+        notifications stop (AP-MAIL-01): the switch goes off and emails still waiting are dropped.
       tags: [Integrations]
       security:
         - sessionCookie: []
@@ -7731,6 +7733,117 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GoogleMeetDisconnect"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/email:
+    get:
+      operationId: getEmailIntegration
+      summary: Email notifications (administrators)
+      description: |
+        AP-MAIL-01. Administrators only (`403` for everyone else). `not_granted` until the Google account connected
+        under Integrations granted `https://www.googleapis.com/auth/gmail.send` (also without the server's Google
+        settings, or while the account must be connected again); `off` when granted but switched off (the default);
+        `on` when notification emails are sent. `senderEmail` is the connected account (emails come from it);
+        `waiting` counts emails due and not yet sent, `failed` those that failed three times.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailIntegration"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setEmailNotifications
+      summary: Turn email notifications on or off (administrators)
+      description: |
+        AP-MAIL-01. Administrators only. On needs the gmail.send permission (`409 EMAIL_NOT_GRANTED` otherwise).
+        While off nothing is queued; turning it off drops the emails still waiting. Audited (`email.enabled`,
+        `email.disabled`) without addresses.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailSwitch"
+      responses:
+        "200":
+          description: The email integration after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailIntegration"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/email/test:
+    post:
+      operationId: sendTestEmail
+      summary: Send a test email to the administrator (administrators)
+      description: |
+        AP-MAIL-01. Administrators only. Sends one email, in the caller's language, from the connected account to the
+        caller's own address; works while email notifications are off. `409 EMAIL_NOT_GRANTED` without the gmail.send
+        permission; `409 EMAIL_ADDRESS_RESERVED` when the caller's address is in a reserved test domain
+        (example.com/.net/.org, .test, .invalid, .localhost, .example); `502 EMAIL_SEND_FAILED` when Google refuses
+        it. Audited (`email.test_sent`) without the address.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "200":
+          description: Sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailTestResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+  /api/v1/integrations/email/send-waiting:
+    post:
+      operationId: sendWaitingEmails
+      summary: Send the notification emails still waiting (administrators)
+      description: |
+        AP-MAIL-01. Administrators only. Sends waiting emails for up to about 20 seconds (one Gmail message per event,
+        language and group of at most 90 recipients in Bcc); what is left stays waiting. An email is tried at most
+        three times, then counted as failed. `409 EMAIL_NOT_GRANTED` without the permission, `409 EMAIL_OFF` while
+        off. Emails are otherwise sent right after the request that caused them, within about 8 seconds.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "200":
+          description: What was sent and what is still waiting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailSendResult"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7765,8 +7878,10 @@ paths:
         flow for web server applications: `response_type=code`, PKCE (`code_challenge_method=S256`),
         `access_type=offline`, `prompt=consent`, a random `state` bound to the caller's sign-in session (stored only
         as a hash, single use, valid 10 minutes) and the scopes `openid`, `email`,
-        `https://www.googleapis.com/auth/meetings.space.created` and
-        `https://www.googleapis.com/auth/meetings.space.settings` (no Drive scope). The redirect URI is the callback
+        `https://www.googleapis.com/auth/meetings.space.created`,
+        `https://www.googleapis.com/auth/meetings.space.settings` and, optional for Meet,
+        `https://www.googleapis.com/auth/gmail.send` (AP-MAIL-01 email notifications; no Drive scope, nothing that
+        reads mail). A grant without gmail.send turns email notifications off. The redirect URI is the callback
         on the web origin the request came from (`Origin`, if allowed; else the first allowed origin).
         `409 MEET_NOT_CONFIGURED` without the settings.
       tags: [Integrations]
@@ -9041,10 +9156,11 @@ paths:
       operationId: getMyNotificationPreferences
       summary: The caller's notification preferences
       description: |
-        AP-NOTIF-01. Every notification type on every active channel, with whether it is on. Only the `in_app`
-        channel exists today (another one, such as e-mail, can be added later without changing this shape). A type
-        the caller never changed is on. Only the caller's own preferences: no query parameters are accepted and no
-        route reads anyone else's.
+        AP-NOTIF-01. Every notification type on every channel, with whether it is on. A type the caller never changed
+        is on in the app; by email (AP-MAIL-01) it is on for `announcement`, `grade_released`, `live_class` and
+        `course_added` and off for the others. Deadline reminders are in-app only (no `email` entry). `emailAvailable`
+        says whether email is on platform-wide. Only the caller's own preferences: no query parameters are accepted and
+        no route reads anyone else's.
       tags: [Notifications]
       security:
         - sessionCookie: []
@@ -9064,9 +9180,10 @@ paths:
       summary: Turn notification types on or off for the caller
       description: |
         AP-NOTIF-01. Sets the listed types on or off for the listed channels; the others keep their state. A type
-        that is off creates no new notifications for the caller (existing ones stay). Unknown types or channels,
-        extra fields, an empty list or a type and channel listed twice are refused with `400 VALIDATION_ERROR` and
-        change nothing. Returns the full, updated preferences.
+        that is off creates no new notifications for the caller on that channel (existing ones stay). Email choices
+        can be saved while email is off platform-wide and apply once it is on. Unknown types or channels,
+        `deadline_reminder` on `email`, extra fields, an empty list or a type and channel listed twice are refused
+        with `400 VALIDATION_ERROR` and change nothing. Returns the full, updated preferences.
       tags: [Notifications]
       security:
         - sessionCookie: []
@@ -17425,6 +17542,50 @@ components:
           type: array
           items:
             type: string
+    EmailIntegration:
+      type: object
+      required: [status, senderEmail, waiting, failed]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [not_granted, off, on]
+        senderEmail:
+          type: [string, "null"]
+        waiting:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+    EmailSwitch:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+    EmailTestResult:
+      type: object
+      required: [sentTo]
+      additionalProperties: false
+      properties:
+        sentTo:
+          type: string
+    EmailSendResult:
+      type: object
+      required: [sent, failed, waiting]
+      additionalProperties: false
+      properties:
+        sent:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+        waiting:
+          type: integer
+          minimum: 0
     GoogleMeetAvailability:
       type: object
       required: [status]
@@ -18647,6 +18808,9 @@ components:
         - document.upload_rejected
         - document.upload_replayed
         - document.uploaded
+        - email.disabled
+        - email.enabled
+        - email.test_sent
         - enrollment.created
         - enrollment.deleted
         - enrollment.updated
@@ -20655,7 +20819,7 @@ components:
           format: uuid
         type:
           type: string
-          enum: [direct_message, course_message, announcement, grade_released, certificate_issued, forum_reply, forum_topic, deadline_reminder, recording_available]
+          enum: [direct_message, course_message, announcement, grade_released, certificate_issued, forum_reply, forum_topic, deadline_reminder, recording_available, live_class, course_added]
         course:
           oneOf:
             - $ref: "#/components/schemas/CourseRef"
@@ -20669,8 +20833,9 @@ components:
             Display values the recipient may see: `senderName`, `courseCode`, `title` (announcements),
             `activityTitle` (grades), `courseTitle` (certificates), `topicTitle`, `authorName` and `postId`
             (forums), `groupName` (group discussions), `activityTitle` (approved title), `courseCode` and `dueAt`
-            (deadline reminders), `courseCode`, `sessionNumber` and `recordingTitle` (class recordings, AP-MEET-01).
-            Never message or post text, or grade values.
+            (deadline reminders), `courseCode`, `sessionNumber` and `recordingTitle` (class recordings, AP-MEET-01),
+            `courseCode`, `title`, `change` (`scheduled`, `changed` or `cancelled`) and `startsAt` (live classes, AP-MAIL-01),
+            `courseCode` (added to a course, AP-MAIL-01). Never message or post text, or grade values.
         link:
           type: string
           description: Application path of the destination (which checks access again).
@@ -20686,26 +20851,33 @@ components:
       properties:
         type:
           type: string
-          enum: [direct_message, course_message, announcement, grade_released, certificate_issued, forum_reply, forum_topic, deadline_reminder, recording_available]
+          enum: [direct_message, course_message, announcement, grade_released, certificate_issued, forum_reply, forum_topic, deadline_reminder, recording_available, live_class, course_added]
         channel:
           type: string
-          enum: [in_app]
-          description: Only `in_app` today; a later channel (e.g. `email`) is a new value here.
+          enum: [in_app, email]
+          description: |
+            `in_app` (the notification center) or `email` (AP-MAIL-01, sent only while an administrator has email
+            turned on). Deadline reminders are in-app only: they have no `email` entry.
         enabled:
           type: boolean
     NotificationPreferences:
       type: object
-      required: [channels, preferences]
+      required: [channels, emailAvailable, preferences]
       additionalProperties: false
       properties:
         channels:
           type: array
           items:
             type: string
-            enum: [in_app]
+            enum: [in_app, email]
+        emailAvailable:
+          type: boolean
+          description: |
+            AP-MAIL-01. Whether email notifications are on platform-wide. While false, the `email` choices are kept but
+            nothing is emailed.
         preferences:
           type: array
-          description: Every type on every channel in `channels`.
+          description: Every type on every channel in `channels` (on `email`, every type but `deadline_reminder`).
           items:
             $ref: "#/components/schemas/NotificationPreference"
     NotificationPreferencesUpdate:

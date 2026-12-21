@@ -14,17 +14,19 @@ import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { GoogleMeetIntegration, GoogleMeetStatus } from '@/lib/api/types';
+import type { EmailIntegration, GoogleMeetIntegration, GoogleMeetStatus } from '@/lib/api/types';
 
 type Load = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: GoogleMeetIntegration };
 type CallbackResult = keyof ReturnType<typeof useLocale>['t']['integrations']['meet']['results'];
 const RESULTS: readonly CallbackResult[] = ['connected', 'denied', 'invalid_state', 'expired', 'failed', 'scopes_missing', 'not_configured', 'forbidden', 'signed_out'];
 const STATUS_TONE: Record<GoogleMeetStatus, BadgeTone> = { not_configured: 'neutral', disconnected: 'neutral', connected: 'success', reconnect_needed: 'warning' };
+const EMAIL_TONE: Record<EmailIntegration['status'], BadgeTone> = { not_granted: 'neutral', off: 'neutral', on: 'success' };
 
 /**
  * AP-MEET-02 Administration › Integrations: the Google Meet connection (one organizer account). Connecting sends the
  * administrator to Google's consent page; Google sends them back here with `?googleMeet=<result>`. Everything about
- * the account and its tokens is decided by the API; this page shows what the API says.
+ * the account and its tokens is decided by the API; this page shows what the API says. AP-MAIL-01 adds the email
+ * notifications card (sent from the same account once it granted gmail.send and an administrator turned email on).
  */
 export function IntegrationsView() {
   return <RequireAuth role="administrator">{() => <Content />}</RequireAuth>;
@@ -39,6 +41,7 @@ function Content() {
   const pathname = usePathname();
   const [state, setState] = useState<Load>({ status: 'loading' });
   const [confirming, setConfirming] = useState(false);
+  const [emailVersion, setEmailVersion] = useState(0);
   const { run, pending, result, clearResult } = useCsrfAction();
   const returned = params.get('googleMeet');
   const callback = RESULTS.find((value) => value === returned) ?? null;
@@ -69,6 +72,7 @@ function Content() {
     if (done) {
       if (callback) router.replace(pathname);
       void load();
+      setEmailVersion((value) => value + 1);
     }
   };
 
@@ -122,7 +126,113 @@ function Content() {
         )}
         {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
       </Card>
+      <EmailCard version={emailVersion} />
     </div>
+  );
+}
+
+type EmailLoad = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: EmailIntegration };
+
+/** AP-MAIL-01: email notifications from the connected Google account (status, switch, test email, waiting emails). */
+function EmailCard({ version }: { version: number }) {
+  const { t, locale } = useLocale();
+  const e = t.integrations.email;
+  const { handleUnauthorized } = useSession();
+  const [state, setState] = useState<EmailLoad>({ status: 'loading' });
+  const { run, pending, result, clearResult } = useCsrfAction();
+
+  const load = useCallback(async () => {
+    try {
+      setState({ status: 'ready', data: await api.emailIntegration() });
+    } catch (error) {
+      if (isApiError(error, 401)) handleUnauthorized();
+      setState({ status: 'error', error });
+    }
+  }, [handleUnauthorized]);
+  useEffect(() => {
+    void load();
+  }, [load, version]);
+
+  const toggle = async (enabled: boolean) => {
+    clearResult();
+    const data = await run((csrf) => api.setEmailNotifications(enabled, csrf), (value) => (value.status === 'on' ? e.turnedOn : e.turnedOff));
+    if (data) setState({ status: 'ready', data });
+  };
+  const test = async () => {
+    clearResult();
+    await run((csrf) => api.sendTestEmail(csrf), (value) => e.testSent(value.sentTo));
+  };
+  const sendWaiting = async () => {
+    clearResult();
+    const report = await run((csrf) => api.sendWaitingEmails(csrf), (value) => e.sendWaitingDone(value.sent, value.waiting));
+    if (report) void load();
+  };
+
+  return (
+    <Card as="section" aria-labelledby="email-heading" className="space-y-4" data-integration="email">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="email-heading" className="font-semibold text-brand-600">
+          {e.heading}
+        </h2>
+        {state.status === 'ready' ? (
+          <span data-email-status={state.data.status}>
+            <Badge tone={EMAIL_TONE[state.data.status]}>
+              <span className="sr-only">{e.statusLabel}: </span>
+              {e.status[state.data.status]}
+            </Badge>
+          </span>
+        ) : null}
+      </div>
+      <p className="text-sm text-slate-700">{e.intro}</p>
+      {state.status === 'loading' ? (
+        <p role="status" className="text-sm text-slate-600">
+          {e.loading}
+        </p>
+      ) : state.status === 'error' ? (
+        <Alert tone="error">{describeApiError(state.error, locale)}</Alert>
+      ) : state.data.status === 'not_granted' ? (
+        <Alert tone="info">{e.notGranted}</Alert>
+      ) : (
+        <div className="space-y-4">
+          <p className="text-sm text-slate-700">{state.data.status === 'on' ? e.on : e.off}</p>
+          {state.data.senderEmail ? (
+            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+              <dt className="font-medium text-slate-800">{e.sender}</dt>
+              <dd className="break-words text-slate-700" data-email-sender>
+                {state.data.senderEmail}
+              </dd>
+            </dl>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={pending} onClick={() => void toggle(state.data.status !== 'on')}>
+              {state.data.status === 'on' ? e.turnOff : e.turnOn}
+            </Button>
+            <Button size="sm" variant="secondary" disabled={pending} onClick={() => void test()}>
+              {e.test}
+            </Button>
+          </div>
+          {state.data.status === 'on' ? <p className="text-xs text-slate-600">{e.offNote}</p> : null}
+          {state.data.status === 'on' || state.data.waiting > 0 || state.data.failed > 0 ? (
+            <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
+              <p className="text-slate-700" data-email-waiting={state.data.waiting}>
+                {e.waiting(state.data.waiting)}
+              </p>
+              {state.data.failed > 0 ? (
+                <p className="text-slate-700" data-email-failed={state.data.failed}>
+                  {e.failed(state.data.failed)}
+                </p>
+              ) : null}
+              {state.data.status === 'on' ? (
+                <Button size="sm" variant="secondary" disabled={pending || state.data.waiting === 0} onClick={() => void sendWaiting()}>
+                  {e.sendWaiting}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      )}
+      {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
+    </Card>
   );
 }
 

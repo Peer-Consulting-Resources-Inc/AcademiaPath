@@ -14,11 +14,14 @@ import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { NotificationPreference } from '@/lib/api/types';
 
-type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; items: NotificationPreference[] };
+type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; items: NotificationPreference[]; emailAvailable: boolean };
+type Channel = NotificationPreference['channel'];
 
 /**
- * /notifications/preferences (AP-NOTIF-01): the caller turns notification types on or off. In-app only today; the
- * API decides what each choice means and stores only the caller's own preferences.
+ * /notifications/preferences (AP-NOTIF-01): the caller turns notification types on or off, in AcademiaPath and (AP-MAIL-01)
+ * by email. While an administrator has not turned email on, the email column says so instead of offering choices (the
+ * stored choices are kept). Deadline reminders are in-app only. The API decides what each choice means and stores only
+ * the caller's own preferences.
  */
 export function NotificationPreferencesView() {
   return <RequireAuth>{() => <Preferences />}</RequireAuth>;
@@ -34,7 +37,7 @@ function Preferences() {
   const load = useCallback(async () => {
     try {
       const data = await api.myNotificationPreferences();
-      setState({ status: 'ready', items: data.preferences });
+      setState({ status: 'ready', items: data.preferences, emailAvailable: data.emailAvailable });
     } catch (error) {
       if (isApiError(error, 401)) handleUnauthorized();
       setState({ status: 'error', message: describeApiError(error, locale) });
@@ -44,14 +47,16 @@ function Preferences() {
     void load();
   }, [load]);
 
-  const toggle = (index: number, enabled: boolean) =>
-    setState((current) => (current.status === 'ready' ? { ...current, items: current.items.map((item, i) => (i === index ? { ...item, enabled } : item)) } : current));
+  const toggle = (type: string, channel: Channel, enabled: boolean) =>
+    setState((current) =>
+      current.status === 'ready' ? { ...current, items: current.items.map((item) => (item.type === type && item.channel === channel ? { ...item, enabled } : item)) } : current,
+    );
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (state.status !== 'ready') return;
     const saved = await run((csrf) => api.updateNotificationPreferences(state.items, csrf), () => p.saved);
-    if (saved) setState({ status: 'ready', items: saved.preferences });
+    if (saved) setState({ status: 'ready', items: saved.preferences, emailAvailable: saved.emailAvailable });
   };
 
   return (
@@ -72,29 +77,102 @@ function Preferences() {
           <form onSubmit={(event) => void save(event)} className="space-y-4" data-notification-preferences>
             <fieldset disabled={pending} className="space-y-3">
               <legend className="text-sm font-semibold text-slate-800">{p.legend}</legend>
-              {state.items.map((item, index) => (
-                <label key={`${item.type}/${item.channel}`} className="flex items-start gap-2 text-sm text-slate-800">
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={item.enabled}
-                    onChange={(event) => toggle(index, event.target.checked)}
-                    data-preference={item.type}
-                    aria-describedby={item.type === 'deadline_reminder' ? 'deadline-reminder-note' : undefined}
-                  />
-                  <span>{p.types[item.type]}</span>
-                </label>
-              ))}
+              <PreferenceTable items={state.items} emailAvailable={state.emailAvailable} onToggle={toggle} />
             </fieldset>
             <p id="deadline-reminder-note" className="text-xs text-slate-600">
               {p.reminderNote}
             </p>
+            {!state.emailAvailable ? (
+              <p id="email-not-set-up-note" className="text-xs text-slate-600" data-email-unavailable>
+                {p.emailNotSetUpNote}
+              </p>
+            ) : null}
             <Button type="submit" disabled={pending}>
               {p.save}
             </Button>
           </form>
         )}
       </Card>
+    </div>
+  );
+}
+
+/** One row per type: in AcademiaPath, and by email (or why not). */
+function PreferenceTable({
+  items,
+  emailAvailable,
+  onToggle,
+}: {
+  items: NotificationPreference[];
+  emailAvailable: boolean;
+  onToggle: (type: string, channel: Channel, enabled: boolean) => void;
+}) {
+  const { t } = useLocale();
+  const p = t.messaging.notifications.preferences;
+  const types = items.filter((item) => item.channel === 'in_app').map((item) => item.type);
+  const find = (type: string, channel: Channel) => items.find((item) => item.type === type && item.channel === channel);
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm text-slate-800">
+        <thead>
+          <tr className="border-b border-slate-200 text-xs text-slate-600">
+            <th scope="col" className="py-2 pr-3 font-medium">
+              {p.typeColumn}
+            </th>
+            <th scope="col" className="px-3 py-2 text-center font-medium">
+              {p.inAppColumn}
+            </th>
+            <th scope="col" className="px-3 py-2 text-center font-medium" data-email-column={emailAvailable ? 'available' : 'unavailable'}>
+              {p.emailColumn}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {types.map((type, index) => {
+            const inApp = find(type, 'in_app')!;
+            const email = find(type, 'email');
+            const label = p.types[type];
+            return (
+              <tr key={type} className="border-b border-slate-100 last:border-0">
+                <th scope="row" className="py-2 pr-3 font-normal">
+                  {label}
+                </th>
+                <td className="px-3 py-2 text-center">
+                  <input
+                    type="checkbox"
+                    aria-label={label}
+                    checked={inApp.enabled}
+                    onChange={(event) => onToggle(type, 'in_app', event.target.checked)}
+                    data-preference={type}
+                    aria-describedby={type === 'deadline_reminder' ? 'deadline-reminder-note' : undefined}
+                  />
+                </td>
+                {!emailAvailable ? (
+                  index === 0 ? (
+                    <td rowSpan={types.length} className="px-3 py-2 text-center align-middle text-xs text-slate-600" data-email-not-set-up>
+                      {p.emailNotSetUp}
+                    </td>
+                  ) : null
+                ) : email ? (
+                  <td className="px-3 py-2 text-center">
+                    <input
+                      type="checkbox"
+                      aria-label={`${p.emailColumn}: ${label}`}
+                      checked={email.enabled}
+                      onChange={(event) => onToggle(type, 'email', event.target.checked)}
+                      data-email-preference={type}
+                    />
+                  </td>
+                ) : (
+                  <td className="px-3 py-2 text-center text-xs text-slate-600" data-email-preference-none={type}>
+                    {p.inAppOnly}
+                  </td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

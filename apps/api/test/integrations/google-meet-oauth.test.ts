@@ -13,7 +13,7 @@ import { createSession } from '../../src/auth/sessions.js';
 import { deriveTokenKey, openToken } from '../../src/integrations/google-meet/token-box.js';
 import { COOKIE, expectProblem, expectStatus, PEOPLE, type Person } from '../helpers/authz.js';
 import { testServerUrl } from '../helpers/database.js';
-import { SCOPE_CREATED, SCOPE_SETTINGS } from '../helpers/fake-google.js';
+import { SCOPE_CREATED, SCOPE_GMAIL_SEND, SCOPE_SETTINGS } from '../helpers/fake-google.js';
 import { assertNoSecrets, callbackResult, CLIENT_ID, connect, liveSession, meetWorld, newTokenKey, REDIRECT_URI, startConnect, visit, type MeetWorld } from '../helpers/google-meet.js';
 
 const MINUTE = 60_000;
@@ -83,7 +83,7 @@ describe('Google Meet connection (AP-MEET-02)', { skip: testServerUrl ? false : 
     assert.equal(await connection(), null);
   });
 
-  it('asks for the authorization code with PKCE (S256), offline access, forced consent, the exact redirect URI and only the Meet scopes', async () => {
+  it('asks for the authorization code with PKCE (S256), offline access, forced consent, the exact redirect URI and only the Meet scopes (and gmail.send, AP-MAIL-01)', async () => {
     const first = new URL(await startConnect(w));
     const second = new URL(await startConnect(w));
     const q = first.searchParams;
@@ -91,7 +91,7 @@ describe('Google Meet connection (AP-MEET-02)', { skip: testServerUrl ? false : 
     assert.equal(q.get('response_type'), 'code');
     assert.equal(q.get('client_id'), CLIENT_ID);
     assert.equal(q.get('redirect_uri'), REDIRECT_URI);
-    assert.deepEqual(q.get('scope')!.split(' ').sort(), ['email', 'openid', SCOPE_CREATED, SCOPE_SETTINGS].sort());
+    assert.deepEqual(q.get('scope')!.split(' ').sort(), ['email', 'openid', SCOPE_CREATED, SCOPE_SETTINGS, SCOPE_GMAIL_SEND].sort());
     assert.ok(!q.get('scope')!.includes('drive'), 'no Drive scope');
     assert.equal(q.get('access_type'), 'offline');
     assert.equal(q.get('prompt'), 'consent');
@@ -126,7 +126,7 @@ describe('Google Meet connection (AP-MEET-02)', { skip: testServerUrl ? false : 
     assert.ok(row);
     assert.equal(row.account_email, w.fake.consent.email);
     assert.equal(row.account_subject, w.fake.consent.sub);
-    assert.deepEqual([...row.scopes].sort(), ['email', 'openid', SCOPE_CREATED, SCOPE_SETTINGS].sort());
+    assert.deepEqual([...row.scopes].sort(), ['email', 'openid', SCOPE_CREATED, SCOPE_SETTINGS, SCOPE_GMAIL_SEND].sort());
     assert.ok(!JSON.stringify(row).includes(refreshToken), 'no token in clear in the row');
     assert.equal(openToken(deriveTokenKey(w.tokenKey), 'refresh_token', row.refresh_token_enc), refreshToken);
     assert.throws(() => openToken(deriveTokenKey(newTokenKey()), 'refresh_token', row.refresh_token_enc), 'another key cannot read it');

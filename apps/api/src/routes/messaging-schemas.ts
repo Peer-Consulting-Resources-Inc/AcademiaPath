@@ -189,13 +189,17 @@ const notificationPreferenceSchema = {
   },
 } as const;
 
-/** The caller's preferences: every type on every active channel (no stored choice = on). */
+/**
+ * The caller's preferences: every type on every channel (email: all but deadline reminders), with the defaults for
+ * types never changed, and whether email is on platform-wide (AP-MAIL-01).
+ */
 export const notificationPreferencesSchema = {
   type: 'object',
-  required: ['channels', 'preferences'],
+  required: ['channels', 'emailAvailable', 'preferences'],
   additionalProperties: false,
   properties: {
     channels: { type: 'array', items: { type: 'string', enum: [...NOTIFICATION_CHANNELS] } },
+    emailAvailable: { type: 'boolean' },
     preferences: { type: 'array', items: notificationPreferenceSchema },
   },
 } as const;
