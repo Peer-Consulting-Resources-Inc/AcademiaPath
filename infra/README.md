@@ -492,9 +492,11 @@ administrator of the institution's Microsoft 365 tenant.
    same path on the default `*.a.run.app` URL if administrators use that one. The Integrations page lists the exact URIs.
    Leave the implicit grant (access and ID tokens) unticked.
 4. **API permissions** (API permissions › Add a permission › Microsoft Graph › **Delegated**): `openid`, `email`,
-   `offline_access`, `User.Read`, `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All` and `Files.Read`. Nothing
-   else, and no application permissions. Then **Grant admin consent** for the tenant (`OnlineMeetingRecording.Read.All`
-   needs it).
+   `offline_access`, `User.Read`, `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All`, `Files.Read` and
+   `Mail.Send` (AP-MAIL-02 notification emails sent as this account; optional: Teams works without it, and it cannot read
+   mail). Nothing else, and no application permissions. Then **Grant admin consent** for the tenant
+   (`OnlineMeetingRecording.Read.All` needs it). To send email from this account, an administrator connects it with
+   Mail.Send allowed and, if Google can send too, chooses Microsoft under Integrations › Email notifications › Send from.
 5. **Client secret** (Certificates & secrets › New client secret): copy its **Value** once into the GitHub secret below
    (never on screen, in a file or in a chat). Note its expiry date: a new secret must be set before then.
 6. **GitHub secrets** (`gh secret set` asks for the value; `MEET_TOKEN_KEY`, shared with Google Meet, must be set too):

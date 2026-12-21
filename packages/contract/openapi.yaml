@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.62.0
+  version: 0.63.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -316,7 +316,9 @@ tags:
       GOOGLE_OAUTH_CLIENT_SECRET and MEET_TOKEN_KEY are set); AP-MAIL-01 email notifications sent from that account
       (inert until it grants gmail.send and an administrator turns email on); AP-MEET-03 the live-class platform setting
       and Microsoft Teams through Microsoft Graph (inert until MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET,
-      MICROSOFT_TENANT_ID and MEET_TOKEN_KEY are set and an account is connected)
+      MICROSOFT_TENANT_ID and MEET_TOKEN_KEY are set and an account is connected); AP-MAIL-02 email notifications
+      sent from that Microsoft 365 account instead (Graph sendMail, inert until it grants Mail.Send), with an
+      administrator's "Send from" choice when both accounts can send
 paths:
   /api/v1/health:
     get:
@@ -7769,7 +7771,8 @@ paths:
         Google account's security settings). Without a connection: `revokedAtGoogle: false`. Audited
         (`google_meet.disconnected`, with the account email). `409 MEET_NOT_CONFIGURED` without the settings.
         Meetings already created keep working; no new ones are created and no recordings are imported. Email
-        notifications stop (AP-MAIL-01): the switch goes off and emails still waiting are dropped.
+        notifications stop (AP-MAIL-01): the switch goes off and emails still waiting are dropped (unless they are
+        sent from the Microsoft account, AP-MAIL-02).
       tags: [Integrations]
       security:
         - sessionCookie: []
@@ -7792,11 +7795,13 @@ paths:
       operationId: getEmailIntegration
       summary: Email notifications (administrators)
       description: |
-        AP-MAIL-01. Administrators only (`403` for everyone else). `not_granted` until the Google account connected
-        under Integrations granted `https://www.googleapis.com/auth/gmail.send` (also without the server's Google
-        settings, or while the account must be connected again); `off` when granted but switched off (the default);
-        `on` when notification emails are sent. `senderEmail` is the connected account (emails come from it);
-        `waiting` counts emails due and not yet sent, `failed` those that failed three times.
+        AP-MAIL-01. Administrators only (`403` for everyone else). `not_granted` until a connected account can send:
+        the Google account connected under Integrations granted `https://www.googleapis.com/auth/gmail.send`, or
+        (AP-MAIL-02) the Microsoft 365 account connected for Teams granted `Mail.Send` (not counting an account without
+        the server's settings for it, one that must be connected again, or one other than the chosen sender, see
+        `/api/v1/integrations/email/sender`); `off` when granted but switched off (the default); `on` when
+        notification emails are sent. `senderEmail` is the account emails come from; `waiting` counts emails due and
+        not yet sent, `failed` those that failed three times.
       tags: [Integrations]
       security:
         - sessionCookie: []
@@ -7815,7 +7820,8 @@ paths:
       operationId: setEmailNotifications
       summary: Turn email notifications on or off (administrators)
       description: |
-        AP-MAIL-01. Administrators only. On needs the gmail.send permission (`409 EMAIL_NOT_GRANTED` otherwise).
+        AP-MAIL-01. Administrators only. On needs an account that can send (`409 EMAIL_NOT_GRANTED` otherwise); turning
+        it on keeps that account as the sender (AP-MAIL-02), so connecting another account later never changes it.
         While off nothing is queued; turning it off drops the emails still waiting. Audited (`email.enabled`,
         `email.disabled`) without addresses.
       tags: [Integrations]
@@ -7843,16 +7849,73 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/email/sender:
+    get:
+      operationId: getEmailSender
+      summary: Which account notification emails are sent from (administrators)
+      description: |
+        AP-MAIL-02. Administrators only. `choices` lists the connected accounts that can send (Google with gmail.send,
+        Microsoft with Mail.Send; not one that must be connected again). `sender` is the account emails go out from:
+        the one an administrator chose, or that was kept when email was turned on, while it can send (else `null`);
+        with none chosen, whichever can send, Google when both can.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailSender"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setEmailSender
+      summary: Choose the account notification emails are sent from (administrators)
+      description: |
+        AP-MAIL-02. Administrators only. Takes effect at once, also for emails still waiting; email stays on or off.
+        `409 EMAIL_SENDER_NOT_GRANTED` when that account is not connected with its send permission. Disconnecting the
+        chosen account, or connecting it again without the permission, turns email off and drops the emails still
+        waiting (as in AP-MAIL-01); the choice is then forgotten. Audited (`email.sender_changed`, before and after,
+        without addresses) when the sender changes.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailSenderChoice"
+      responses:
+        "200":
+          description: The sender after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailSender"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /api/v1/integrations/email/test:
     post:
       operationId: sendTestEmail
       summary: Send a test email to the administrator (administrators)
       description: |
-        AP-MAIL-01. Administrators only. Sends one email, in the caller's language, from the connected account to the
-        caller's own address; works while email notifications are off. `409 EMAIL_NOT_GRANTED` without the gmail.send
-        permission; `409 EMAIL_ADDRESS_RESERVED` when the caller's address is in a reserved test domain
-        (example.com/.net/.org, .test, .invalid, .localhost, .example); `502 EMAIL_SEND_FAILED` when Google refuses
-        it. Audited (`email.test_sent`) without the address.
+        AP-MAIL-01. Administrators only. Sends one email, in the caller's language, from the sender account (Google or,
+        AP-MAIL-02, Microsoft) to the caller's own address; works while email notifications are off.
+        `409 EMAIL_NOT_GRANTED` without an account that can send; `409 EMAIL_ADDRESS_RESERVED` when the caller's
+        address is in a reserved test domain (example.com/.net/.org, .test, .invalid, .localhost, .example);
+        `502 EMAIL_SEND_FAILED` when Google or Microsoft refuses it. Audited (`email.test_sent`) without the address.
       tags: [Integrations]
       security:
         - sessionCookie: []
@@ -7877,8 +7940,10 @@ paths:
       operationId: sendWaitingEmails
       summary: Send the notification emails still waiting (administrators)
       description: |
-        AP-MAIL-01. Administrators only. Sends waiting emails for up to about 20 seconds (one Gmail message per event,
-        language and group of at most 90 recipients in Bcc); what is left stays waiting. An email is tried at most
+        AP-MAIL-01. Administrators only. Sends waiting emails for up to about 20 seconds (one message per event,
+        language and group of at most 90 recipients in Bcc, with the sender in To; one recipient gets it To them;
+        through Gmail, or Graph sendMail without keeping a copy in Sent Items for Microsoft, AP-MAIL-02); what is left
+        stays waiting. An email is tried at most
         three times, then counted as failed. `409 EMAIL_NOT_GRANTED` without the permission, `409 EMAIL_OFF` while
         off. Emails are otherwise sent right after the request that caused them, within about 8 seconds.
       tags: [Integrations]
@@ -7929,7 +7994,8 @@ paths:
         AP-MEET-03. Administrators only. Deletes the stored tokens (Microsoft has no endpoint that revokes one refresh
         token; remove the app's access in the account's or tenant's settings to revoke it there). Audited
         (`microsoft_teams.disconnected`, with the account email). `409 TEAMS_NOT_CONFIGURED` without the settings.
-        Meetings already created keep working; their classes still change here, and no new meetings are created.
+        Meetings already created keep working; their classes still change here, and no new meetings are created. When
+        notification emails were sent from this account (AP-MAIL-02), email turns off and waiting emails are dropped.
       tags: [Integrations]
       security:
         - sessionCookie: []
@@ -7973,8 +8039,10 @@ paths:
         tenant (OAuth 2.0 authorization-code flow): `response_type=code`, `response_mode=query`, PKCE
         (`code_challenge_method=S256`), a random `state` bound to the caller's sign-in session (stored only as a hash,
         single use, valid 10 minutes) and the delegated scopes `openid`, `email`, `offline_access`, `User.Read`,
-        `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All` and `Files.Read`. The administrator signs in on
-        Microsoft's page only. `409 TEAMS_NOT_CONFIGURED` without the settings.
+        `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All`, `Files.Read` and, optional for Teams,
+        `Mail.Send` (AP-MAIL-02 notification email; it cannot read mail). A grant without Mail.Send turns email off
+        when it was sent from this account. The administrator signs in on Microsoft's page only.
+        `409 TEAMS_NOT_CONFIGURED` without the settings.
       tags: [Integrations]
       security:
         - sessionCookie: []
@@ -8112,7 +8180,8 @@ paths:
         `https://www.googleapis.com/auth/meetings.space.created`,
         `https://www.googleapis.com/auth/meetings.space.settings` and, optional for Meet,
         `https://www.googleapis.com/auth/gmail.send` (AP-MAIL-01 email notifications; no Drive scope, nothing that
-        reads mail). A grant without gmail.send turns email notifications off. The redirect URI is the callback
+        reads mail). A grant without gmail.send turns email notifications off when they were sent from Google
+        (AP-MAIL-02). The redirect URI is the callback
         on the web origin the request came from (`Origin`, if allowed; else the first allowed origin).
         `409 MEET_NOT_CONFIGURED` without the settings.
       tags: [Integrations]
@@ -17901,6 +17970,35 @@ components:
         failed:
           type: integer
           minimum: 0
+    EmailSender:
+      type: object
+      required: [sender, choices]
+      additionalProperties: false
+      properties:
+        sender:
+          type: [string, "null"]
+          enum: [google, microsoft, null]
+        choices:
+          type: array
+          maxItems: 2
+          items:
+            type: object
+            required: [sender, accountEmail]
+            additionalProperties: false
+            properties:
+              sender:
+                type: string
+                enum: [google, microsoft]
+              accountEmail:
+                type: string
+    EmailSenderChoice:
+      type: object
+      required: [sender]
+      additionalProperties: false
+      properties:
+        sender:
+          type: string
+          enum: [google, microsoft]
     EmailSwitch:
       type: object
       required: [enabled]
@@ -19156,6 +19254,7 @@ components:
         - document.uploaded
         - email.disabled
         - email.enabled
+        - email.sender_changed
         - email.test_sent
         - enrollment.created
         - enrollment.deleted

@@ -53,6 +53,7 @@ export const AUDIT_ACTIONS = [
   'document.uploaded',
   'email.disabled',
   'email.enabled',
+  'email.sender_changed',
   'email.test_sent',
   'enrollment.created',
   'enrollment.deleted',

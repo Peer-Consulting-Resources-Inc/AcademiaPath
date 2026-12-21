@@ -9,6 +9,8 @@
  * - Microsoft Graph v1.0 as the signed-in account: onlineMeetings create, update, delete; the meeting's recordings
  *   (list, get, content: a redirect to a pre-authenticated address, or the bytes, per recording); the account's
  *   OneDrive "Recordings" folder and a file's content (a redirect). Calls need a valid bearer token with the scope.
+ * - Graph sendMail (AP-MAIL-02): needs Mail.Send (403 ErrorAccessDenied otherwise), sends as the signed-in account and
+ *   answers 202 with no body. Nothing is delivered: the message is recorded for tests (`emails`, GET /__fake/emails).
  *
  * Tests drive it in process (`startFakeMicrosoft`); e2e/run.sh runs it as a server (fake-microsoft-server.ts) and the
  * browser suite uses its /__fake/* control endpoints. Everything it issues is random and synthetic.
@@ -18,11 +20,24 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 
 const GRAPH = 'https://graph.microsoft.com/';
-export const MS_SCOPES = { meetings: 'OnlineMeetings.ReadWrite', recordings: 'OnlineMeetingRecording.Read.All', files: 'Files.Read', user: 'User.Read' } as const;
+export const MS_SCOPES = { meetings: 'OnlineMeetings.ReadWrite', recordings: 'OnlineMeetingRecording.Read.All', files: 'Files.Read', user: 'User.Read', mail: 'Mail.Send' } as const;
 /** Where the fake's pre-authenticated links point (never fetched by AcademiaPath). */
 export const MEDIA_ORIGIN = 'https://media.fake-microsoft.invalid';
 
-export type FakeMsEndpoint = 'token' | 'refresh' | 'meetings.create' | 'meetings.update' | 'meetings.delete' | 'recordings.list' | 'recordings.get' | 'recordings.content' | 'drive.list' | 'drive.content';
+export type FakeMsEndpoint =
+  | 'token'
+  | 'refresh'
+  | 'meetings.create'
+  | 'meetings.update'
+  | 'meetings.delete'
+  | 'recordings.list'
+  | 'recordings.get'
+  | 'recordings.content'
+  | 'drive.list'
+  | 'drive.content'
+  | 'mail.send';
+/** A message sendMail accepted, as the fake recorded it (never delivered). */
+export type FakeMsEmail = { from: string; to: string[]; bcc: string[]; cc: string[]; subject: string; contentType: string; content: string; saveToSentItems: unknown };
 export type FakeMsFailure = { status: number; body?: unknown } | 'hang';
 type Grant = { redirectUri: string; challenge: string; scopes: string[]; email: string; oid: string; tid: string; used: boolean };
 type Meeting = { id: string; owner: string; subject: string; startDateTime: string; endDateTime: string; joinWebUrl: string; deleted: boolean };
@@ -57,6 +72,9 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
   const meetings = new Map<string, Meeting>();
   const recordings: Recording[] = [];
   const files: DriveFile[] = [];
+  const emails: FakeMsEmail[] = [];
+  /** Each signed-in account's address, by object id (sendMail sends as it). */
+  const accounts = new Map<string, string>();
   const failures = new Map<FakeMsEndpoint, FakeMsFailure[]>();
   const calls: Array<{ method: string; path: string; endpoint: FakeMsEndpoint | 'authorize' | 'control' | 'other' }> = [];
   const secrets = new Set<string>();
@@ -138,6 +156,7 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     secrets.add(code);
     const scopes = consent.grantedScopes ?? requested;
     grants.set(code, { redirectUri, challenge, scopes, email: consent.email, oid: consent.oid, tid: consent.tenantId, used: false });
+    accounts.set(consent.oid, consent.email);
     const allow = new URL(redirectUri);
     allow.searchParams.set('code', code);
     allow.searchParams.set('state', state);
@@ -278,6 +297,32 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
         return response.end(randomBytes(4096));
       }
     }
+    // /me/sendMail
+    if (segments[0] === 'me' && segments[1] === 'sendMail' && segments.length === 2 && method === 'POST') {
+      entry.endpoint = 'mail.send';
+      if (injected('mail.send', response)) return;
+      if (!who.scopes.some((scope) => scope.toLowerCase() === MS_SCOPES.mail.toLowerCase())) return graphError(response, 403, 'ErrorAccessDenied', 'Access is denied. Check credentials and try again.');
+      let body: Record<string, any>;
+      try {
+        body = JSON.parse(await readBody(request)) as Record<string, any>;
+      } catch {
+        return graphError(response, 400, 'ErrorInvalidRequest', 'Cannot read the request body.');
+      }
+      const message = body.message as Record<string, any> | undefined;
+      const addresses = (list: unknown) => (Array.isArray(list) ? list.map((item) => item?.emailAddress?.address) : []);
+      const to = addresses(message?.toRecipients);
+      const bcc = addresses(message?.bccRecipients);
+      const cc = addresses(message?.ccRecipients);
+      const all = [...to, ...bcc, ...cc];
+      if (!message || typeof message.subject !== 'string' || !['HTML', 'Text'].includes(message.body?.contentType) || typeof message.body?.content !== 'string') {
+        return graphError(response, 400, 'ErrorInvalidRequest', 'The message is not valid.');
+      }
+      if (!all.length || all.some((address) => typeof address !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(address))) return graphError(response, 400, 'ErrorInvalidRecipients', 'At least one recipient is not valid.');
+      if (all.length > 500) return graphError(response, 400, 'ErrorTooManyRecipients', 'Too many recipients.');
+      emails.push({ from: accounts.get(who.oid) ?? '', to, bcc, cc, subject: message.subject, contentType: message.body.contentType, content: message.body.content, saveToSentItems: body.saveToSentItems });
+      response.writeHead(202);
+      return response.end();
+    }
     // /me/drive/root:/Recordings:/children and /me/drive/items/{id}/content
     if (segments[0] === 'me' && segments[1] === 'drive' && method === 'GET') {
       if (segments[2] === 'root:' && segments[3] === 'Recordings:' && segments[4] === 'children') {
@@ -319,6 +364,7 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
   async function control(url: URL, request: IncomingMessage, response: ServerResponse) {
     if (url.pathname === '/__fake/meetings' && request.method === 'GET') return json(response, 200, { meetings: [...meetings.values()] });
     if (url.pathname === '/__fake/calls' && request.method === 'GET') return json(response, 200, { calls });
+    if (url.pathname === '/__fake/emails' && request.method === 'GET') return json(response, 200, { emails: emails.map(({ content: _content, ...email }) => email) });
     if (url.pathname === '/__fake/recording' && request.method === 'POST') {
       const body = JSON.parse(await readBody(request)) as { meetingId: string; createdAt: string; endAt: string; content?: 'redirect' | 'bytes' };
       if (!meetings.has(body.meetingId)) return json(response, 404, { error: 'unknown meeting' });
@@ -353,6 +399,7 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     meetings,
     recordings,
     files,
+    emails,
     secrets,
     count: (endpoint: FakeMsEndpoint | 'authorize') => calls.filter((call) => call.endpoint === endpoint).length,
     failNext: (endpoint: FakeMsEndpoint, how: FakeMsFailure) => failures.set(endpoint, [...(failures.get(endpoint) ?? []), how]),
@@ -377,6 +424,7 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     addFile,
     reset() {
       calls.length = 0;
+      emails.length = 0;
       failures.clear();
       consent.grantedScopes = null;
       consent.tenantId = options.tenantId;

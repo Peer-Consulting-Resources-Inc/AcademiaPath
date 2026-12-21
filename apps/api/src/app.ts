@@ -241,7 +241,7 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   // emails waiting (its own and any others due), awaited and within a short budget; what is left stays queued. Nothing
   // happens while email is off: nothing is queued then. The administrator's email routes send by themselves.
   app.addHook('onSend', async (request, reply, payload) => {
-    if (!config.googleMeet || reply.statusCode >= 400 || ['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return payload;
+    if ((!config.googleMeet && !config.microsoftTeams) || reply.statusCode >= 400 || ['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return payload;
     if (request.url.startsWith(`${API_PREFIX}/integrations/email`)) return payload;
     try {
       if (await emailsDue(app)) await sendQueuedEmails(app, AFTER_REQUEST_BUDGET_MS);

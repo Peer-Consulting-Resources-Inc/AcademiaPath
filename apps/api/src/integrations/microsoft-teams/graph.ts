@@ -18,7 +18,9 @@ import type { MicrosoftTeamsConfig } from '../../config.js';
 export const SCOPE_MEETINGS = 'OnlineMeetings.ReadWrite';
 export const SCOPE_RECORDINGS = 'OnlineMeetingRecording.Read.All';
 export const SCOPE_FILES = 'Files.Read';
-export const REQUESTED_SCOPES = ['openid', 'email', 'offline_access', 'User.Read', SCOPE_MEETINGS, SCOPE_RECORDINGS, SCOPE_FILES] as const;
+/** AP-MAIL-02: send notification email as the connected account (optional: Teams works without it). Cannot read mail. */
+export const SCOPE_MAIL_SEND = 'Mail.Send';
+export const REQUESTED_SCOPES = ['openid', 'email', 'offline_access', 'User.Read', SCOPE_MEETINGS, SCOPE_RECORDINGS, SCOPE_FILES, SCOPE_MAIL_SEND] as const;
 const GRAPH_RESOURCE = 'https://graph.microsoft.com/';
 const MAX_PAGES = 5;
 
@@ -205,6 +207,23 @@ export async function deleteOnlineMeeting(config: MicrosoftTeamsConfig, token: s
   const { status, body } = await call(config, meetingPath(config, id), { method: 'DELETE', headers: bearer(token) });
   if (status === 204 || status === 200 || status === 404) return;
   graphFailure(status, body);
+}
+
+/** AP-MAIL-02: one notification email, sent as the connected account. */
+export type MailMessage = { subject: string; html: string; to: string[]; bcc: string[] };
+
+/** sendMail (Mail.Send) as the connected account, not kept in its Sent Items. Graph accepts it with 202. */
+export async function sendMail(config: MicrosoftTeamsConfig, token: string, message: MailMessage): Promise<void> {
+  const recipients = (addresses: string[]) => addresses.map((address) => ({ emailAddress: { address } }));
+  const { status, body } = await call(config, `${config.endpoints.graph}/me/sendMail`, {
+    method: 'POST',
+    headers: { ...bearer(token), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      message: { subject: message.subject, body: { contentType: 'HTML', content: message.html }, toRecipients: recipients(message.to), bccRecipients: recipients(message.bcc) },
+      saveToSentItems: false,
+    }),
+  });
+  if (status !== 202) graphFailure(status, body);
 }
 
 export type TeamsRecording = { id: string; createdAt: Date; endAt: Date | null };

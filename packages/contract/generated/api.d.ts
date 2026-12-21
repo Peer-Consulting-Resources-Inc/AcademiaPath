@@ -4235,7 +4235,8 @@ export interface paths {
          *     Google account's security settings). Without a connection: `revokedAtGoogle: false`. Audited
          *     (`google_meet.disconnected`, with the account email). `409 MEET_NOT_CONFIGURED` without the settings.
          *     Meetings already created keep working; no new ones are created and no recordings are imported. Email
-         *     notifications stop (AP-MAIL-01): the switch goes off and emails still waiting are dropped.
+         *     notifications stop (AP-MAIL-01): the switch goes off and emails still waiting are dropped (unless they are
+         *     sent from the Microsoft account, AP-MAIL-02).
          */
         delete: operations["disconnectGoogleMeet"];
         options?: never;
@@ -4252,20 +4253,54 @@ export interface paths {
         };
         /**
          * Email notifications (administrators)
-         * @description AP-MAIL-01. Administrators only (`403` for everyone else). `not_granted` until the Google account connected
-         *     under Integrations granted `https://www.googleapis.com/auth/gmail.send` (also without the server's Google
-         *     settings, or while the account must be connected again); `off` when granted but switched off (the default);
-         *     `on` when notification emails are sent. `senderEmail` is the connected account (emails come from it);
-         *     `waiting` counts emails due and not yet sent, `failed` those that failed three times.
+         * @description AP-MAIL-01. Administrators only (`403` for everyone else). `not_granted` until a connected account can send:
+         *     the Google account connected under Integrations granted `https://www.googleapis.com/auth/gmail.send`, or
+         *     (AP-MAIL-02) the Microsoft 365 account connected for Teams granted `Mail.Send` (not counting an account without
+         *     the server's settings for it, one that must be connected again, or one other than the chosen sender, see
+         *     `/api/v1/integrations/email/sender`); `off` when granted but switched off (the default); `on` when
+         *     notification emails are sent. `senderEmail` is the account emails come from; `waiting` counts emails due and
+         *     not yet sent, `failed` those that failed three times.
          */
         get: operations["getEmailIntegration"];
         /**
          * Turn email notifications on or off (administrators)
-         * @description AP-MAIL-01. Administrators only. On needs the gmail.send permission (`409 EMAIL_NOT_GRANTED` otherwise).
+         * @description AP-MAIL-01. Administrators only. On needs an account that can send (`409 EMAIL_NOT_GRANTED` otherwise); turning
+         *     it on keeps that account as the sender (AP-MAIL-02), so connecting another account later never changes it.
          *     While off nothing is queued; turning it off drops the emails still waiting. Audited (`email.enabled`,
          *     `email.disabled`) without addresses.
          */
         put: operations["setEmailNotifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/email/sender": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which account notification emails are sent from (administrators)
+         * @description AP-MAIL-02. Administrators only. `choices` lists the connected accounts that can send (Google with gmail.send,
+         *     Microsoft with Mail.Send; not one that must be connected again). `sender` is the account emails go out from:
+         *     the one an administrator chose, or that was kept when email was turned on, while it can send (else `null`);
+         *     with none chosen, whichever can send, Google when both can.
+         */
+        get: operations["getEmailSender"];
+        /**
+         * Choose the account notification emails are sent from (administrators)
+         * @description AP-MAIL-02. Administrators only. Takes effect at once, also for emails still waiting; email stays on or off.
+         *     `409 EMAIL_SENDER_NOT_GRANTED` when that account is not connected with its send permission. Disconnecting the
+         *     chosen account, or connecting it again without the permission, turns email off and drops the emails still
+         *     waiting (as in AP-MAIL-01); the choice is then forgotten. Audited (`email.sender_changed`, before and after,
+         *     without addresses) when the sender changes.
+         */
+        put: operations["setEmailSender"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4284,11 +4319,11 @@ export interface paths {
         put?: never;
         /**
          * Send a test email to the administrator (administrators)
-         * @description AP-MAIL-01. Administrators only. Sends one email, in the caller's language, from the connected account to the
-         *     caller's own address; works while email notifications are off. `409 EMAIL_NOT_GRANTED` without the gmail.send
-         *     permission; `409 EMAIL_ADDRESS_RESERVED` when the caller's address is in a reserved test domain
-         *     (example.com/.net/.org, .test, .invalid, .localhost, .example); `502 EMAIL_SEND_FAILED` when Google refuses
-         *     it. Audited (`email.test_sent`) without the address.
+         * @description AP-MAIL-01. Administrators only. Sends one email, in the caller's language, from the sender account (Google or,
+         *     AP-MAIL-02, Microsoft) to the caller's own address; works while email notifications are off.
+         *     `409 EMAIL_NOT_GRANTED` without an account that can send; `409 EMAIL_ADDRESS_RESERVED` when the caller's
+         *     address is in a reserved test domain (example.com/.net/.org, .test, .invalid, .localhost, .example);
+         *     `502 EMAIL_SEND_FAILED` when Google or Microsoft refuses it. Audited (`email.test_sent`) without the address.
          */
         post: operations["sendTestEmail"];
         delete?: never;
@@ -4308,8 +4343,10 @@ export interface paths {
         put?: never;
         /**
          * Send the notification emails still waiting (administrators)
-         * @description AP-MAIL-01. Administrators only. Sends waiting emails for up to about 20 seconds (one Gmail message per event,
-         *     language and group of at most 90 recipients in Bcc); what is left stays waiting. An email is tried at most
+         * @description AP-MAIL-01. Administrators only. Sends waiting emails for up to about 20 seconds (one message per event,
+         *     language and group of at most 90 recipients in Bcc, with the sender in To; one recipient gets it To them;
+         *     through Gmail, or Graph sendMail without keeping a copy in Sent Items for Microsoft, AP-MAIL-02); what is left
+         *     stays waiting. An email is tried at most
          *     three times, then counted as failed. `409 EMAIL_NOT_GRANTED` without the permission, `409 EMAIL_OFF` while
          *     off. Emails are otherwise sent right after the request that caused them, within about 8 seconds.
          */
@@ -4343,7 +4380,8 @@ export interface paths {
          * @description AP-MEET-03. Administrators only. Deletes the stored tokens (Microsoft has no endpoint that revokes one refresh
          *     token; remove the app's access in the account's or tenant's settings to revoke it there). Audited
          *     (`microsoft_teams.disconnected`, with the account email). `409 TEAMS_NOT_CONFIGURED` without the settings.
-         *     Meetings already created keep working; their classes still change here, and no new meetings are created.
+         *     Meetings already created keep working; their classes still change here, and no new meetings are created. When
+         *     notification emails were sent from this account (AP-MAIL-02), email turns off and waiting emails are dropped.
          */
         delete: operations["disconnectMicrosoftTeams"];
         options?: never;
@@ -4386,8 +4424,10 @@ export interface paths {
          *     tenant (OAuth 2.0 authorization-code flow): `response_type=code`, `response_mode=query`, PKCE
          *     (`code_challenge_method=S256`), a random `state` bound to the caller's sign-in session (stored only as a hash,
          *     single use, valid 10 minutes) and the delegated scopes `openid`, `email`, `offline_access`, `User.Read`,
-         *     `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All` and `Files.Read`. The administrator signs in on
-         *     Microsoft's page only. `409 TEAMS_NOT_CONFIGURED` without the settings.
+         *     `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All`, `Files.Read` and, optional for Teams,
+         *     `Mail.Send` (AP-MAIL-02 notification email; it cannot read mail). A grant without Mail.Send turns email off
+         *     when it was sent from this account. The administrator signs in on Microsoft's page only.
+         *     `409 TEAMS_NOT_CONFIGURED` without the settings.
          */
         post: operations["connectMicrosoftTeams"];
         delete?: never;
@@ -4489,7 +4529,8 @@ export interface paths {
          *     `https://www.googleapis.com/auth/meetings.space.created`,
          *     `https://www.googleapis.com/auth/meetings.space.settings` and, optional for Meet,
          *     `https://www.googleapis.com/auth/gmail.send` (AP-MAIL-01 email notifications; no Drive scope, nothing that
-         *     reads mail). A grant without gmail.send turns email notifications off. The redirect URI is the callback
+         *     reads mail). A grant without gmail.send turns email notifications off when they were sent from Google
+         *     (AP-MAIL-02). The redirect URI is the callback
          *     on the web origin the request came from (`Origin`, if allowed; else the first allowed origin).
          *     `409 MEET_NOT_CONFIGURED` without the settings.
          */
@@ -9153,6 +9194,19 @@ export interface components {
             waiting: number;
             failed: number;
         };
+        EmailSender: {
+            /** @enum {string|null} */
+            sender: "google" | "microsoft" | null;
+            choices: {
+                /** @enum {string} */
+                sender: "google" | "microsoft";
+                accountEmail: string;
+            }[];
+        };
+        EmailSenderChoice: {
+            /** @enum {string} */
+            sender: "google" | "microsoft";
+        };
         EmailSwitch: {
             enabled: boolean;
         };
@@ -9747,7 +9801,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -17417,6 +17471,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmailIntegration"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getEmailSender: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSender"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setEmailSender: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailSenderChoice"];
+            };
+        };
+        responses: {
+            /** @description The sender after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSender"];
                 };
             };
             400: components["responses"]["BadRequest"];

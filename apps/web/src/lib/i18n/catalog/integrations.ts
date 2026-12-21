@@ -3,6 +3,7 @@ type Status = 'not_configured' | 'disconnected' | 'connected' | 'reconnect_neede
 type AccessType = 'OPEN' | 'TRUSTED' | 'RESTRICTED';
 type Result = 'connected' | 'denied' | 'invalid_state' | 'expired' | 'failed' | 'scopes_missing' | 'not_configured' | 'forbidden' | 'signed_out';
 type EmailStatus = 'not_granted' | 'off' | 'on';
+type EmailSenderProvider = 'google' | 'microsoft';
 type Platform = 'google_meet' | 'microsoft_teams' | 'zoom' | 'other';
 type TeamsResult = 'connected' | 'denied' | 'invalid_state' | 'expired' | 'failed' | 'scopes_missing' | 'wrong_tenant' | 'not_configured' | 'forbidden' | 'signed_out';
 
@@ -61,19 +62,24 @@ const en = {
       signed_out: 'Your session ended before Google sent you back. Sign in and start again.',
     } as Record<Result, string>,
   },
-  // AP-MAIL-01: notification emails sent from the connected Google account.
+  // AP-MAIL-01: notification emails sent from the connected Google account (AP-MAIL-02: or the Microsoft 365 one).
   email: {
     heading: 'Email notifications',
     intro:
-      'AcademiaPath can email notifications from the connected Google account. Each person chooses which ones they receive by email in their notification settings. Emails never include grades, scores, feedback or message text.',
+      'AcademiaPath can email notifications from the connected Google or Microsoft 365 account. Each person chooses which ones they receive by email in their notification settings. Emails never include grades, scores, feedback or message text.',
     loading: 'Loading the email settings…',
     statusLabel: 'Status',
     status: { not_granted: 'Not granted', off: 'Off', on: 'On' } as Record<EmailStatus, string>,
     notGranted:
-      'The connected Google account has not allowed AcademiaPath to send email. Connect it again under Google Meet and allow sending email; Google Meet works either way.',
+      'No connected account allows AcademiaPath to send email. Connect Google under Google Meet, or Microsoft under Microsoft Teams, and allow sending email; Google Meet and Microsoft Teams work either way.',
     off: 'Email notifications are off: nothing is queued or sent.',
     on: 'Email notifications are on: emails are sent right after the action that causes them.',
     sender: 'Sent from',
+    sendFrom: 'Send from',
+    sendFromHint: 'Only accounts connected with permission to send email are offered. A change applies at once, also to emails still waiting.',
+    providers: { google: 'Google account', microsoft: 'Microsoft 365 account' } as Record<EmailSenderProvider, string>,
+    saveSender: 'Save sender',
+    senderSaved: (provider: EmailSenderProvider) => `Emails are now sent from the ${provider === 'google' ? 'Google' : 'Microsoft 365'} account.`,
     turnOn: 'Turn on email notifications',
     turnOff: 'Turn off email notifications',
     turnedOn: 'Email notifications are on.',
@@ -214,15 +220,20 @@ const es: IntegrationMessages = {
   email: {
     heading: 'Notificaciones por correo',
     intro:
-      'AcademiaPath puede enviar notificaciones por correo desde la cuenta de Google conectada. Cada persona elige cuáles recibe por correo en su configuración de notificaciones. Los correos nunca incluyen notas, puntajes, retroalimentación ni el texto de los mensajes.',
+      'AcademiaPath puede enviar notificaciones por correo desde la cuenta de Google o de Microsoft 365 conectada. Cada persona elige cuáles recibe por correo en su configuración de notificaciones. Los correos nunca incluyen notas, puntajes, retroalimentación ni el texto de los mensajes.',
     loading: 'Cargando la configuración de correo…',
     statusLabel: 'Estado',
     status: { not_granted: 'Sin permiso', off: 'Desactivadas', on: 'Activadas' },
     notGranted:
-      'La cuenta de Google conectada no permitió que AcademiaPath envíe correo. Vuelve a conectarla en Google Meet y permite el envío de correo; Google Meet funciona en ambos casos.',
+      'Ninguna cuenta conectada permite que AcademiaPath envíe correo. Conecta Google en Google Meet, o Microsoft en Microsoft Teams, y permite el envío de correo; Google Meet y Microsoft Teams funcionan en ambos casos.',
     off: 'Las notificaciones por correo están desactivadas: no se encola ni se envía nada.',
     on: 'Las notificaciones por correo están activadas: los correos se envían justo después de la acción que los origina.',
     sender: 'Se envían desde',
+    sendFrom: 'Enviar desde',
+    sendFromHint: 'Solo se ofrecen las cuentas conectadas con permiso para enviar correo. El cambio se aplica de inmediato, también a los correos en espera.',
+    providers: { google: 'Cuenta de Google', microsoft: 'Cuenta de Microsoft 365' },
+    saveSender: 'Guardar remitente',
+    senderSaved: (provider: EmailSenderProvider) => `Los correos se envían ahora desde la cuenta de ${provider === 'google' ? 'Google' : 'Microsoft 365'}.`,
     turnOn: 'Activar notificaciones por correo',
     turnOff: 'Desactivar notificaciones por correo',
     turnedOn: 'Las notificaciones por correo están activadas.',
