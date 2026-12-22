@@ -62,7 +62,7 @@ export function session(role: Role): Promise<SignedIn> {
 export const sessionCookies = async (role: Role) => (await session(role)).cookies;
 
 /** A state-changing API request as `role` (same-site Origin and CSRF token, like the web app). */
-export async function apiWrite<T>(role: Role, method: 'POST' | 'PUT' | 'DELETE', pathname: string, body?: unknown): Promise<T> {
+export async function apiWrite<T>(role: Role, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', pathname: string, body?: unknown): Promise<T> {
   const { cookies, csrfToken } = await session(role);
   const res = await fetch(`${API}${pathname}`, {
     method,

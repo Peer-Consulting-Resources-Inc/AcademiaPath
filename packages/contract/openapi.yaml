@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.64.0
+  version: 0.65.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -8598,6 +8598,167 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/home:
+    get:
+      operationId: getCourseHome
+      summary: The course home (AP-PROG-02)
+      description: |
+        Everything the course home shows, by the course's program type, in one response. It is always the student's view:
+        approved and visible activities of visible sections, published classes and approved study packs. A student gets
+        their own progress and prerequisites; staff and administrators get the same page as a preview, without either.
+        Draft courses respond `404` to students. `examFacts`, `tackle` and `confusedPairs` are filled for
+        certification courses only.
+      tags: [Courses]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: The course home.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseHome"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/cheat-sheet:
+    get:
+      operationId: getCourseCheatSheet
+      summary: Key points and terms of the course's approved study packs (AP-PROG-02)
+      description: |
+        The student's view for every role: study packs that are approved, of visible documents in sections the student has
+        unlocked. Nothing is generated: every sentence comes from the approved study pack.
+      tags: [Courses]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: The cheat sheet.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheatSheet"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/exam-facts:
+    get:
+      operationId: getExamFacts
+      summary: The course's exam facts (AP-PROG-02)
+      description: |
+        What students see on a certification course's home. `examFacts` is `null` for academic courses and when there is
+        neither an approved mock exam nor a course setting.
+      tags: [Courses]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: The exam facts.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExamFacts"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: setExamFacts
+      summary: Set the exam facts of a course without a mock exam (AP-PROG-02)
+      description: |
+        Requires `content.edit` (design team or instructor) or the administrator role; others get `403`, callers without
+        access to the course `404`. All four values, whole numbers in their ranges. `409 EXAM_FACTS_NOT_AVAILABLE` for an
+        academic course; `409 EXAM_FACTS_FROM_MOCK_EXAM` while an approved mock exam supplies them. Audited as
+        `course_exam_facts.updated` with the values before and after.
+      tags: [Courses]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExamFactsInput"
+      responses:
+        "200":
+          description: The saved exam facts.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExamFacts"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/courses/{id}/activities/{activityId}/position:
+    get:
+      operationId: getActivityPosition
+      summary: Where an activity stands in the course, with the previous and next ones (AP-PROG-02)
+      description: |
+        For the reading view. The order is the course home's: sections in order and, in each, activities outside folders
+        first, then folder by folder. Students move among approved, visible activities of sections they have unlocked;
+        staff among all activities, or among what students can see with `view=student`. The activity's own rules apply
+        first (`404`, or `403 SECTION_LOCKED`).
+      tags: [Courses]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - name: view
+          in: query
+          required: false
+          description: Staff only; students always get their own view.
+          schema:
+            type: string
+            enum: [student]
+      responses:
+        "200":
+          description: The position.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityPosition"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/courses/{id}/progress:
     get:
       operationId: getMyCourseProgress
@@ -11980,6 +12141,374 @@ components:
         - draft
         - published
         - archived
+    ExamFactsInput:
+      type: object
+      required: [questionCount, timeLimitMinutes, passPercent, answersPerQuestion]
+      additionalProperties: false
+      properties:
+        questionCount:
+          type: integer
+          minimum: 1
+          maximum: 500
+        timeLimitMinutes:
+          type: integer
+          minimum: 1
+          maximum: 600
+        passPercent:
+          type: integer
+          minimum: 1
+          maximum: 100
+        answersPerQuestion:
+          type: integer
+          minimum: 2
+          maximum: 10
+    ExamFactsOrNull:
+      description: |
+        AP-PROG-02 the exam facts of a certification course: the settings of its first approved mock exam that students
+        can open (`mock_exam`, four answers per question), else the course team's own setting (`course_setting`). `null`
+        when there is neither, and always for academic courses.
+      oneOf:
+        - type: object
+          required: [questionCount, timeLimitMinutes, passPercent, answersPerQuestion, source, mockExam]
+          additionalProperties: false
+          properties:
+            questionCount:
+              type: integer
+              minimum: 1
+              maximum: 500
+            timeLimitMinutes:
+              type: integer
+              minimum: 1
+              maximum: 600
+            passPercent:
+              type: integer
+              minimum: 1
+              maximum: 100
+            answersPerQuestion:
+              type: integer
+              minimum: 2
+              maximum: 10
+            source:
+              type: string
+              enum: [mock_exam, course_setting]
+            mockExam:
+              description: The document whose mock exam supplies the facts (`mock_exam` only).
+              oneOf:
+                - type: object
+                  required: [activityId, title]
+                  additionalProperties: false
+                  properties:
+                    activityId:
+                      type: string
+                      format: uuid
+                    title:
+                      type: string
+                - type: "null"
+        - type: "null"
+    ExamFacts:
+      type: object
+      required: [examFacts]
+      additionalProperties: false
+      properties:
+        examFacts:
+          $ref: "#/components/schemas/ExamFactsOrNull"
+    CourseHome:
+      type: object
+      description: |
+        AP-PROG-02 the student's view of a course, for its home page: approved, visible activities of visible sections,
+        published classes and approved study packs only.
+      required: [courseId, programType, preview, timeZone, progress, nextClass, nextDue, sections, closingActivityIds, examFacts, tackle, confusedPairs]
+      additionalProperties: false
+      properties:
+        courseId:
+          type: string
+          format: uuid
+        programType:
+          $ref: "#/components/schemas/ProgramType"
+        preview:
+          type: boolean
+          description: True for staff and administrators, who see what students can see, without personal progress or prerequisites.
+        timeZone:
+          type: string
+          description: The institution's time zone (used for due dates).
+        progress:
+          description: The student's own progress; `null` in a preview.
+          oneOf:
+            - $ref: "#/components/schemas/CourseProgress"
+            - type: "null"
+        nextClass:
+          description: The next published teaching session of the course that is not over, by the server's clock.
+          oneOf:
+            - $ref: "#/components/schemas/CalendarEvent"
+            - type: "null"
+        nextDue:
+          description: The next approved assignment due that the student can open and has not submitted.
+          oneOf:
+            - type: object
+              required: [activityId, title, dueAt]
+              additionalProperties: false
+              properties:
+                activityId:
+                  type: string
+                  format: uuid
+                title:
+                  type: string
+                dueAt:
+                  type: string
+                  format: date-time
+            - type: "null"
+        sections:
+          type: array
+          description: Visible sections in course order.
+          items:
+            $ref: "#/components/schemas/CourseHomeSection"
+        closingActivityIds:
+          type: array
+          description: |
+            Quizzes and assignments that close the course: their own title or their section's title names a final
+            evaluation, exam, test, project or assignment (Spanish or English). They also stay in their section.
+          items:
+            type: string
+            format: uuid
+        examFacts:
+          $ref: "#/components/schemas/ExamFactsOrNull"
+        tackle:
+          type: array
+          maxItems: 10
+          description: |
+            Certification courses: the text of approved study packs under a heading about answering exam questions,
+            exactly as the documents say it. Empty when no document has one.
+          items:
+            type: object
+            required: [activityId, sectionId, language, title, items]
+            additionalProperties: false
+            properties:
+              activityId:
+                type: string
+                format: uuid
+              sectionId:
+                type: string
+                description: The section of the study reader it comes from.
+              language:
+                type: string
+                enum: [en, es]
+              title:
+                type: string
+              items:
+                type: array
+                maxItems: 15
+                items:
+                  type: string
+        confusedPairs:
+          type: array
+          maxItems: 30
+          description: "Certification courses: the \"A vs B\" comparisons of approved study packs, exactly as the documents say them."
+          items:
+            type: object
+            required: [id, activityId, sectionId, language, items]
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+              activityId:
+                type: string
+                format: uuid
+              sectionId:
+                type: string
+              language:
+                type: string
+                enum: [en, es]
+              items:
+                type: array
+                items:
+                  type: object
+                  required: [title, text]
+                  additionalProperties: false
+                  properties:
+                    title:
+                      type: string
+                    text:
+                      type: string
+    CourseHomeSection:
+      type: object
+      required: [id, title, summary, position, locked, status, activities, folders, completion, classes, studyPack]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        summary:
+          type: [string, "null"]
+        position:
+          type: integer
+        locked:
+          type: boolean
+          description: Locked for this student by a prerequisite. Its activities, folders, classes and study pack are not returned.
+        status:
+          type: [string, "null"]
+          enum: [not_started, in_progress, done, null]
+          description: |
+            `done` when every activity is complete; `in_progress` once one is, or the student has started the section's
+            study pack. `null` in a preview and for a section with nothing to complete.
+        activities:
+          type: array
+          description: Approved, visible activities as students receive them (`review` and `liveVersion` are `null`).
+          items:
+            $ref: "#/components/schemas/Activity"
+        folders:
+          type: array
+          description: The folders of those activities.
+          items:
+            $ref: "#/components/schemas/ResourceFolder"
+        completion:
+          type: array
+          description: The student's own completion of each activity; empty in a preview.
+          items:
+            $ref: "#/components/schemas/ActivityProgress"
+        classes:
+          type: array
+          description: Published teaching sessions with recordings that staff linked to this section (the session's units).
+          items:
+            type: object
+            required: [eventId, number, title, allDay, startsAt, endsAt, startDate, endDate, timeZone, recordings]
+            additionalProperties: false
+            properties:
+              eventId:
+                type: string
+                format: uuid
+              number:
+                type: integer
+              title:
+                type: string
+              allDay:
+                type: boolean
+              startsAt:
+                type: string
+                format: date-time
+              endsAt:
+                type: string
+                format: date-time
+              startDate:
+                type: [string, "null"]
+              endDate:
+                type: [string, "null"]
+              timeZone:
+                type: string
+              recordings:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SessionRecording"
+        studyPack:
+          description: The caller's own summary of the approved study pack of the section's main study document.
+          oneOf:
+            - $ref: "#/components/schemas/StudyPackCourseItem"
+            - type: "null"
+    CheatSheet:
+      type: object
+      description: |
+        AP-PROG-02 key points and key terms of the course's approved study packs that students can open, exactly as the
+        study reader shows them: one item per document in course order, one card per reader section.
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [activityId, courseSectionId, courseSectionTitle, title, language, cards]
+            additionalProperties: false
+            properties:
+              activityId:
+                type: string
+                format: uuid
+              courseSectionId:
+                type: string
+                format: uuid
+              courseSectionTitle:
+                type: string
+              title:
+                type: string
+              language:
+                type: string
+                enum: [en, es]
+              cards:
+                type: array
+                items:
+                  type: object
+                  required: [sectionId, moduleNumber, moduleTitle, title, keyPoints, terms]
+                  additionalProperties: false
+                  properties:
+                    sectionId:
+                      type: string
+                    moduleNumber:
+                      type: integer
+                    moduleTitle:
+                      type: string
+                    title:
+                      type: [string, "null"]
+                    keyPoints:
+                      type: array
+                      items:
+                        type: object
+                        required: [id, text]
+                        additionalProperties: false
+                        properties:
+                          id:
+                            type: string
+                          text:
+                            type: string
+                    terms:
+                      type: array
+                      items:
+                        type: object
+                        required: [id, term, definition]
+                        additionalProperties: false
+                        properties:
+                          id:
+                            type: string
+                          term:
+                            type: string
+                          definition:
+                            type: string
+    ActivityNeighbour:
+      description: The activity before or after, or `null` at either end.
+      oneOf:
+        - type: object
+          required: [activityId, title, type, sectionId, sectionTitle]
+          additionalProperties: false
+          properties:
+            activityId:
+              type: string
+              format: uuid
+            title:
+              type: string
+            type:
+              $ref: "#/components/schemas/TrackedActivityType"
+            sectionId:
+              type: string
+              format: uuid
+            sectionTitle:
+              type: string
+        - type: "null"
+    ActivityPosition:
+      type: object
+      required: [position, total, sectionTitle, previous, next]
+      additionalProperties: false
+      properties:
+        position:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 1
+        sectionTitle:
+          type: string
+        previous:
+          $ref: "#/components/schemas/ActivityNeighbour"
+        next:
+          $ref: "#/components/schemas/ActivityNeighbour"
     ProgramType:
       type: string
       enum: [academic, certification]
@@ -15970,51 +16499,53 @@ components:
         items:
           type: array
           items:
-            type: object
-            required: [activityId, title, language, revision, moduleCount, masteredCount, sectionCount, readCount, cardCount, dueCards, started, continue, modules]
-            additionalProperties: false
-            properties:
-              activityId:
-                type: string
-                format: uuid
-              title:
-                type: string
-              language:
-                type: string
-                enum: [en, es]
-              revision:
-                type: integer
-              moduleCount:
-                type: integer
-              masteredCount:
-                type: integer
-              sectionCount:
-                type: integer
-              readCount:
-                type: integer
-              cardCount:
-                type: integer
-              dueCards:
-                type: integer
-                description: Flashcards never reviewed or due by the server's clock.
-              started:
-                type: boolean
-              continue:
-                description: The last section opened, else the first unread section of the first module not yet mastered.
-                oneOf:
-                  - type: object
-                    required: [moduleId, sectionId]
-                    additionalProperties: false
-                    properties:
-                      moduleId:
-                        type: string
-                      sectionId:
-                        type: string
-                  - type: "null"
-              modules:
-                type: array
-                items:
-                  $ref: "#/components/schemas/StudyPackModuleSummary"
+            $ref: "#/components/schemas/StudyPackCourseItem"
+    StudyPackCourseItem:
+      type: object
+      required: [activityId, title, language, revision, moduleCount, masteredCount, sectionCount, readCount, cardCount, dueCards, started, continue, modules]
+      additionalProperties: false
+      properties:
+        activityId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        language:
+          type: string
+          enum: [en, es]
+        revision:
+          type: integer
+        moduleCount:
+          type: integer
+        masteredCount:
+          type: integer
+        sectionCount:
+          type: integer
+        readCount:
+          type: integer
+        cardCount:
+          type: integer
+        dueCards:
+          type: integer
+          description: Flashcards never reviewed or due by the server's clock.
+        started:
+          type: boolean
+        continue:
+          description: The last section opened, else the first unread section of the first module not yet mastered.
+          oneOf:
+            - type: object
+              required: [moduleId, sectionId]
+              additionalProperties: false
+              properties:
+                moduleId:
+                  type: string
+                sectionId:
+                  type: string
+            - type: "null"
+        modules:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackModuleSummary"
     StudyPackInsights:
       type: object
       description: |
@@ -19606,6 +20137,7 @@ components:
         - course.published
         - course.unpublished
         - course.updated
+        - course_exam_facts.updated
         - course_risk.exported
         - course_risk_thresholds.updated
         - course_template.created

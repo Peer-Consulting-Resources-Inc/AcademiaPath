@@ -172,7 +172,7 @@ describe('switching the language changes no stored data', () => {
     // Authored content is shown as written in both languages: an English course and a Spanish one.
     const titles = before.sections.items.map((section) => section.title);
     for (const locale of ['en', 'es'] as const) {
-      const page = await open(locale, 'student', `/courses/${itil}`);
+      const page = await open(locale, 'student', `/courses/${itil}?tab=chapters`);
       const text = await page.locator('main').innerText();
       assert.ok(text.includes('ITIL 4 Foundation') && titles.every((title) => text.includes(title)), `${locale}: English course text unchanged`);
       await page.context().close();

@@ -35,7 +35,7 @@ describe('AP-MAIL-02 upgrade from 0055 (PostgreSQL)', { skip: testServerUrl ? fa
   });
 
   it('email that is on keeps Google', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 58);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 59);
     assert.deepEqual(await settings(), [{ id: 1, enabled: true, sender: 'google' }]);
   });
 

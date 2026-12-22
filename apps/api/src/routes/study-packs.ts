@@ -18,7 +18,8 @@ import { storeMainBuild } from '../study-packs/main-document.js';
 import { PACK_LIMITS, type SourceRef, type StudyPack } from '../study-packs/types.js';
 import { checkAnswer, EXAM_BANK_MODULE, practiceIndex, studentModule, studentOutline, studentQuestion, visibleSectionIds } from '../study-packs/views.js';
 import { moduleState, reviewCard, scoreAttempt, selectMockQuestions } from '../study-packs/practice.js';
-import { moduleInsights, practiceMistakeCards, readerSummary } from '../study-packs/insights.js';
+import { packSummaries, readableCoursePacks } from '../study-packs/course-packs.js';
+import { moduleInsights, practiceMistakeCards } from '../study-packs/insights.js';
 import { lockedSectionsFor } from '../progress/model.js';
 import { courseActivityParamsSchema } from './activity-schemas.js';
 import { courseIdParamsSchema } from './course-schemas.js';
@@ -773,11 +774,6 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     },
   );
 
-  // ---- AP-STUDY-04 the caller's own summary of the study packs of a course (home and course home) ----
-
-  /** The course's approved study packs the caller may read, in course order (at most this many). */
-  const COURSE_SUMMARY_LIMIT = 20;
-
   // ---- AP-STUDY-07B the course home's "Waiting for review": study packs submitted for review ----
 
   app.get<{ Params: { id: string } }>(
@@ -797,83 +793,19 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     },
   );
 
+  // ---- AP-STUDY-04 the caller's own summary of the course's approved study packs, in course order ----
+
   app.get<{ Params: { id: string }; Querystring: { activityId?: string } }>(
     '/courses/:id/study-packs/me',
     { ...authenticated, schema: { params: courseIdParamsSchema, querystring: studyPackCourseSummaryQuerySchema, response: { 200: studyPackCourseSummarySchema } } },
     async (request) => {
       const access = await courseAccess(request, request.params.id);
-      const userId = getAuth(request).user.id;
-      const staff = canInCourse(access, 'content.viewUnapproved');
-      const documents = await db
-        .select({
-          id: activities.id,
-          title: activities.title,
-          approvedTitle: activities.approvedTitle,
-          sectionId: activities.sectionId,
-          isVisible: activities.isVisible,
-          config: activities.config,
-          approvedConfig: activities.approvedConfig,
-          sectionVisible: sections.isVisible,
-        })
-        .from(activities)
-        .innerJoin(sections, eq(sections.id, activities.sectionId))
-        // AP-STUDY-07A: main study documents only (optionally one of them, for its document page).
-        .where(
-          and(
-            eq(sections.courseId, access.course.id),
-            eq(activities.type, 'file'),
-            eq(activities.studyMain, true),
-            request.query.activityId ? eq(activities.id, request.query.activityId) : undefined,
-          ),
-        )
-        .orderBy(asc(sections.position), asc(activities.position), asc(activities.id));
-      // The same rules as each document's own page: students read approved, visible documents of open sections.
-      const locked = await lockedSectionsFor(db, access);
-      const readable = documents.filter((document) => !locked.has(document.sectionId) && (staff || (document.sectionVisible && document.isVisible && document.approvedConfig !== null)));
-      if (!readable.length) return { items: [] };
-      const live = await db
-        .select()
-        .from(studyPacks)
-        .where(and(inArray(studyPacks.activityId, readable.map((document) => document.id)), eq(studyPacks.status, 'approved')));
-      const byActivity = new Map(live.map((row) => [row.activityId, row]));
-      const packs = readable
-        .flatMap((document) => {
-          const row = byActivity.get(document.id);
-          const pointer = readDocumentConfig(staff ? (document.approvedConfig ?? document.config) : document.approvedConfig);
-          return row?.pack && pointer && row.documentId === pointer.documentId ? [{ document, row, pack: row.pack }] : [];
-        })
-        .slice(0, COURSE_SUMMARY_LIMIT);
-      if (!packs.length) return { items: [] };
-      const ids = packs.map((entry) => entry.document.id);
-      const progressRows = await db.select().from(studyPackProgress).where(and(eq(studyPackProgress.userId, userId), inArray(studyPackProgress.activityId, ids)));
-      const bestRows = await db
-        .select({ activityId: studyPackAttempts.activityId, moduleId: studyPackAttempts.moduleId, best: sql<number>`max(${studyPackAttempts.percent})::int` })
-        .from(studyPackAttempts)
-        .where(and(eq(studyPackAttempts.userId, userId), inArray(studyPackAttempts.activityId, ids), eq(studyPackAttempts.kind, 'practice'), isNotNull(studyPackAttempts.finishedAt)))
-        .groupBy(studyPackAttempts.activityId, studyPackAttempts.moduleId);
-      const cardRows = await db
-        .select({ activityId: studyPackCardStates.activityId, cardId: studyPackCardStates.cardId, dueAt: studyPackCardStates.dueAt })
-        .from(studyPackCardStates)
-        .where(and(eq(studyPackCardStates.userId, userId), inArray(studyPackCardStates.activityId, ids)));
-      const now = new Date();
-      return {
-        items: packs.map(({ document, row, pack }) => {
-          const index = practiceIndex(pack);
-          const known = new Set(index.modules.flatMap((module) => module.sections));
-          const progress = progressRows.find((entry) => entry.activityId === document.id);
-          const read = new Set((progress?.readSections ?? []).filter((id) => known.has(id)));
-          const lastSectionId = progress?.lastSectionId && known.has(progress.lastSectionId) ? progress.lastSectionId : null;
-          const best = new Map(bestRows.filter((entry) => entry.activityId === document.id).map((entry) => [entry.moduleId ?? '', entry.best]));
-          const cardDue = new Map(cardRows.filter((entry) => entry.activityId === document.id).map((entry) => [entry.cardId, entry.dueAt]));
-          return {
-            activityId: document.id,
-            title: staff ? document.title : (document.approvedTitle ?? document.title),
-            language: pack.language,
-            revision: row.revision,
-            ...readerSummary(index, { read, lastSectionId, best, cardDue, now }),
-          };
-        }),
-      };
+      const packs = await readableCoursePacks(db, access, {
+        studentView: !canInCourse(access, 'content.viewUnapproved'),
+        locked: await lockedSectionsFor(db, access),
+        activityId: request.query.activityId,
+      });
+      return { items: await packSummaries(db, getAuth(request).user.id, packs, new Date()) };
     },
   );
 

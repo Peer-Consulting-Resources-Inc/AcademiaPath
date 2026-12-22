@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
-import { formatEventWhen, formatInZone } from '@/components/communications/communicationDisplay';
-import { isGoogleMeet, joinPhase } from '@/components/communications/joinWindow';
+import { formatInZone } from '@/components/communications/communicationDisplay';
+import { NextClassInfo } from '@/components/communications/NextClassInfo';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { Icon, type IconName } from '@/components/layout/Heritage';
 import { useSession } from '@/components/session/SessionProvider';
@@ -31,7 +31,6 @@ type Data = { calendar: Calendar | null; packs: Pack[]; partial: boolean };
 export function WhatsNext({ courses }: { courses: Course[] }) {
   const { t, locale } = useLocale();
   const w = t.dashboard.whatsNext;
-  const s = t.communications.calendar.session;
   const { handleUnauthorized } = useSession();
   const [state, setState] = useState<{ status: 'loading' } | { status: 'ready'; data: Data }>({ status: 'loading' });
   const [now] = useState(() => new Date());
@@ -74,8 +73,6 @@ export function WhatsNext({ courses }: { courses: Course[] }) {
   }
   const { calendar, packs, partial } = state.data;
   const nextClass = calendar ? nextLiveClass(calendar.events, now) : null;
-  const joinUrl = nextClass?.session?.joinUrl?.startsWith('https://') ? nextClass.session.joinUrl : null;
-  const joinOpen = nextClass ? joinPhase(nextClass, now) === 'open' : false;
   const nextDue = calendar?.dueDates.filter((due) => Date.parse(due.dueAt) >= now.getTime()).sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0] ?? null;
   const due = packs.reduce((sum, pack) => sum + pack.dueCards, 0);
   const mostDue = [...packs].sort((a, b) => b.dueCards - a.dueCards)[0];
@@ -94,19 +91,7 @@ export function WhatsNext({ courses }: { courses: Course[] }) {
         {/* AP-UI-05: teaching sessions only; with none coming up, no tile. */}
         {nextClass ? (
           <Tile icon="calendar" title={w.nextClass} testId="next-class">
-            <p className="font-medium break-words text-slate-900">{nextClass.title}</p>
-            <p className="text-xs text-slate-500">
-              {nextClass.course?.code ? `${nextClass.course.code} · ` : ''}
-              {formatEventWhen(nextClass, locale, t.communications.calendar.allDay)}
-            </p>
-            {joinUrl && joinOpen ? (
-              <a href={joinUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses({ size: 'sm' })} data-join-class>
-                {isGoogleMeet(joinUrl) ? s.joinMeet : s.join}
-                <span className="sr-only"> {s.external}</span>
-              </a>
-            ) : joinUrl ? (
-              <p className="text-xs text-slate-500">{nextClass.allDay ? s.joinLaterAllDay : s.joinLater}</p>
-            ) : null}
+            <NextClassInfo event={nextClass} now={now} withCourse />
           </Tile>
         ) : null}
         <Tile icon="document" title={w.nextDeadline} testId="next-deadline">

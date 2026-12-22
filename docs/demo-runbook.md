@@ -186,12 +186,17 @@ Students have **no Google accounts**, which is why recordings must be shared by 
      (do not click it in the demo).
 6. (Design team) The PDF's page › **Paquete de estudio** › **Aprobar**. The label reads "Paquete de estudio — creado a
    partir del documento con reglas fijas, sin IA generativa · revisado por el equipo del curso".
-7. (Student) The PDF's page, or Course home › **Paquetes de estudio**: each module with its state (**Sin empezar ·
-   Leyendo · Practicando · Dominado**) and "0 / n módulos dominados". **Empezar a estudiar** opens the reader:
+7. (Student) The PDF's page, or **Inicio del curso** › **Capítulos** (an academic course lists its sessions without
+   tabs): "0 / n módulos dominados" and each module with its state (**Sin empezar · Leyendo · Practicando ·
+   Dominado**; on the course home, open **Módulos**). **Empezar a estudiar** opens the reader:
    - a key term › **Preguntar al asistente de estudio**; a **Comprobación rápida** (it marks the section as read);
    - the tabs **Tarjetas** (**Lo sé** / **Otra vez**, **Para hoy**, **Mis errores**), **Práctica** (one question at a
      time, **Ver en el lector**) and **Simulacro** (exam mode with the palette and timer, or practice mode);
    - **Inicio** › **Lo que sigue**: next live class, next deadline, flashcards due today and **Seguir estudiando**.
+   - **Inicio del curso** of a certification course (AP-PROG-02): **Resumen** (the exam facts, from the mock exam's
+     settings; a course whose study packs have no exam questions shows them once the instructor fills in **El examen**
+     on the course page), **Hoja de repaso** (key points and terms), **Capítulos**, **Simulacro de examen** and
+     **Asistente de estudio**. Staff see the same page with **Ver como estudiante**.
 8. (Instructor) The PDF's page › **Estadísticas del paquete de estudio**: students who started and mastered each module,
    the average best practice score and the most-missed questions.
 9. (Administrator, optional) **Paquetes de estudio** (**Study packs**, under administration): every main study document

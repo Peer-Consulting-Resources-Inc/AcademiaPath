@@ -382,8 +382,6 @@ const en = {
   },
   // AP-STUDY-04: the course home's module overview and the home page's study figures.
   home: {
-    heading: 'Study packs',
-    intro: 'Read each module, then practise with flashcards and tests.',
     mastered: (n: number, total: number) => `${n} / ${total} modules mastered`,
     start: 'Start studying',
     continue: 'Continue studying',
@@ -394,7 +392,6 @@ const en = {
     moduleNumber: (n: number) => `Module ${n}`,
     bestScore: (percent: number) => `best ${percent}%`,
     modulesOf: (title: string) => `Modules of ${title}`,
-    loadError: 'Your study packs could not be loaded.',
   },
   // AP-STUDY-04: the course team's insights per module (document page).
   insights: {
@@ -794,8 +791,6 @@ const es: StudyPackMessages = {
     previewApproved: 'Abrir el lector',
     previewWorking: 'Ver el borrador en el lector',
   },  home: {
-    heading: 'Paquetes de estudio',
-    intro: 'Lee cada módulo y luego practica con tarjetas y pruebas.',
     mastered: (n: number, total: number) => `${n} / ${total} módulos dominados`,
     start: 'Empezar a estudiar',
     continue: 'Seguir estudiando',
@@ -806,7 +801,6 @@ const es: StudyPackMessages = {
     moduleNumber: (n: number) => `Módulo ${n}`,
     bestScore: (percent: number) => `mejor ${percent} %`,
     modulesOf: (title: string) => `Módulos de ${title}`,
-    loadError: 'No se pudieron cargar tus paquetes de estudio.',
   },
   insights: {
     heading: 'Estadísticas del paquete de estudio',

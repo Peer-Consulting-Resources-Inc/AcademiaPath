@@ -15,7 +15,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Breadcrumbs } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { Activity, ActivityCreate, ActivityProgress, Course, CurrentUser } from '@/lib/api/types';
+import type { Activity, ActivityCreate, ActivityPosition, ActivityProgress, Course, CurrentUser } from '@/lib/api/types';
 import { AssignmentGradingPanel } from '@/components/assignments/AssignmentGradingPanel';
 import { AssignmentStudentPanel } from '@/components/assignments/AssignmentStudentPanel';
 import { AssignmentSummary } from '@/components/assignments/assignmentDisplay';
@@ -28,6 +28,7 @@ import { QualityCheck } from '@/components/quality/QualityCheck';
 import { ActivityForm } from './ActivityForm';
 import { contentAbilities, ReviewStatusBadge, safeHttpUrl, type ContentAbilities } from './contentDisplay';
 import { LessonMarkdown } from './LessonMarkdown';
+import { ReadingBar, ReadingSteps } from './ReadingNav';
 
 type ViewState =
   | { status: 'loading' }
@@ -36,9 +37,17 @@ type ViewState =
   | { status: 'error' }
   | { status: 'ready'; course: Course; activity: Activity };
 
-export function LessonView({ courseId, activityId }: { courseId: string; activityId: string }) {
-  return <RequireAuth>{(user) => <LessonContent courseId={courseId} activityId={activityId} user={user} />}</RequireAuth>;
+/**
+ * One activity in the reading view: Previous and Next across the course, and the content. Staff also get their tools
+ * here, or the approved version as students see it (`studentView`, AP-PROG-02); for a student it changes nothing.
+ */
+export function LessonView({ courseId, activityId, studentView }: { courseId: string; activityId: string; studentView: boolean }) {
+  return <RequireAuth>{(user) => <LessonContent courseId={courseId} activityId={activityId} user={user} studentView={studentView} />}</RequireAuth>;
 }
+
+/** The approved version of an activity, as the API sends it to students; null while nothing is approved. */
+const approvedVersion = (activity: Activity): Activity | null =>
+  activity.liveVersion ? { ...activity, title: activity.liveVersion.title, content: activity.liveVersion.content, review: null, liveVersion: null } : null;
 
 /** Renders lesson text, a link or quiz settings. Text is always rendered as React elements (React escapes it), never as HTML. */
 function ContentBody({ activity }: { activity: Activity }) {
@@ -71,11 +80,12 @@ function ContentBody({ activity }: { activity: Activity }) {
   );
 }
 
-function LessonContent({ courseId, activityId, user }: { courseId: string; activityId: string; user: CurrentUser }) {
+function LessonContent({ courseId, activityId, user, studentView }: { courseId: string; activityId: string; user: CurrentUser; studentView: boolean }) {
   const { handleUnauthorized } = useSession();
   const { t } = useLocale();
   const v = t.content.view;
   const [state, setState] = useState<ViewState>({ status: 'loading' });
+  const [position, setPosition] = useState<ActivityPosition | null>(null);
   // AP-029: incremented when the API refuses a submission or approval for blocking quality findings.
   const [qualitySignal, setQualitySignal] = useState(0);
   // Counts changes to a quiz's questions, so the review card drops a message about the previous questions (AP-QA-02).
@@ -95,12 +105,22 @@ function LessonContent({ courseId, activityId, user }: { courseId: string; activ
     }
   }, [courseId, activityId, handleUnauthorized]);
 
+  // Completing an activity can open a section, so its place is read again then. Without it the page still works.
+  const loadPosition = useCallback(async () => {
+    try {
+      setPosition(await api.activityPosition(courseId, activityId, studentView));
+    } catch {
+      setPosition(null);
+    }
+  }, [courseId, activityId, studentView]);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadPosition();
+  }, [load, loadPosition]);
 
   const backLink = (
-    <Link href={`/courses/${courseId}`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+    <Link href={`/courses/${courseId}${studentView ? '?view=student' : ''}`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
       {v.backToCourse}
     </Link>
   );
@@ -129,29 +149,52 @@ function LessonContent({ courseId, activityId, user }: { courseId: string; activ
     );
   }
 
-  const { course, activity } = state;
+  const { course } = state;
   const abilities = contentAbilities(user, course.viewerRole);
+  const staff = abilities.viewUnapproved;
+  const preview = studentView && staff;
+  const readerView = preview || !staff;
+  const activity = preview ? approvedVersion(state.activity) : state.activity;
+  if (!activity || (preview && !activity.isVisible)) {
+    return <EmptyState titleAs="h1" title={v.notAvailableTitle} description={t.courseHome.previewHidden} action={backLink} />;
+  }
   const isQuiz = activity.type === 'quiz';
+  const home = `/courses/${course.id}${preview ? '?view=student' : ''}`;
+  // A preview never offers the newer file of a document as if students had it.
+  const newerFile = preview && 'documentId' in activity.content && 'documentId' in state.activity.content && activity.content.documentId !== state.activity.content.documentId;
   return (
-    <div className="space-y-6">
+    <div className={readerView ? 'mx-auto max-w-[52rem] space-y-6' : 'space-y-6'} data-reading-view={readerView ? 'student' : 'staff'}>
+      <Breadcrumbs label={t.common.breadcrumb} items={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title, href: home }, { label: activity.title }]} />
+      <ReadingBar courseId={courseId} sectionId={activity.sectionId} position={position} studentView={preview} />
+      {preview ? (
+        <Alert tone="info">
+          <span className="block">{t.courseHome.previewActivityNotice}</span>
+          <Link href={`/courses/${courseId}/activities/${activity.id}`} className="mt-1 inline-block font-semibold text-brand-700 underline">
+            {t.courseHome.previewBack}
+          </Link>
+        </Alert>
+      ) : null}
       <div>
-        <Breadcrumbs
-          label={t.common.breadcrumb}
-          items={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title, href: `/courses/${course.id}` }, { label: activity.title }]}
-        />
-        <p className="mt-4 text-sm text-slate-500">
+        <p className="text-sm text-slate-500">
           {course.code} · {t.activityType[activity.type]}
         </p>
         <div className="mt-1 flex flex-wrap items-start justify-between gap-3">
           <h1 className="text-[1.75rem] leading-tight font-semibold break-words text-brand-600 sm:text-[2.1rem]">{activity.title}</h1>
           {activity.review ? <ReviewStatusBadge status={activity.review.status} /> : null}
         </div>
-        {/* The guided tutor studies the approved version of lessons and documents (the API enforces access). */}
-        {abilities.tutor && (activity.type === 'page' || activity.type === 'file') && (activity.review === null || activity.review.status === 'approved' || activity.liveVersion !== null) ? (
-          <Link href={`/courses/${courseId}/tutor?activity=${activity.id}`} className={buttonClasses({ variant: 'secondary', size: 'sm', className: 'mt-3' })}>
-            {activity.type === 'file' ? t.tutor.askAboutDocument : t.tutor.askAboutLesson}
-          </Link>
-        ) : null}
+        <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
+          {/* The guided tutor studies the approved version of lessons and documents (the API enforces access). */}
+          {abilities.tutor && (activity.type === 'page' || activity.type === 'file') && (activity.review === null || activity.review.status === 'approved' || activity.liveVersion !== null) ? (
+            <Link href={`/courses/${courseId}/tutor?activity=${activity.id}`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+              {activity.type === 'file' ? t.tutor.askAboutDocument : t.tutor.askAboutLesson}
+            </Link>
+          ) : null}
+          {activity.liveVersion && activity.isVisible ? (
+            <Link href={`/courses/${courseId}/activities/${activity.id}?view=student`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+              {t.courseHome.previewLink}
+            </Link>
+          ) : null}
+        </div>
       </div>
 
       {activity.review ? (
@@ -169,13 +212,18 @@ function LessonContent({ courseId, activityId, user }: { courseId: string; activ
         <QualityCheck courseId={courseId} activityId={activity.id} version={activity} runSignal={qualitySignal} />
       ) : null}
 
-      {activity.type === 'file' ? (
+      {newerFile && 'fileName' in activity.content ? (
+        <Alert tone="info">{t.courseHome.previewNewerFile(activity.content.fileName)}</Alert>
+      ) : activity.type === 'file' ? (
         <DocumentPanel courseId={courseId} activity={activity} onChanged={() => void load()} />
       ) : (
         <Card as="article" padding="lg" aria-label={isQuiz ? v.quizDetails : v.lessonContent}>
           <ContentBody activity={activity} />
         </Card>
       )}
+      {preview && (isQuiz || activity.type === 'assignment') ? (
+        <p className="text-sm text-slate-600">{isQuiz ? t.courseHome.previewQuiz : t.courseHome.previewAssignment}</p>
+      ) : null}
 
       {isQuiz && activity.review && abilities.viewUnapproved ? (
         <QuizQuestionsPanel
@@ -189,19 +237,20 @@ function LessonContent({ courseId, activityId, user }: { courseId: string; activ
           }}
         />
       ) : null}
-      {isQuiz && abilities.viewResults ? <QuizResultsPanel courseId={courseId} quizId={activity.id} canRelease={abilities.release} /> : null}
+      {isQuiz && !preview && abilities.viewResults ? <QuizResultsPanel courseId={courseId} quizId={activity.id} canRelease={abilities.release} /> : null}
       {isQuiz && abilities.attempt ? <QuizStudentPanel courseId={courseId} quizId={activity.id} /> : null}
-      {activity.type === 'assignment' && abilities.viewGrades ? (
+      {activity.type === 'assignment' && !preview && abilities.viewGrades ? (
         <AssignmentGradingPanel courseId={courseId} assignmentId={activity.id} canGrade={abilities.grade} canRelease={abilities.release} />
       ) : null}
       {activity.type === 'assignment' && abilities.attempt ? <AssignmentStudentPanel courseId={courseId} assignmentId={activity.id} /> : null}
-      {abilities.trackProgress ? <LessonCompletion courseId={courseId} activity={activity} /> : null}
+      {abilities.trackProgress ? <LessonCompletion courseId={courseId} activity={activity} onChanged={loadPosition} /> : null}
+      <ReadingSteps courseId={courseId} position={position} studentView={preview} />
     </div>
   );
 }
 
 /** The student's completion state for this activity, from the API's section progress. */
-function LessonCompletion({ courseId, activity }: { courseId: string; activity: Activity }) {
+function LessonCompletion({ courseId, activity, onChanged }: { courseId: string; activity: Activity; onChanged: () => Promise<void> }) {
   const { t } = useLocale();
   const [state, setState] = useState<ActivityProgress | null | 'error'>(null);
   const load = useCallback(async () => {
@@ -231,7 +280,9 @@ function LessonCompletion({ courseId, activity }: { courseId: string; activity: 
         title={activity.title}
         completion={state.completion}
         completed={state.completed}
-        onChanged={load}
+        onChanged={async () => {
+          await Promise.all([load(), onChanged()]);
+        }}
       />
     </Card>
   );

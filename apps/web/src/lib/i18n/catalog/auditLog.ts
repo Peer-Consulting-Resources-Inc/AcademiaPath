@@ -7,7 +7,7 @@ export type AuditGroup = 'accounts' | 'academics' | 'content' | 'assessment' | '
 export function auditGroupOf(action: AuditAction): AuditGroup {
   const prefix = action.split('.')[0]!;
   if (['account', 'auth', 'user'].includes(prefix)) return 'accounts';
-  if (['program', 'program_manager', 'term', 'course', 'course_template', 'section', 'sections', 'syllabus', 'enrollment', 'enrollments', 'group'].includes(prefix)) return 'academics';
+  if (['program', 'program_manager', 'term', 'course', 'course_template', 'course_exam_facts', 'section', 'sections', 'syllabus', 'enrollment', 'enrollments', 'group'].includes(prefix)) return 'academics';
   if (['activity', 'quiz', 'resource_folder', 'rubric_template', 'document', 'storage', 'study_pack'].includes(prefix)) return 'content';
   if (['assignment', 'grade', 'grades', 'gradebook', 'grading_policy', 'certificate', 'certificate_policy', 'course_risk', 'course_risk_thresholds'].includes(prefix)) return 'assessment';
   if (prefix === 'audit_log') return 'audit';
@@ -55,6 +55,7 @@ const actionsEn: Record<AuditAction, string> = {
   'course.unpublished': 'Course unpublished',
   'course.updated': 'Course updated',
   'course_risk.exported': 'At-risk report exported',
+  'course_exam_facts.updated': 'Exam facts updated',
   'course_risk_thresholds.updated': 'At-risk thresholds updated',
   'course_template.created': 'Course template created',
   'course_template.version_created': 'Course template version created',
@@ -188,6 +189,7 @@ const actionsEs: Record<AuditAction, string> = {
   'course.unpublished': 'Curso despublicado',
   'course.updated': 'Curso actualizado',
   'course_risk.exported': 'Reporte de estudiantes en riesgo exportado',
+  'course_exam_facts.updated': 'Datos del examen actualizados',
   'course_risk_thresholds.updated': 'Umbrales de riesgo actualizados',
   'course_template.created': 'Plantilla de curso creada',
   'course_template.version_created': 'Versión de plantilla de curso creada',

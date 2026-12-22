@@ -621,8 +621,12 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await shot(document, 'uc5-document-study-pack');
       await close(document);
       const page = await open('student', `/courses/${ids.course}`);
-      const overview = page.getByTestId('course-study-packs');
-      await overview.getByRole('heading', { name: sp.home.heading }).waitFor();
+      // AP-PROG-02: a certification course opens on its exam-prep tabs; the study pack is in its chapter.
+      const tabs = page.getByTestId('course-home-tabs');
+      await tabs.getByRole('link', { name: ES.courseHome.tabs.overview }).waitFor();
+      await shot(page, 'uc5-course-overview');
+      await tabs.getByRole('link', { name: ES.courseHome.tabs.chapters }).click();
+      const overview = page.locator(`#section-${ids.unit} [data-study-pack="${ids.pdf}"]`);
       await overview.getByText(sp.label).first().waitFor();
       assert.equal(sp.label, 'Paquete de estudio — creado a partir del documento con reglas fijas, sin IA generativa · revisado por el equipo del curso');
       await shot(page, 'uc5-course-study-pack');
@@ -796,7 +800,7 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await close(anonymous);
     });
     await step('UC7. the course page at phone width (student)', async () => {
-      const page = await open('student', `/courses/${ids.course}`, { width: 390 });
+      const page = await open('student', `/courses/${ids.course}?tab=chapters`, { width: 390 });
       await page.locator('main h1').waitFor();
       assert.ok(await page.getByRole('link', { name: LESSON, exact: true }).isVisible(), 'the course content is listed');
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

@@ -24,6 +24,8 @@ type StaffPack = { modules: Array<{ id: string; sections: Array<{ id: string }>;
 let pack: StaffPack;
 
 const coursePath = () => `/courses/${course.courseId}`;
+/** Where the course home shows each section with its study pack (a tab in a certification course; AP-PROG-02). */
+const sectionsPath = () => `${coursePath()}?tab=chapters`;
 const documentPath = () => `${coursePath()}/activities/${activityId}`;
 const me = () => `${documentPath()}/study-pack/student/me`;
 const question = (id: string) => pack.modules.flatMap((module) => module.questions).find((entry) => entry.id === id)!;
@@ -121,14 +123,16 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
   });
 
   it('course home: a light student banner without My grades or Tutor; study pack modules with their states and Start, then Continue', async () => {
-    const { page, external } = await open('student', coursePath());
+    const { page, external } = await open('student', sectionsPath());
     assert.equal(await page.locator('[data-heritage-banner]').count(), 0, 'no navy banner for students');
     const banner = page.locator('[data-course-banner="light"]');
     await banner.waitFor();
     for (const name of [MESSAGES.en.nav.myGrades, MESSAGES.en.nav.tutor, MESSAGES.en.nav.studyAssistant]) assert.equal(await banner.getByRole('link', { name }).count(), 0, name);
-    const overview = page.getByTestId('course-study-packs');
-    await overview.getByRole('heading', { name: EN.home.heading }).waitFor();
-    const card = overview.locator(`[data-study-pack="${activityId}"]`);
+    const card = page.locator(`#section-${course.sectionId} [data-study-pack="${activityId}"]`);
+    await card.getByText(EN.label).waitFor();
+    assert.equal(await card.locator('[data-module]').first().isVisible(), false, 'the module list is closed until opened');
+    await card.locator('summary').click();
+    await card.locator('[data-module]').first().waitFor();
     assert.equal(await card.locator('[data-module]').count(), pack.modules.length);
     assert.deepEqual(await card.locator('[data-module]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-state'))), pack.modules.map(() => 'not_started'));
     assert.equal(await card.getByTestId('study-pack-mastered').innerText(), EN.home.mastered(0, pack.modules.length));
@@ -140,9 +144,10 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
     // Every section of module 1 read and a practice score of 100 %: module 1 is mastered.
     for (const section of pack.modules[0]!.sections) await apiWrite('student', 'PUT', `${me()}/sections/${section.id}`, { read: true });
     await takePractice(pack.modules[0]!.practiceTests[0]!.id);
-    await page.goto(`${BASE}${coursePath()}`);
+    await page.goto(`${BASE}${sectionsPath()}`);
     await settle(page);
     const again = page.locator(`[data-study-pack="${activityId}"]`);
+    await again.locator('summary').click();
     await again.locator('[data-module="m1"][data-state="mastered"]').waitFor();
     assert.equal(await again.getByTestId('study-pack-mastered').innerText(), EN.home.mastered(1, pack.modules.length));
     await again.getByRole('link', { name: new RegExp(`^${EN.home.continue}`) }).waitFor();
@@ -257,10 +262,10 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
   });
 
   it('in Spanish on a 390 px phone: home and course home without horizontal scrolling or English', async () => {
-    for (const path of ['/dashboard', coursePath()]) {
+    for (const path of ['/dashboard', sectionsPath()]) {
       const { page, external } = await open('student', path, { locale: 'es', width: 390 });
       if (path === '/dashboard') await page.getByTestId('whats-next').getByRole('heading', { name: MESSAGES.es.dashboard.whatsNext.heading }).waitFor();
-      else await page.getByTestId('course-study-packs').getByRole('heading', { name: ES.home.heading }).waitFor();
+      else await page.locator(`[data-study-pack="${activityId}"]`).getByRole('link', { name: new RegExp(`^${ES.home.continue}`) }).waitFor();
       await noHorizontalScroll(page);
       assert.deepEqual(await interfaceLeaks(page, 'es'), [], path);
       assert.deepEqual(external, []);

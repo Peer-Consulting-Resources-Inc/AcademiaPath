@@ -21,6 +21,7 @@ import { courseImportRoutes } from './routes/course-import.js';
 import { courseArchiveImportRoutes } from './routes/course-archive-import.js';
 import { courseArchiveConfirmRoutes } from './routes/course-archive-confirm.js';
 import { documentRoutes, type DocumentRouteOptions } from './routes/documents.js';
+import { courseHomeRoutes } from './routes/course-home.js';
 import { studyPackRoutes } from './routes/study-packs.js';
 import { studyPackAdminRoutes } from './routes/study-pack-admin.js';
 import { ClamdScanner } from './documents/clamd.js';
@@ -334,6 +335,7 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
     ...(documents.extract ? { extract: documents.extract } : {}),
     ...(documents.buildPack ? { buildPack: documents.buildPack } : {}),
   });
+  app.register(courseHomeRoutes, { prefix: API_PREFIX });
   app.register(studyPackRoutes, { prefix: API_PREFIX, ...(documents.buildPack ? { buildPack: documents.buildPack } : {}) });
   app.register(studyPackAdminRoutes, { prefix: API_PREFIX, ...(documents.buildPack ? { buildPack: documents.buildPack } : {}) });
 

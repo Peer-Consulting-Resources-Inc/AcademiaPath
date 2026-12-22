@@ -225,7 +225,8 @@ describe('reusable rubric templates (AP-RUBRIC-02)', () => {
     await item.getByText(m.deleteConfirm(COURSE_TEMPLATE)).waitFor();
     await item.getByRole('button', { name: m.delete, exact: true }).press('Enter');
     await page.getByText(m.deleted).waitFor();
-    assert.equal(await page.locator(`[data-template="${COURSE_TEMPLATE}"]`).count(), 0);
+    // The list reloads just after the message.
+    await page.locator(`[data-template="${COURSE_TEMPLATE}"]`).waitFor({ state: 'detached' });
     assert.deepEqual(shape((await staffView(courseA.courseId, ids.target)).content.rubric), before, 'deleting the template never changes the assignment');
     assert.deepEqual(await leaks(page, 'en'), []);
     await page.context().close();

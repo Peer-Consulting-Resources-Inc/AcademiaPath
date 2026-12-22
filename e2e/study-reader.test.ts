@@ -143,14 +143,23 @@ describe('study pack reader (AP-STUDY-02)', () => {
     assert.equal(await check.locator('li').count(), 4);
     assert.match(await check.innerText(), /Source: Page \d+/);
 
-    // Mark read with the keyboard: the tick appears in the contents and the progress moves.
-    const mark = section.getByTestId('mark-read');
-    await mark.focus();
+    // Answering marks the section read (AP-STUDY-04): wait for that instead of pressing the button, which would switch it
+    // off again. The tick appears in the contents and the progress moves.
+    const mark = (pressed: boolean) => section.locator(`[data-testid="mark-read"][aria-pressed="${pressed}"]`);
+    const sectionsRead = (count: number) => page.getByTestId('reader-top-bar').locator(`[role="progressbar"][aria-valuetext^="${count} of "]`);
+    const tick = page.getByTestId('reader-outline').first().getByRole('button', { name: new RegExp(`\\(${EN.reader.read}\\)`) });
+    await mark(true).waitFor();
+    await sectionsRead(1).waitFor();
+    await tick.first().waitFor();
+    // Mark read with the keyboard: off, then on again, each once the previous change shows.
+    await mark(true).focus();
     await page.keyboard.press('Space');
-    await page.waitForFunction(() => document.querySelector('[data-testid="mark-read"]')?.getAttribute('aria-pressed') === 'true');
-    const outline = page.getByTestId('reader-outline').first();
-    assert.ok((await outline.getByRole('button', { name: new RegExp(`\\(${EN.reader.read}\\)`) }).count()) >= 1);
-    assert.match((await page.getByTestId('reader-top-bar').getByRole('progressbar').getAttribute('aria-valuetext')) ?? '', /^1 of \d+ sections read/);
+    await mark(false).waitFor();
+    await sectionsRead(0).waitFor();
+    await mark(false).focus();
+    await page.keyboard.press('Space');
+    await mark(true).waitFor();
+    await sectionsRead(1).waitFor();
     // Next section moves focus to its heading.
     await section.getByRole('button', { name: EN.reader.next }).click();
     await page.waitForFunction(() => document.activeElement?.id === 'reader-section-heading');
