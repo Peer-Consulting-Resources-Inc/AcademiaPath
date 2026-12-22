@@ -432,8 +432,9 @@ needs Claudio's approval. AcademiaPath adds no Google Cloud resource for this fe
    gh variable set MEET_ACCESS_TYPE --body TRUSTED --repo Peer-Consulting-Resources-Inc/AcademiaPath
    ```
 6. **Redeploy** (with authorization): run the "Deploy to Cloud Run (demo)" workflow. Its step "Check the optional Google
-   Meet settings" must say they are set and well formed (all three or none; it stops the deployment otherwise and never
-   prints a value). The API logs `Google Meet automation is configured` at startup.
+   Meet settings" must say they are set and well formed (both Google secrets or none, and with them `MEET_TOKEN_KEY`; it
+   stops the deployment otherwise and never prints a value). `MEET_TOKEN_KEY` without the Google secrets is fine: Microsoft
+   Teams uses it too. The API logs `Google Meet automation is configured` at startup.
 7. **Connect:** sign in as an administrator › Administration › Integrations › "Connect Google account", sign in at
    Google as the organizer account and allow everything. Back on the page: "Connected", the account email, the time,
    automatic recording "On".
@@ -446,8 +447,9 @@ needs Claudio's approval. AcademiaPath adds no Google Cloud resource for this fe
 9. **Drive sharing:** in the organizer account's Google Drive, share the "Meet Recordings" folder (or the files) the way
    the institution allows, for example view access for the university's domain.
 
-**Turn it off:** delete the three secrets (`gh secret delete NAME --repo Peer-Consulting-Resources-Inc/AcademiaPath`)
-and redeploy; existing Meet links and imported recordings stay as they are. **Disconnect** from the Integrations page
+**Turn it off:** delete the two Google secrets (`gh secret delete NAME --repo
+Peer-Consulting-Resources-Inc/AcademiaPath`) and redeploy; existing Meet links and imported recordings stay as they are.
+Keep `MEET_TOKEN_KEY` while Microsoft Teams is set up. **Disconnect** from the Integrations page
 revokes the token at Google and deletes it. **Rotate `MEET_TOKEN_KEY`:** set a new value and redeploy; the stored token
 can no longer be read, the page shows "Reconnect needed", and an administrator connects again. Like `API_PROXY_TOKEN`,
 these are plain environment variables of the API service, readable by anyone who can view its configuration.
