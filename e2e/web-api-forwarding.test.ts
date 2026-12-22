@@ -405,7 +405,10 @@ describe('web → API request headers through the real web proxy (AP-SEC-06)', (
 
   it('an invalid CLIENT_IP_PROXY_HOPS stops the web server at start', async () => {
     const web = await startWeb({ CLIENT_IP_PROXY_HOPS: 'two' });
-    const code = await Promise.race([web.exited, new Promise<'running'>((resolve) => setTimeout(() => resolve('running'), 30_000))]);
+    // The timer is cleared: left running, it would keep this file open for 30 s after its last test.
+    let timer: NodeJS.Timeout | undefined;
+    const code = await Promise.race([web.exited, new Promise<'running'>((resolve) => (timer = setTimeout(() => resolve('running'), 30_000)))]);
+    clearTimeout(timer);
     assert.notEqual(code, 'running', 'it did not stop');
     assert.notEqual(code, 0);
     assert.match(web.output(), /CLIENT_IP_PROXY_HOPS must be a whole number/);

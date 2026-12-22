@@ -321,7 +321,7 @@ describe('course homes by program type (AP-PROG-02)', () => {
   });
 
   it('a 375 px phone: both homes and the reading view fit, and the row of tabs keeps the open one in sight', async () => {
-    for (const locale of ['en', 'es'] as const) {
+    const check = async (locale: Locale) => {
       const page = await open('student', coursePath(cert), { locale, width: 375 });
       for (const tab of ['overview', 'cheat-sheet', 'chapters', 'mock-exam', 'assistant']) {
         await page.goto(`${BASE}${coursePath(cert)}?tab=${tab}`);
@@ -337,7 +337,9 @@ describe('course homes by program type (AP-PROG-02)', () => {
         await fitsScreen(page, `${path} ${locale}`);
       }
       await page.context().close();
-    }
+    };
+    // Both languages at the same time: sixteen pages one after another is slow.
+    await Promise.all([check('en'), check('es')]);
   });
 
   it('the SCORM refusal page shows its heading once', async () => {
