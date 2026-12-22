@@ -186,7 +186,7 @@ minute). Card states and attempts are the reader's own: never audited, never sho
 
 **Home and insights (Phase 4).** `GET /courses/{id}/study-packs/me`: the caller's own summary of each approved pack they
 may read (≤20, course order; module states, sections read, flashcards due, where to continue). It feeds the course
-home's module overview (students: light banner without buttons, "2 / 7 modules mastered", Start/Continue) and the home
+home's module overview in the section's card (AP-PROG-02; "2 / 7 modules mastered", Start/Continue) and the home
 page's "What's next" (next live class = next course event, with Join once open; next deadline; flashcards due; module to
 continue), above My courses cards with one action each, Coming up and Announcements (no Community panel). Staff banners
 show three actions, the rest under "More". `GET …/study-pack/insights` (`progress.viewAll`; the staff view's

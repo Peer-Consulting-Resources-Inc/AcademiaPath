@@ -19,15 +19,15 @@ type Mode = 'exam' | 'practice';
  * question palette. Exam mode is timed with the pass mark and shows answers at the end; practice mode is untimed and
  * checks each answer straight away. Ungraded.
  */
-export function MockExamView({ courseId, activityId }: { courseId: string; activityId: string }) {
+export function MockExamView({ courseId, activityId, embedded = false }: { courseId: string; activityId: string; embedded?: boolean }) {
   return (
-    <StudyFrame courseId={courseId} activityId={activityId} current="exam">
-      {(base, refresh) => <MockExam base={base} courseId={courseId} activityId={activityId} onFinished={refresh} />}
+    <StudyFrame courseId={courseId} activityId={activityId} current="exam" embedded={embedded}>
+      {(base, refresh) => <MockExam embedded={embedded} base={base} courseId={courseId} activityId={activityId} onFinished={refresh} />}
     </StudyFrame>
   );
 }
 
-function MockExam({ base, courseId, activityId, onFinished }: { base: StudyBase; courseId: string; activityId: string; onFinished: () => Promise<void> }) {
+function MockExam({ embedded, base, courseId, activityId, onFinished }: { embedded: boolean; base: StudyBase; courseId: string; activityId: string; onFinished: () => Promise<void> }) {
   const { t, locale } = useLocale();
   const e = t.studyPacks.exam;
   const id = useId();
@@ -73,11 +73,12 @@ function MockExam({ base, courseId, activityId, onFinished }: { base: StudyBase;
     void loadAttempts();
   }, [finished, onFinished, loadAttempts]);
 
+  const Title = embedded ? 'h2' : 'h1';
   const header = (
     <div className="space-y-2">
-      <h1 id={`${id}-heading`} className="text-[1.75rem] leading-tight font-bold text-brand-700 sm:text-[2.1rem]">
+      <Title id={`${id}-heading`} className={`leading-tight font-bold text-brand-700 ${embedded ? 'text-xl' : 'text-[1.75rem] sm:text-[2.1rem]'}`}>
         {e.heading}
-      </h1>
+      </Title>
       <p className="text-sm text-slate-700">{e.intro(mockExam.questionCount, mockExam.timeLimitMinutes, mockExam.passPercent)}</p>
       <p className="text-xs text-slate-500">{t.studyPacks.ungraded}</p>
     </div>

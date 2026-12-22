@@ -87,6 +87,13 @@ export type SectionPage = Schemas['SectionPage'];
 export type Program = Schemas['Program'];
 /** AP-PROG-01. */
 export type ProgramType = Schemas['ProgramType'];
+/** AP-PROG-02: the course home (always the student's view), its cheat sheet and exam facts, and the reading order. */
+export type CourseHome = Schemas['CourseHome'];
+export type CourseHomeSection = Schemas['CourseHomeSection'];
+export type CheatSheet = Schemas['CheatSheet'];
+export type ExamFacts = Schemas['ExamFacts'];
+export type ExamFactsInput = Schemas['ExamFactsInput'];
+export type ActivityPosition = Schemas['ActivityPosition'];
 export type ProgramCreate = Schemas['ProgramCreate'];
 export type ProgramPage = Schemas['ProgramPage'];
 export type Term = Schemas['Term'];

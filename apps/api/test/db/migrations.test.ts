@@ -110,6 +110,7 @@ describe('database migrations (PostgreSQL)', { skip: testServerUrl ? false : 'TE
         'course_copies',
         'course_copy_items',
         'course_documents',
+        'course_exam_facts',
         'course_grading_policies',
         'course_risk_thresholds',
         'course_template_sections',

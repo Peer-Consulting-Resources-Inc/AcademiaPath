@@ -73,7 +73,7 @@ function Content({ courseId, user }: { courseId: string; user: CurrentUser }) {
     return (
       <div className="space-y-6">
         {header}
-        <EmptyState title={s.title} description={s.forbidden} />
+        <Alert tone="info">{s.forbidden}</Alert>
       </div>
     );
   }

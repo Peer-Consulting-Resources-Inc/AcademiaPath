@@ -59,7 +59,7 @@ function rethrowSessionConflict(error: unknown): never {
 /** Students see published events, and cancelled ones (marked cancelled) so a change of plans is visible. */
 const studentVisible = inArray(calendarEvents.status, ['published', 'cancelled']);
 
-function view(row: EventRecord, course: CourseRef | null, session: SessionView | null) {
+export function calendarEventView(row: EventRecord, course: CourseRef | null, session: SessionView | null) {
   return {
     id: row.id,
     scope: row.scope,
@@ -205,7 +205,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         timeZone: config.institution.timeZone,
         from,
         to,
-        events: rows.map((row) => view(row, refOf(access), sessions.get(row.id) ?? null)),
+        events: rows.map((row) => calendarEventView(row, refOf(access), sessions.get(row.id) ?? null)),
         dueDates: await dueDates(db, access, from, to),
       };
     },
@@ -263,7 +263,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         timeZone: config.institution.timeZone,
         from,
         to,
-        events: rows.map(({ row, course }) => view(row, course?.id ? (course as CourseRef) : null, sessions.get(row.id) ?? null)),
+        events: rows.map(({ row, course }) => calendarEventView(row, course?.id ? (course as CourseRef) : null, sessions.get(row.id) ?? null)),
         dueDates: due,
       };
     },
@@ -281,7 +281,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         .where(and(eq(calendarEvents.scope, 'institution'), admin ? undefined : studentVisible, overlaps(from, to)))
         .orderBy(asc(calendarEvents.startsAt), asc(calendarEvents.id))
         .limit(MAX_EVENTS);
-      return { items: rows.map((row) => view(row, null, null)) };
+      return { items: rows.map((row) => calendarEventView(row, null, null)) };
     },
   );
 
@@ -296,7 +296,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         await importRecordingsOnVisit(app, [row], { staff: canInCourse(access, 'calendar.viewAll') });
       }
       const viewer = access ? await viewerOf(access, linksActivity([row])) : RESTRICTED_VIEWER;
-      return view(row, course, (await sessionViews(db, [row], () => viewer)).get(row.id) ?? null);
+      return calendarEventView(row, course, (await sessionViews(db, [row], () => viewer)).get(row.id) ?? null);
     },
   );
 
@@ -352,7 +352,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         after: { scope, courseId: row.courseId, ...auditView(row), unitIds: [...session.unitIds].sort() },
       });
       if (course) await notifyLiveClass(tx, course, null, row, user.id, at);
-      return view(row, course, (await sessionViews(tx, [row], () => FULL_VIEWER)).get(row.id) ?? null);
+      return calendarEventView(row, course, (await sessionViews(tx, [row], () => FULL_VIEWER)).get(row.id) ?? null);
     }).catch(rethrowSessionConflict);
   }
 
@@ -389,7 +389,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         const at = app.now();
         const next = await apply(current, at, tx);
         const sessionOf = async (row: EventRecord) => (await sessionViews(tx, [row], () => FULL_VIEWER)).get(row.id) ?? null;
-        if (!next) return view(current, course, await sessionOf(current));
+        if (!next) return calendarEventView(current, course, await sessionOf(current));
         const beforeUnits = next.unitIds ? await unitIdsOf(tx, current.id) : undefined;
         const [row] = await tx.update(calendarEvents).set({ ...next.values, updatedByUserId: user.id }).where(eq(calendarEvents.id, current.id)).returning();
         if (!row) throw notFound();
@@ -402,7 +402,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
           after: { ...auditView(row), ...(next.unitIds ? { unitIds: [...next.unitIds].sort() } : {}) },
         });
         await changed?.(current, row, access, at, tx);
-        return view(row, course, await sessionOf(row));
+        return calendarEventView(row, course, await sessionOf(row));
       })
       .catch(rethrowSessionConflict);
   }

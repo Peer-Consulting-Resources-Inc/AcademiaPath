@@ -11,7 +11,7 @@ const EDITOR_ROLES: CourseRole[] = ['design_team', 'instructor'];
  * What the UI offers to this user in this course. Mirrors the API's permission matrix for
  * convenience only; the API enforces every rule.
  */
-export function contentAbilities(user: CurrentUser, viewerRole: CourseRole | null) {
+export function contentAbilities(user: Pick<CurrentUser, 'systemRole'>, viewerRole: CourseRole | null) {
   const admin = user.systemRole === 'administrator';
   const role = viewerRole ?? undefined;
   return {

@@ -4821,6 +4821,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The course home (AP-PROG-02)
+         * @description Everything the course home shows, by the course's program type, in one response. It is always the student's view:
+         *     approved and visible activities of visible sections, published classes and approved study packs. A student gets
+         *     their own progress and prerequisites; staff and administrators get the same page as a preview, without either.
+         *     Draft courses respond `404` to students. `examFacts`, `tackle` and `confusedPairs` are filled for
+         *     certification courses only.
+         */
+        get: operations["getCourseHome"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/cheat-sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Key points and terms of the course's approved study packs (AP-PROG-02)
+         * @description The student's view for every role: study packs that are approved, of visible documents in sections the student has
+         *     unlocked. Nothing is generated: every sentence comes from the approved study pack.
+         */
+        get: operations["getCourseCheatSheet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/exam-facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The course's exam facts (AP-PROG-02)
+         * @description What students see on a certification course's home. `examFacts` is `null` for academic courses and when there is
+         *     neither an approved mock exam nor a course setting.
+         */
+        get: operations["getExamFacts"];
+        /**
+         * Set the exam facts of a course without a mock exam (AP-PROG-02)
+         * @description Requires `content.edit` (design team or instructor) or the administrator role; others get `403`, callers without
+         *     access to the course `404`. All four values, whole numbers in their ranges. `409 EXAM_FACTS_NOT_AVAILABLE` for an
+         *     academic course; `409 EXAM_FACTS_FROM_MOCK_EXAM` while an approved mock exam supplies them. Audited as
+         *     `course_exam_facts.updated` with the values before and after.
+         */
+        put: operations["setExamFacts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where an activity stands in the course, with the previous and next ones (AP-PROG-02)
+         * @description For the reading view. The order is the course home's: sections in order and, in each, activities outside folders
+         *     first, then folder by folder. Students move among approved, visible activities of sections they have unlocked;
+         *     staff among all activities, or among what students can see with `view=student`. The activity's own rules apply
+         *     first (`404`, or `403 SECTION_LOCKED`).
+         */
+        get: operations["getActivityPosition"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/progress": {
         parameters: {
             query?: never;
@@ -6369,6 +6465,181 @@ export interface components {
         CourseRole: "design_team" | "instructor" | "non_editing_instructor" | "student";
         /** @enum {string} */
         CourseStatus: "draft" | "published" | "archived";
+        ExamFactsInput: {
+            questionCount: number;
+            timeLimitMinutes: number;
+            passPercent: number;
+            answersPerQuestion: number;
+        };
+        /**
+         * @description AP-PROG-02 the exam facts of a certification course: the settings of its first approved mock exam that students
+         *     can open (`mock_exam`, four answers per question), else the course team's own setting (`course_setting`). `null`
+         *     when there is neither, and always for academic courses.
+         */
+        ExamFactsOrNull: {
+            questionCount: number;
+            timeLimitMinutes: number;
+            passPercent: number;
+            answersPerQuestion: number;
+            /** @enum {string} */
+            source: "mock_exam" | "course_setting";
+            /** @description The document whose mock exam supplies the facts (`mock_exam` only). */
+            mockExam: {
+                /** Format: uuid */
+                activityId: string;
+                title: string;
+            } | null;
+        } | null;
+        ExamFacts: {
+            examFacts: components["schemas"]["ExamFactsOrNull"];
+        };
+        /**
+         * @description AP-PROG-02 the student's view of a course, for its home page: approved, visible activities of visible sections,
+         *     published classes and approved study packs only.
+         */
+        CourseHome: {
+            /** Format: uuid */
+            courseId: string;
+            programType: components["schemas"]["ProgramType"];
+            /** @description True for staff and administrators, who see what students can see, without personal progress or prerequisites. */
+            preview: boolean;
+            /** @description The institution's time zone (used for due dates). */
+            timeZone: string;
+            /** @description The student's own progress; `null` in a preview. */
+            progress: components["schemas"]["CourseProgress"] | null;
+            /** @description The next published teaching session of the course that is not over, by the server's clock. */
+            nextClass: components["schemas"]["CalendarEvent"] | null;
+            /** @description The next approved assignment due that the student can open and has not submitted. */
+            nextDue: {
+                /** Format: uuid */
+                activityId: string;
+                title: string;
+                /** Format: date-time */
+                dueAt: string;
+            } | null;
+            /** @description Visible sections in course order. */
+            sections: components["schemas"]["CourseHomeSection"][];
+            /**
+             * @description Quizzes and assignments that close the course: their own title or their section's title names a final
+             *     evaluation, exam, test, project or assignment (Spanish or English). They also stay in their section.
+             */
+            closingActivityIds: string[];
+            examFacts: components["schemas"]["ExamFactsOrNull"];
+            /**
+             * @description Certification courses: the text of approved study packs under a heading about answering exam questions,
+             *     exactly as the documents say it. Empty when no document has one.
+             */
+            tackle: {
+                /** Format: uuid */
+                activityId: string;
+                /** @description The section of the study reader it comes from. */
+                sectionId: string;
+                /** @enum {string} */
+                language: "en" | "es";
+                title: string;
+                items: string[];
+            }[];
+            /** @description Certification courses: the "A vs B" comparisons of approved study packs, exactly as the documents say them. */
+            confusedPairs: {
+                id: string;
+                /** Format: uuid */
+                activityId: string;
+                sectionId: string;
+                /** @enum {string} */
+                language: "en" | "es";
+                items: {
+                    title: string;
+                    text: string;
+                }[];
+            }[];
+        };
+        CourseHomeSection: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            summary: string | null;
+            position: number;
+            /** @description Locked for this student by a prerequisite. Its activities, folders, classes and study pack are not returned. */
+            locked: boolean;
+            /**
+             * @description `done` when every activity is complete; `in_progress` once one is, or the student has started the section's
+             *     study pack. `null` in a preview and for a section with nothing to complete.
+             * @enum {string|null}
+             */
+            status: "not_started" | "in_progress" | "done" | null;
+            /** @description Approved, visible activities as students receive them (`review` and `liveVersion` are `null`). */
+            activities: components["schemas"]["Activity"][];
+            /** @description The folders of those activities. */
+            folders: components["schemas"]["ResourceFolder"][];
+            /** @description The student's own completion of each activity; empty in a preview. */
+            completion: components["schemas"]["ActivityProgress"][];
+            /** @description Published teaching sessions with recordings that staff linked to this section (the session's units). */
+            classes: {
+                /** Format: uuid */
+                eventId: string;
+                number: number;
+                title: string;
+                allDay: boolean;
+                /** Format: date-time */
+                startsAt: string;
+                /** Format: date-time */
+                endsAt: string;
+                startDate: string | null;
+                endDate: string | null;
+                timeZone: string;
+                recordings: components["schemas"]["SessionRecording"][];
+            }[];
+            /** @description The caller's own summary of the approved study pack of the section's main study document. */
+            studyPack: components["schemas"]["StudyPackCourseItem"] | null;
+        };
+        /**
+         * @description AP-PROG-02 key points and key terms of the course's approved study packs that students can open, exactly as the
+         *     study reader shows them: one item per document in course order, one card per reader section.
+         */
+        CheatSheet: {
+            items: {
+                /** Format: uuid */
+                activityId: string;
+                /** Format: uuid */
+                courseSectionId: string;
+                courseSectionTitle: string;
+                title: string;
+                /** @enum {string} */
+                language: "en" | "es";
+                cards: {
+                    sectionId: string;
+                    moduleNumber: number;
+                    moduleTitle: string;
+                    title: string | null;
+                    keyPoints: {
+                        id: string;
+                        text: string;
+                    }[];
+                    terms: {
+                        id: string;
+                        term: string;
+                        definition: string;
+                    }[];
+                }[];
+            }[];
+        };
+        /** @description The activity before or after, or `null` at either end. */
+        ActivityNeighbour: {
+            /** Format: uuid */
+            activityId: string;
+            title: string;
+            type: components["schemas"]["TrackedActivityType"];
+            /** Format: uuid */
+            sectionId: string;
+            sectionTitle: string;
+        } | null;
+        ActivityPosition: {
+            position: number;
+            total: number;
+            sectionTitle: string;
+            previous: components["schemas"]["ActivityNeighbour"];
+            next: components["schemas"]["ActivityNeighbour"];
+        };
         /**
          * @description AP-PROG-01. `certification`: a certification program (its courses can issue certificates). `academic`: an
          *     academic program (its courses never issue certificates). A course takes the type of its subject's program (or,
@@ -8262,28 +8533,29 @@ export interface components {
          *     order): module states, sections read, flashcards due now and where to continue.
          */
         StudyPackCourseSummary: {
-            items: {
-                /** Format: uuid */
-                activityId: string;
-                title: string;
-                /** @enum {string} */
-                language: "en" | "es";
-                revision: number;
-                moduleCount: number;
-                masteredCount: number;
-                sectionCount: number;
-                readCount: number;
-                cardCount: number;
-                /** @description Flashcards never reviewed or due by the server's clock. */
-                dueCards: number;
-                started: boolean;
-                /** @description The last section opened, else the first unread section of the first module not yet mastered. */
-                continue: {
-                    moduleId: string;
-                    sectionId: string;
-                } | null;
-                modules: components["schemas"]["StudyPackModuleSummary"][];
-            }[];
+            items: components["schemas"]["StudyPackCourseItem"][];
+        };
+        StudyPackCourseItem: {
+            /** Format: uuid */
+            activityId: string;
+            title: string;
+            /** @enum {string} */
+            language: "en" | "es";
+            revision: number;
+            moduleCount: number;
+            masteredCount: number;
+            sectionCount: number;
+            readCount: number;
+            cardCount: number;
+            /** @description Flashcards never reviewed or due by the server's clock. */
+            dueCards: number;
+            started: boolean;
+            /** @description The last section opened, else the first unread section of the first module not yet mastered. */
+            continue: {
+                moduleId: string;
+                sectionId: string;
+            } | null;
+            modules: components["schemas"]["StudyPackModuleSummary"][];
         };
         /**
          * @description AP-STUDY-04: the course team's insights per module of the approved study pack, from the course's active students
@@ -10038,7 +10310,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "meeting_account.connected" | "meeting_account.disconnected" | "meeting_account.revoked" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_exam_facts.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "meeting_account.connected" | "meeting_account.disconnected" | "meeting_account.revoked" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -18324,6 +18596,144 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getCourseHome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The course home. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseHome"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getCourseCheatSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cheat sheet. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheatSheet"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getExamFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The exam facts. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamFacts"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setExamFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExamFactsInput"];
+            };
+        };
+        responses: {
+            /** @description The saved exam facts. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamFacts"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getActivityPosition: {
+        parameters: {
+            query?: {
+                /** @description Staff only; students always get their own view. */
+                view?: "student";
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The position. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityPosition"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };

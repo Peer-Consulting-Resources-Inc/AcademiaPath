@@ -9,13 +9,15 @@ import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SelectField, TextField } from '@/components/ui/Field';
+import { formatInZone } from '@/components/communications/communicationDisplay';
 import { api } from '@/lib/api/endpoints';
 import type { Activity, ActivityCreate, ActivityProgress, ResourceFolder } from '@/lib/api/types';
 import { CompletionControl } from '@/components/progress/ProgressDisplay';
 import { ActivityForm } from './ActivityForm';
 import { ReviewStatusBadge, type ContentAbilities } from './contentDisplay';
 
-export const lessonHref = (courseId: string, activityId: string) => `/courses/${courseId}/activities/${activityId}`;
+/** `studentView`: the staff preview, which stays in the student's view from page to page (AP-PROG-02). */
+export const lessonHref = (courseId: string, activityId: string, studentView = false) => `/courses/${courseId}/activities/${activityId}${studentView ? '?view=student' : ''}`;
 
 /** Reading activities can be filed into folders and shown or hidden (quizzes and assignments cannot). */
 const ORGANIZABLE = new Set<Activity['type']>(['page', 'link', 'file']);
@@ -33,6 +35,9 @@ export function SectionActivities({
   folders = [],
   abilities,
   completion,
+  studentView = false,
+  dueZone,
+  label,
   onChanged,
 }: {
   courseId: string;
@@ -40,12 +45,17 @@ export function SectionActivities({
   sectionTitle: string;
   items: Activity[];
   folders?: ResourceFolder[];
-  abilities: ContentAbilities;
+  abilities: Pick<ContentAbilities, 'edit'>;
   /** The student's completion state per activity (students only; calculated by the API). */
   completion?: Record<string, ActivityProgress>;
+  /** AP-PROG-02 course home: links keep the staff preview, and assignments show when they are due (in this zone). */
+  studentView?: boolean;
+  dueZone?: string;
+  /** The list's accessible name, when a section has more than one list. */
+  label?: string;
   onChanged: () => Promise<void>;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const r = t.resources;
   const [adding, setAdding] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -143,7 +153,7 @@ export function SectionActivities({
           <li key={activity.id} className="space-y-2 px-4 py-3" data-completed={state ? String(state.completed) : undefined} data-activity={activity.title}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <Link href={lessonHref(courseId, activity.id)} className="font-medium text-brand-700 hover:underline">
+                <Link href={lessonHref(courseId, activity.id, studentView)} className="font-medium text-brand-700 hover:underline">
                   {activity.title}
                 </Link>
                 <span className="ml-2 text-xs text-slate-500">{t.activityType[activity.type]}</span>
@@ -157,6 +167,7 @@ export function SectionActivities({
                     {r.hiddenBadge}
                   </Badge>
                 ) : null}
+                {dueZone && 'dueAt' in activity.content ? <p className="text-xs text-slate-600">{t.courseHome.due(formatInZone(activity.content.dueAt, dueZone, locale))}</p> : null}
               </div>
               {activity.review ? (
                 <div className="flex items-center gap-2">
@@ -217,7 +228,7 @@ export function SectionActivities({
   return (
     <div className="mt-3 space-y-3">
       {empty ? <p className="text-sm text-slate-500">{t.content.section.empty}</p> : null}
-      {ungrouped.length ? renderItems(ungrouped, t.content.section.contentIn(sectionTitle)) : null}
+      {ungrouped.length ? renderItems(ungrouped, label ?? t.content.section.contentIn(sectionTitle)) : null}
 
       {folders.map((folder, index) => {
         const contents = inFolder(folder.id);

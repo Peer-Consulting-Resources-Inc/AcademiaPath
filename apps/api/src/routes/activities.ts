@@ -169,6 +169,9 @@ function toResponse(row: ActivityRecord, courseId: string, staffView: boolean, w
   };
 }
 
+/** An approved activity exactly as students receive it (AP-PROG-02: the course home uses the same view). */
+export const studentActivity = (row: ActivityRecord, courseId: string) => toResponse(row, courseId, false);
+
 const snapshot = (row: ActivityRecord) => ({ title: row.title, content: row.config, reviewStatus: row.reviewStatus });
 
 /**

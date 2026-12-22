@@ -42,6 +42,7 @@ export const AUDIT_ACTIONS = [
   'course.published',
   'course.unpublished',
   'course.updated',
+  'course_exam_facts.updated',
   'course_risk.exported',
   'course_risk_thresholds.updated',
   'course_template.created',

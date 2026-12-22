@@ -16,6 +16,7 @@ import {
   isReadingType,
   learnerProgress,
   summarize,
+  type LearnerActivity,
   type LearnerProgress,
   type LearnerSection,
 } from '../progress/model.js';
@@ -54,6 +55,18 @@ const sectionSummary = (section: LearnerSection) => ({
 });
 
 const courseSummary = (courseId: string, progress: LearnerProgress) => ({ courseId, continueAt: progress.continueAt, ...progress.summary });
+
+/** A student's course figures with every visible section (AP-PROG-02: the course home returns the same). */
+export const courseProgressView = (courseId: string, progress: LearnerProgress) => ({ ...courseSummary(courseId, progress), sections: progress.sections.map(sectionSummary) });
+
+export const activityProgressView = (activity: LearnerActivity) => ({
+  activityId: activity.activityId,
+  type: activity.type,
+  title: activity.title,
+  completion: isReadingType(activity.type) ? ('manual' as const) : ('automatic' as const),
+  completed: activity.completedAt !== null,
+  completedAt: activity.completedAt,
+});
 
 /**
  * Learning progress (AP-020). Every figure is calculated by the server from stored records: a student's
@@ -110,7 +123,7 @@ export const progressRoutes: FastifyPluginAsync = async (app) => {
       requireStudent(access);
       await db.transaction((tx) => closeExpiredAttempts(tx, request, { courseId: access.course.id, userId: access.userId }));
       const progress = await db.transaction((tx) => learnerProgress(tx, access.course.id, access.userId), SNAPSHOT);
-      return { ...courseSummary(access.course.id, progress), sections: progress.sections.map(sectionSummary) };
+      return courseProgressView(access.course.id, progress);
     },
   );
 
@@ -130,14 +143,7 @@ export const progressRoutes: FastifyPluginAsync = async (app) => {
         // A locked section reports its counts only; its activities are not revealed until it opens.
         activities: section.locked
           ? []
-          : section.activities.map((activity) => ({
-              activityId: activity.activityId,
-              type: activity.type,
-              title: activity.title,
-              completion: isReadingType(activity.type) ? ('manual' as const) : ('automatic' as const),
-              completed: activity.completedAt !== null,
-              completedAt: activity.completedAt,
-            })),
+          : section.activities.map(activityProgressView),
       };
     },
   );

@@ -60,6 +60,11 @@ import type {
   CoursePage,
   CourseProgress,
   CourseRecordings,
+  ActivityPosition,
+  CheatSheet,
+  CourseHome,
+  ExamFacts,
+  ExamFactsInput,
   CourseTemplateCreate,
   CourseTemplateDetail,
   CourseTemplatePage,
@@ -776,6 +781,14 @@ export const api = {
   /** AP-STUDY-04: the caller's own summary of each approved study pack of a course (home and course home). */
   myCourseStudyPacks: (courseId: string, activityId?: string) =>
     apiRequest<StudyPackCourseSummary>('GET', `/courses/${encodeURIComponent(courseId)}/study-packs/me${activityId ? `?activityId=${encodeURIComponent(activityId)}` : ''}`),
+  /** AP-PROG-02: the course home and cheat sheet (always the student's view), and the exam facts course editors set. */
+  courseHome: (courseId: string) => apiRequest<CourseHome>('GET', `${course(courseId)}/home`),
+  cheatSheet: (courseId: string) => apiRequest<CheatSheet>('GET', `${course(courseId)}/cheat-sheet`),
+  examFacts: (courseId: string) => apiRequest<ExamFacts>('GET', `${course(courseId)}/exam-facts`),
+  setExamFacts: (courseId: string, body: ExamFactsInput, csrfToken: string) => apiRequest<ExamFacts>('PUT', `${course(courseId)}/exam-facts`, { csrfToken, body }),
+  /** AP-PROG-02: where an activity stands in the course, with the previous and next ones (`studentView`: staff preview). */
+  activityPosition: (courseId: string, activityId: string, studentView = false) =>
+    apiRequest<ActivityPosition>('GET', `${activity(courseId, activityId)}/position${studentView ? '?view=student' : ''}`),
   /** AP-STUDY-07A: make a document its section's main study document (the one with a study pack). */
   setMainStudyDocument: (courseId: string, activityId: string, csrfToken: string) =>
     apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/document/main`, { csrfToken }),

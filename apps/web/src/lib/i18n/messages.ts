@@ -15,6 +15,7 @@ import { setup } from './catalog/setup';
 import { syllabus } from './catalog/syllabus';
 import { courseCopy } from './catalog/courseCopy';
 import { programTypes } from './catalog/programTypes';
+import { courseHome } from './catalog/courseHome';
 import { tutor } from './catalog/tutor';
 import { progress } from './catalog/progress';
 import { atRisk } from './catalog/atRisk';
@@ -365,6 +366,7 @@ const en = {
   syllabus: syllabus.en,
   courseCopy: courseCopy.en,
   programTypes: programTypes.en,
+  courseHome: courseHome.en,
   documents: documents.en,
   tutor: tutor.en,
   errors: errors.en,
@@ -944,6 +946,7 @@ const es: Messages = {
   syllabus: syllabus.es,
   courseCopy: courseCopy.es,
   programTypes: programTypes.es,
+  courseHome: courseHome.es,
   documents: documents.es,
   tutor: tutor.es,
   errors: errors.es,

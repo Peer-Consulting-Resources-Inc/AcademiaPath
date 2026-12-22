@@ -258,7 +258,7 @@ describe('stakeholder walkthrough (AP-DEMO-01)', () => {
       timeZone: 'America/Lima',
       status: 'published',
     });
-    const page = await open('en', 'student', courseUrl());
+    const page = await open('en', 'student', `${courseUrl()}?tab=chapters`);
     await page.getByRole('link', { name: 'Kick-off reading', exact: true }).waitFor();
     assert.equal(await page.getByText('Practice brief (draft)').count(), 0, 'returned content is not visible to students');
     await page.goto(`${BASE}${courseUrl()}/calendar`);

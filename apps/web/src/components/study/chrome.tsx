@@ -95,31 +95,38 @@ export function StudyTopBar({
   );
 }
 
-/** Loads what every study pack page needs (approved pack only) and renders the top bar above the page. */
+/**
+ * Loads what every study pack page needs (approved pack only) and renders the top bar above the page. `embedded`
+ * (AP-PROG-02): inside a course home tab, without the reader's own top bar.
+ */
 export function StudyFrame({
   courseId,
   activityId,
   current,
+  embedded = false,
   children,
 }: {
   courseId: string;
   activityId: string;
   current: StudyTab;
+  embedded?: boolean;
   children: (base: StudyBase, refreshProgress: () => Promise<void>) => ReactNode;
 }) {
-  return <RequireAuth>{(user) => <Frame courseId={courseId} activityId={activityId} current={current} user={user} render={children} />}</RequireAuth>;
+  return <RequireAuth>{(user) => <Frame courseId={courseId} activityId={activityId} current={current} embedded={embedded} user={user} render={children} />}</RequireAuth>;
 }
 
 function Frame({
   courseId,
   activityId,
   current,
+  embedded,
   user,
   render,
 }: {
   courseId: string;
   activityId: string;
   current: StudyTab;
+  embedded: boolean;
   user: CurrentUser;
   render: (base: StudyBase, refreshProgress: () => Promise<void>) => ReactNode;
 }) {
@@ -161,7 +168,7 @@ function Frame({
   if (state.status !== 'ready') {
     return (
       <EmptyState
-        titleAs="h1"
+        titleAs={embedded ? 'h2' : 'h1'}
         title={t.studyPacks.heading}
         description={state.status === 'missing' ? r.unavailable : r.loadError}
         action={
@@ -173,6 +180,7 @@ function Frame({
     );
   }
   const { base } = state;
+  if (embedded) return <>{render(base, refreshProgress)}</>;
   const total = base.outline.modules.reduce((sum, module) => sum + module.sections.length, 0);
   return (
     <div className="space-y-6">

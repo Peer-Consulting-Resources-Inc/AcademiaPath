@@ -6,7 +6,9 @@ export async function generateMetadata(): Promise<Metadata> {
   return localizedTitle('course');
 }
 
-export default async function CoursePage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  return <CourseDetail courseId={id} />;
+type Query = { view?: string | string[]; tab?: string | string[] };
+
+export default async function CoursePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Query> }) {
+  const [{ id }, { view, tab }] = await Promise.all([params, searchParams]);
+  return <CourseDetail courseId={id} studentView={view === 'student'} tab={typeof tab === 'string' ? tab : null} />;
 }

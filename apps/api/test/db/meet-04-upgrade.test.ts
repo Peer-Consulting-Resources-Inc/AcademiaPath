@@ -49,7 +49,7 @@ describe('AP-MEET-04 upgrade from 0056 (PostgreSQL)', { skip: testServerUrl ? fa
   });
 
   it('adds two empty tables and changes nothing else: the class stays on the institution account', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 58);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 59);
     assert.deepEqual(await existing(), before_);
     assert.deepEqual([await raw('SELECT * FROM personal_meeting_accounts'), await raw('SELECT * FROM calendar_event_meeting_hosts')], [[], []]);
     assert.deepEqual(await hostOf(database.db, ids.event), { kind: 'shared' });

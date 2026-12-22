@@ -51,7 +51,7 @@ describe('notification preferences upgrade from 0037 (PostgreSQL)', { skip: test
 
   it('applies 0038 on top of existing data, which stays unchanged', async () => {
     const applied = await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations');
-    assert.equal(applied[0]!.n, 58, 'migrations 0000–0057 (0039 is AP-P1-CLOSE, 0040 AP-MEET-01, 0041 AP-RUBRIC-01, 0042 AP-RUBRIC-02, 0043 AP-ANALYTICS-01, 0044 AP-MEET-02, 0045 AP-AUDIT-01, 0046 AP-TUTOR-02, 0047 AP-FIX-02, 0048 AP-STUDY-01, 0049 AP-STUDY-02, 0050 AP-STUDY-03, 0051 AP-STUDY-07A, 0052 AP-TERM-01, 0053 AP-PROG-01, 0054 AP-MAIL-01, 0055 AP-MEET-03, 0056 AP-MAIL-02, 0057 AP-MEET-04)');
+    assert.equal(applied[0]!.n, 59, 'migrations 0000–0058 (0039 is AP-P1-CLOSE, 0040 AP-MEET-01, 0041 AP-RUBRIC-01, 0042 AP-RUBRIC-02, 0043 AP-ANALYTICS-01, 0044 AP-MEET-02, 0045 AP-AUDIT-01, 0046 AP-TUTOR-02, 0047 AP-FIX-02, 0048 AP-STUDY-01, 0049 AP-STUDY-02, 0050 AP-STUDY-03, 0051 AP-STUDY-07A, 0052 AP-TERM-01, 0053 AP-PROG-01, 0054 AP-MAIL-01, 0055 AP-MEET-03, 0056 AP-MAIL-02, 0057 AP-MEET-04, 0058 AP-PROG-02)');
     assert.deepEqual(await snapshot(), notificationsBefore);
     assert.equal((await raw("SELECT to_regclass('notification_preferences')::text AS t"))[0]!.t, 'notification_preferences');
   });
@@ -75,7 +75,7 @@ describe('notification preferences upgrade from 0037 (PostgreSQL)', { skip: test
   it('running the migrations again changes nothing', async () => {
     const preferences = await raw('SELECT * FROM notification_preferences ORDER BY id');
     await migrate(database.db, { migrationsFolder });
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 58);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 59);
     assert.deepEqual(await snapshot(), notificationsBefore);
     assert.deepEqual(await raw('SELECT * FROM notification_preferences ORDER BY id'), preferences);
   });

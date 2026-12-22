@@ -411,6 +411,24 @@ describe('SCORM inspection API (PostgreSQL)', { skip: testServerUrl ? false : 'T
     assert.equal(report.package.compressedBytes, large.length);
   });
 
+  // AP-PROG-02: the browser stops these before sending them, so only this test shows the server's own rules.
+  it('the server itself refuses files that are not ZIP files or are too large, and stores nothing', async () => {
+    const files = await storageSnapshot();
+    const pdf = makePdf([['A PDF, not a SCORM package', 'Synthetic page.']]);
+    for (const fileName of ['course.pdf', 'course.docx', 'course.zip.exe', 'course', 'zip']) problem(await inspect('instructor', pdf, { fileName }), 415, 'UNSUPPORTED_FILE_TYPE');
+    problem(await inspect('instructor', pdf, { fileName: 'course.zip', csrf: false }), 403, 'CSRF_TOKEN_INVALID');
+    // The extension alone proves nothing: other content named .zip is read and reported as an invalid package.
+    for (const bytes of [pdf, SCORM_FIXTURES.notZip()]) {
+      const report = ok(await inspect('instructor', bytes, { fileName: 'course.zip' })) as ScormInspectionReport;
+      assert.deepEqual([report.status, errorCodes(report), report.launchable, report.imported], ['invalid', ['SCORM_ARCHIVE_INVALID'], [], false]);
+    }
+    // Exactly at the limit the file is still read; one byte more is refused by size, whatever its content.
+    const atLimit = ok(await inspect('instructor', Buffer.alloc(SCORM_LIMITS.maxPackageBytes), { fileName: 'course.zip' })) as ScormInspectionReport;
+    assert.deepEqual([atLimit.status, atLimit.package.compressedBytes], ['invalid', SCORM_LIMITS.maxPackageBytes]);
+    problem(await inspect('instructor', Buffer.concat([SCORM_FIXTURES.scorm12Single(), Buffer.alloc(SCORM_LIMITS.maxPackageBytes)]), { fileName: 'course.zip' }), 413, 'PAYLOAD_TOO_LARGE');
+    assert.deepEqual(await storageSnapshot(), files, 'nothing was stored');
+  });
+
   it('document uploads are unaffected by the SCORM route', async () => {
     const s = sessions.get('instructor')!;
     const { payload, contentType } = multipartBody([{ name: 'file', filename: 'notes.pdf', data: makePdf([['Document upload still works', 'Synthetic page.']]) }]);

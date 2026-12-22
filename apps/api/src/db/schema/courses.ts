@@ -139,3 +139,30 @@ export const enrollments = pgTable(
     index('enrollments_course_id_role_idx').on(t.courseId, t.role),
   ],
 );
+
+/**
+ * AP-PROG-02 the exam facts of a certification course without an approved mock exam, set by its course team (content
+ * editors) and shown on the course home. A course with a mock exam shows that exam's own settings instead.
+ */
+export const courseExamFacts = pgTable(
+  'course_exam_facts',
+  {
+    courseId: uuid('course_id')
+      .primaryKey()
+      .references(() => courses.id, { onDelete: 'cascade' }),
+    questionCount: integer('question_count').notNull(),
+    timeLimitMinutes: integer('time_limit_minutes').notNull(),
+    passPercent: integer('pass_percent').notNull(),
+    answersPerQuestion: integer('answers_per_question').notNull(),
+    updatedByUserId: uuid('updated_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    ...timestamps(),
+  },
+  (t) => [
+    check('course_exam_facts_question_count_check', sql`${t.questionCount} BETWEEN 1 AND 500`),
+    check('course_exam_facts_time_limit_check', sql`${t.timeLimitMinutes} BETWEEN 1 AND 600`),
+    check('course_exam_facts_pass_percent_check', sql`${t.passPercent} BETWEEN 1 AND 100`),
+    check('course_exam_facts_answers_check', sql`${t.answersPerQuestion} BETWEEN 2 AND 10`),
+  ],
+);

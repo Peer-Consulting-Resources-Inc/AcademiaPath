@@ -48,7 +48,7 @@ describe('AP-MAIL-01 upgrade from 0053 (PostgreSQL)', { skip: testServerUrl ? fa
   });
 
   it('adds the two types, the email channel, the switch (off) and an empty outbox; existing rows are unchanged', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 58);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 59);
     assert.deepEqual(await existing(), before0054);
     const types = await values('notification_type');
     assert.ok(types.includes('live_class') && types.includes('course_added'));
@@ -81,7 +81,7 @@ describe('AP-MAIL-01 upgrade from 0053 (PostgreSQL)', { skip: testServerUrl ? fa
     const outbox = await raw('SELECT * FROM email_outbox ORDER BY id');
     await migrate(database.db, { migrationsFolder });
     for (const statement of (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint')) await raw(statement);
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 58);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 59);
     assert.deepEqual(await raw('SELECT * FROM email_outbox ORDER BY id'), outbox);
     assert.deepEqual(await values('notification_channel'), ['in_app', 'email']);
   });
