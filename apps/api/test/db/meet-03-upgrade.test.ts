@@ -55,7 +55,7 @@ describe('AP-MEET-03 upgrade from 0054 (PostgreSQL)', { skip: testServerUrl ? fa
   });
 
   it('marks only the session with a Meet as a Google Meet session; nothing else changes', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 57);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 58);
     assert.deepEqual(await events(), eventsBefore);
     assert.deepEqual(await raw('SELECT event_id, course_id, platform FROM calendar_event_platforms'), [{ event_id: ids.meet, course_id: ids.course, platform: 'google_meet' }]);
     assert.deepEqual(await raw('SELECT * FROM live_class_settings'), [], 'no row: Google Meet, today\'s behaviour');
@@ -88,7 +88,7 @@ describe('AP-MEET-03 upgrade from 0054 (PostgreSQL)', { skip: testServerUrl ? fa
     const before = await raw('SELECT * FROM calendar_event_platforms ORDER BY event_id');
     await migrate(database.db, { migrationsFolder });
     for (const statement of (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint')) await raw(statement);
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 57);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 58);
     assert.deepEqual(await raw('SELECT * FROM calendar_event_platforms ORDER BY event_id'), before);
   });
 });

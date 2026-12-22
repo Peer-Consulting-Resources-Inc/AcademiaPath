@@ -10,6 +10,7 @@ import { canInCourse, type CourseAccess } from '../auth/authorization.js';
 import type { Database } from '../db/client.js';
 import { activities, calendarEventMeetSpaces, calendarEventPlatforms, calendarEvents, calendarEventTeamsMeetings, calendarEventUnits, sections, teachingSessionModeEnum } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
+import { hostsOf } from '../integrations/live-class/accounts.js';
 import { lockedSectionIds } from '../progress/model.js';
 import { recordingsOf, recordingsVisible, type RecordingView } from './recordings.js';
 
@@ -29,6 +30,8 @@ export type SessionView = {
   teamsMeeting: boolean;
   /** AP-MEET-03: the live-class platform the session was created with (null for older sessions). */
   platform: 'google_meet' | 'microsoft_teams' | 'zoom' | 'other' | null;
+  /** AP-MEET-04: the account that hosted its meeting was disconnected: nothing is updated or imported (staff only). */
+  linkOnly: boolean;
 };
 /** What one viewer may see in one course (derived from their course permissions). */
 export type SessionViewer = { hiddenUnits: boolean; unapprovedActivities: boolean; lockedSections: Set<string>; anyJoinUrl: boolean; anyRecordings: boolean };
@@ -162,6 +165,7 @@ export async function sessionViews(reader: Reader, rows: readonly EventRecord[],
       (row) => [row.eventId, row.platform as NonNullable<SessionView['platform']>],
     ),
   );
+  const hosts = await hostsOf(reader, sessions.map((row) => row.id));
   for (const row of sessions) {
     const viewer = viewerFor(row.courseId!);
     const activity = row.sessionActivityId ? activityById.get(row.sessionActivityId) : undefined;
@@ -184,6 +188,7 @@ export async function sessionViews(reader: Reader, rows: readonly EventRecord[],
       googleMeet: meetSpaces.has(row.id),
       teamsMeeting: teamsMeetings.has(row.id),
       platform: platforms.get(row.id) ?? null,
+      linkOnly: viewer.anyJoinUrl && hosts.get(row.id)?.kind === 'link_only',
     });
   }
   return result;

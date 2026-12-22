@@ -165,7 +165,7 @@ const en = {
         joinUrlInvalid: 'Enter a full https:// link, or leave it empty.',
         // AP-MEET-02
         autoMeet: 'Create Google Meet automatically',
-        autoMeetHint: 'When you save, AcademiaPath creates a Google Meet with the institution’s organizer account and uses its link as the classroom link.',
+        autoMeetHint: 'When you save, AcademiaPath creates a Google Meet and uses its link as the classroom link.',
         autoMeetUnavailable: {
           not_configured: 'Not configured on this server.',
           disconnected: 'An administrator must first connect a Google account (Administration › Integrations).',
@@ -178,7 +178,7 @@ const en = {
         platformLabel: 'Live class platform',
         platformNames: { google_meet: 'Google Meet', microsoft_teams: 'Microsoft Teams', zoom: 'Zoom', other: 'Other platform' },
         autoTeams: 'Create a Microsoft Teams meeting automatically',
-        autoTeamsHint: 'When you save, AcademiaPath creates a Teams meeting with the institution’s organizer account, with this title and time, and uses its link as the classroom link.',
+        autoTeamsHint: 'When you save, AcademiaPath creates a Teams meeting with this title and time, and uses its link as the classroom link.',
         autoTeamsUnavailable: {
           not_configured: 'Microsoft Teams is not set up on this server.',
           disconnected: 'An administrator must first connect a Microsoft account (Administration › Integrations).',
@@ -416,7 +416,7 @@ const es: CommunicationMessages = {
         numberRange: 'Ingresa un número de sesión entero de 1 a 999.',
         joinUrlInvalid: 'Ingresa un enlace completo con https://, o déjalo vacío.',
         autoMeet: 'Crear Google Meet automáticamente',
-        autoMeetHint: 'Al guardar, AcademiaPath crea un Google Meet con la cuenta organizadora de la institución y usa su enlace como enlace del aula.',
+        autoMeetHint: 'Al guardar, AcademiaPath crea un Google Meet y usa su enlace como enlace del aula.',
         autoMeetUnavailable: {
           not_configured: 'No configurado en este servidor.',
           disconnected: 'Primero un administrador debe conectar una cuenta de Google (Administración › Integraciones).',
@@ -428,7 +428,7 @@ const es: CommunicationMessages = {
         platformLabel: 'Plataforma de clases en vivo',
         platformNames: { google_meet: 'Google Meet', microsoft_teams: 'Microsoft Teams', zoom: 'Zoom', other: 'Otra plataforma' },
         autoTeams: 'Crear una reunión de Microsoft Teams automáticamente',
-        autoTeamsHint: 'Al guardar, AcademiaPath crea una reunión de Teams con la cuenta organizadora de la institución, con este título y horario, y usa su enlace como enlace del aula.',
+        autoTeamsHint: 'Al guardar, AcademiaPath crea una reunión de Teams con este título y horario, y usa su enlace como enlace del aula.',
         autoTeamsUnavailable: {
           not_configured: 'Microsoft Teams no está configurado en este servidor.',
           disconnected: 'Primero un administrador debe conectar una cuenta de Microsoft (Administración › Integraciones).',

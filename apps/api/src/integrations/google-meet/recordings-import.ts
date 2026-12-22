@@ -9,6 +9,8 @@
  * open the Drive file depends on the organizer account's Drive sharing (AcademiaPath changes no sharing).
  *
  * Opening a page never fails because of Google: errors are logged (without tokens) and the page shows what is stored.
+ *
+ * AP-MEET-04: everything is asked as the account that hosts the class; a link-only class has no more recordings here.
  */
 import { and, count, eq, inArray, isNull, lte, or } from 'drizzle-orm';
 import { recordAuditAs } from '../../audit.js';
@@ -16,7 +18,8 @@ import { MAX_RECORDINGS_PER_SESSION, notifyRecordingStudents, recordingsOf, type
 import { calendarEventMeetSpaces, calendarEvents, courses, sessionRecordings } from '../../db/schema/index.js';
 import { ApiProblem } from '../../http/errors.js';
 import { listConferenceRecords, listRecordings, type MeetRecording } from './google.js';
-import { loadConnection, requireMeetConfig, withAccessToken, type MeetContext } from './connection.js';
+import { accountKey, hostOf, hostsOf, linkOnly, SHARED, type AccountRef } from '../live-class/accounts.js';
+import { loadMeetAccount, requireMeetConfig, withAccessToken, type MeetContext } from './connection.js';
 
 type EventRecord = typeof calendarEvents.$inferSelect;
 type SpaceRecord = typeof calendarEventMeetSpaces.$inferSelect;
@@ -56,14 +59,14 @@ async function claim(ctx: MeetContext, eventId: string, now: Date, force: boolea
 }
 
 /** The generated recordings of every conference held in the space, oldest first (conferences listed until `deadline`). */
-async function generatedRecordings(ctx: MeetContext, space: SpaceRecord, deadline = Infinity): Promise<MeetRecording[]> {
+async function generatedRecordings(ctx: MeetContext, space: SpaceRecord, host: AccountRef, deadline = Infinity): Promise<MeetRecording[]> {
   const meet = requireMeetConfig(ctx);
-  const records = await withAccessToken(ctx, 'listing conference records', (token) => listConferenceRecords(meet, token, space.spaceName));
+  const records = await withAccessToken(ctx, 'listing conference records', (token) => listConferenceRecords(meet, token, space.spaceName), host);
   const found: MeetRecording[] = [];
   for (const record of records) {
     // On a page load, Google being slow never holds the page much longer: the rest waits for the next check.
     if (Date.now() > deadline) break;
-    const recordings = await withAccessToken(ctx, 'listing recordings', (token) => listRecordings(meet, token, record.name));
+    const recordings = await withAccessToken(ctx, 'listing recordings', (token) => listRecordings(meet, token, record.name), host);
     found.push(...recordings.filter((recording) => recording.state === 'FILE_GENERATED' && recording.exportUri));
   }
   return found.sort((a, b) => a.startTime.getTime() - b.startTime.getTime() || a.name.localeCompare(b.name));
@@ -131,21 +134,30 @@ export async function importOnVisit(ctx: MeetContext, events: readonly EventReco
     if (!due.length) return;
     const spaces = await ctx.db.select().from(calendarEventMeetSpaces).where(inArray(calendarEventMeetSpaces.eventId, due.map((event) => event.id)));
     if (!spaces.length) return;
-    const connection = await loadConnection(ctx);
-    if (connection?.status !== 'connected') return;
-    const byId = new Map(spaces.map((space) => [space.eventId, space]));
+    // Only classes whose account is connected.
+    const hosts = await hostsOf(ctx.db, spaces.map((space) => space.eventId));
+    const usable = new Map<string, boolean>();
+    const byId = new Map<string, { space: SpaceRecord; host: AccountRef }>();
+    for (const space of spaces) {
+      const host = hosts.get(space.eventId) ?? SHARED;
+      if (host.kind === 'link_only') continue;
+      const key = accountKey(host);
+      if (!usable.has(key)) usable.set(key, (await loadMeetAccount(ctx, host))?.status === 'connected');
+      if (usable.get(key)) byId.set(space.eventId, { space, host });
+    }
     const ordered = due.filter((event) => byId.has(event.id)).sort((a, b) => b.endsAt.getTime() - a.endsAt.getTime());
     const started = Date.now();
     for (const event of ordered.slice(0, MAX_SESSIONS_PER_VISIT)) {
       if (Date.now() - started > VISIT_BUDGET_MS) break;
-      if (!(await claim(ctx, event.id, now, false))) continue;
+      const { space, host } = byId.get(event.id)!;
+      if (!usable.get(accountKey(host)) || !(await claim(ctx, event.id, now, false))) continue;
       try {
-        const space = byId.get(event.id)!;
-        await store(ctx, event.id, space, await generatedRecordings(ctx, space, started + VISIT_BUDGET_MS));
+        await store(ctx, event.id, space, await generatedRecordings(ctx, space, host, started + VISIT_BUDGET_MS));
       } catch (error) {
         // Already logged without details when it came from Google; the next check is in 10 minutes.
         if (!(error instanceof ApiProblem)) ctx.log.warn({ err: error, googleMeet: { step: 'recording import', eventId: event.id } }, 'Google Meet: recording import failed');
-        if (error instanceof ApiProblem && error.code === 'MEET_RECONNECT_NEEDED') break;
+        // Its other classes are not asked for either; another account's are.
+        if (error instanceof ApiProblem && ['MEET_RECONNECT_NEEDED', 'MEETING_ACCOUNT_RECONNECT_NEEDED'].includes(error.code)) usable.set(accountKey(host), false);
       }
     }
   } catch (error) {
@@ -158,12 +170,14 @@ export async function checkNow(ctx: MeetContext, event: EventRecord): Promise<{ 
   requireMeetConfig(ctx);
   const [space] = await ctx.db.select().from(calendarEventMeetSpaces).where(eq(calendarEventMeetSpaces.eventId, event.id));
   if (!space) throw noSpace();
+  const host = await hostOf(ctx.db, event.id);
+  if (host.kind === 'link_only') throw linkOnly();
   const now = ctx.now();
   const listed = async () => (await recordingsOf(ctx.db, [event.id])).get(event.id) ?? [];
   const result = event.status === 'cancelled' ? 'window_closed' : phase(event, now);
   if (result !== 'checked') return { result, imported: 0, items: await listed() };
   await claim(ctx, event.id, now, true);
-  const imported = await store(ctx, event.id, space, await generatedRecordings(ctx, space));
+  const imported = await store(ctx, event.id, space, await generatedRecordings(ctx, space, host));
   return { result, imported, items: await listed() };
 }
 

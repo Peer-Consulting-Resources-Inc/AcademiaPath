@@ -4140,7 +4140,9 @@ export interface paths {
          *     `502 MEET_UNAVAILABLE` (Google failed or did not answer; nothing changed). Audited
          *     (`google_meet.space_created` and `calendar_event.updated`; never the link itself). AP-MEET-03: only for a
          *     session of the Google Meet platform (the one it was created with, else the current setting); otherwise
-         *     `409 PLATFORM_MISMATCH`.
+         *     `409 PLATFORM_MISMATCH`. AP-MEET-04: created on the caller's own connected account when they have one, else on
+         *     the institution's; the session remembers which account hosts it. `409 MEETING_ACCOUNT_RECONNECT_NEEDED` when
+         *     Google refused the caller's own grant (nothing changed; asking again uses the institution account).
          */
         post: operations["createSessionGoogleMeet"];
         delete?: never;
@@ -4169,7 +4171,10 @@ export interface paths {
          *     changes: `502`). Asking again returns the same meeting. Refusals: `409 TEAMS_NOT_CONFIGURED`,
          *     `409 TEAMS_NOT_CONNECTED`, `409 TEAMS_RECONNECT_NEEDED`, `409 EVENT_CANCELLED`, `409 TEAMS_JOIN_LINK_EXISTS`
          *     (a manual link is never replaced), `422 TEAMS_SESSION_REQUIRED` (live online teaching sessions only) and
-         *     `502 TEAMS_UNAVAILABLE`. Audited (`microsoft_teams.meeting_created` and `calendar_event.updated`).
+         *     `502 TEAMS_UNAVAILABLE`. Audited (`microsoft_teams.meeting_created` and `calendar_event.updated`). AP-MEET-04:
+         *     created on the caller's own connected account when they have one, else on the institution's; the session
+         *     remembers which account hosts it, and updates, cancellation and recordings use that account
+         *     (`409 MEETING_ACCOUNT_RECONNECT_NEEDED` when Microsoft refused the caller's own grant).
          */
         post: operations["createSessionTeamsMeeting"];
         delete?: never;
@@ -4201,7 +4206,9 @@ export interface paths {
          *     Microsoft Teams meeting is checked through Microsoft Graph instead (the meeting's recordings, keyed by their
          *     Graph id, opening through AcademiaPath); refusals `409 TEAMS_NOT_CONFIGURED`, `409 TEAMS_NOT_CONNECTED`,
          *     `409 TEAMS_RECONNECT_NEEDED`, `409 TEAMS_RECORDINGS_NOT_GRANTED`, `502 TEAMS_UNAVAILABLE`. Teams recordings are
-         *     also listed when staff (not students) open the session or the course's recordings.
+         *     also listed when staff (not students) open the session or the course's recordings. AP-MEET-04: asked as the
+         *     account that hosts the session; `409 MEETING_LINK_ONLY` when that was a person's own account that was
+         *     disconnected, `409 MEETING_ACCOUNT_RECONNECT_NEEDED` when it must be connected again.
          */
         post: operations["checkSessionRecordings"];
         delete?: never;
@@ -4398,7 +4405,8 @@ export interface paths {
         };
         /**
          * Whether Microsoft Teams meetings can be created
-         * @description AP-MEET-03. Any signed-in person. Only the status (no account details).
+         * @description AP-MEET-03. Any signed-in person. Only the status (no account details). AP-MEET-04: `connected` as well while
+         *     only the caller's own account is.
          */
         get: operations["getMicrosoftTeamsAvailability"];
         put?: never;
@@ -4451,12 +4459,155 @@ export interface paths {
          *     account of another tenant), `forbidden`, `signed_out` or `not_configured`. The code is exchanged with the
          *     request's PKCE verifier and redirect URI; the refresh token is stored sealed (AES-256-GCM, key from
          *     MEET_TOKEN_KEY). Code and state values are redacted from request logs. Audited (`microsoft_teams.connected`,
-         *     with the account email and granted scopes; never a token).
+         *     with the account email and granted scopes; never a token). AP-MEET-04: also serves people connecting their own
+         *     account (the state says so): the same checks, then `302` to `/meeting-account?microsoftTeams=<result>` with the
+         *     same results or `other_account` (another account of theirs is connected; it must be disconnected first), audited
+         *     as `meeting_account.connected`.
          */
         get: operations["microsoftTeamsCallback"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/meeting-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's own meeting accounts
+         * @description AP-MEET-04 "My meeting account". People who can schedule classes (`calendar.manage` in a course, or
+         *     administrators), and anyone who still has an account connected; others `403`. The current live-class platform,
+         *     whether an account can be connected for it, and the caller's own connected accounts (never a token) with the
+         *     upcoming classes each one hosts: they become link-only when it is disconnected.
+         */
+        get: operations["getMyMeetingAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/meeting-account/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start connecting the caller's own meeting account
+         * @description AP-MEET-04. People who can schedule classes. The authorization URL of the current live-class platform, with the
+         *     same callback, PKCE and single-use session-bound state as the institution connection (the state is marked as
+         *     personal) and only the scopes meetings need: Google `openid`, `email`, `meetings.space.created` and
+         *     `meetings.space.settings`; Microsoft `openid`, `email`, `offline_access`, `User.Read`,
+         *     `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All` and `Files.Read` (never `gmail.send` or
+         *     `Mail.Send`). A Microsoft account must belong to the configured tenant. `409 MEETING_ACCOUNT_NOT_USED` when the
+         *     platform uses a pasted link, `409 MEET_NOT_CONFIGURED` or `409 TEAMS_NOT_CONFIGURED` without the settings.
+         */
+        post: operations["connectMyMeetingAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/meeting-account/{platform}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect the caller's own meeting account
+         * @description AP-MEET-04. Only ever the caller's own account (`404` when they have none for the platform). Deletes the stored
+         *     tokens and gives the grant back to Google (best effort; Microsoft has no endpoint for it). Classes it hosts
+         *     keep their join links and become link-only: no automatic updates, cancellation or recordings, also after
+         *     connecting again. Audited (`meeting_account.disconnected`, with the account email).
+         */
+        delete: operations["disconnectMyMeetingAccount"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/meeting-account/overlap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the hosting account already hosts a class at that time
+         * @description AP-MEET-04. For the class form's warning (never a block): one account hosts one meeting at a time. `hostedOn`
+         *     is the account that hosts, or would host, the class: the caller's `own`, the institution's `shared`, `other`
+         *     (another person's own account) or null (none, or a class that is link-only). `overlaps` is true when a class
+         *     that is not cancelled overlaps the times on the same account; nothing about that class is returned.
+         *     People who can schedule classes; with `eventId`, those who manage that event's course (others `404`), and the
+         *     event itself is left out. `422 EVENT_TIME_INVALID` when the end is not after the start.
+         */
+        get: operations["checkMeetingAccountOverlap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/meeting-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * People's own meeting accounts (administrators)
+         * @description AP-MEET-04. Administrators only. Every connected personal account: person, platform, account email, when it was
+         *     connected and the upcoming classes it hosts. Never a token.
+         */
+        get: operations["listMeetingAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/meeting-accounts/{accountId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a person's meeting account (administrators)
+         * @description AP-MEET-04. Administrators only. Works like its owner's disconnect: the tokens are deleted, the grant is given
+         *     back to Google (best effort) and the classes it hosts become link-only. Audited (`meeting_account.revoked`, with
+         *     the account email and its owner).
+         */
+        delete: operations["revokeMeetingAccount"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4500,7 +4651,8 @@ export interface paths {
         /**
          * Whether Google Meets can be created
          * @description AP-MEET-02. Any signed-in person. Only the status (no account details): staff see the "Create Google Meet
-         *     automatically" option only when it is `connected`.
+         *     automatically" option only when it is `connected`. AP-MEET-04: `connected` as well while only the caller's own
+         *     account is.
          */
         get: operations["getGoogleMeetAvailability"];
         put?: never;
@@ -4557,7 +4709,10 @@ export interface paths {
          *     `forbidden` (no longer an administrator), `signed_out` or `not_configured`. The code is exchanged with the
          *     request's PKCE verifier and redirect URI; the refresh token is stored sealed (AES-256-GCM, key from
          *     MEET_TOKEN_KEY). Code and state values are redacted from request logs. Audited (`google_meet.connected`,
-         *     with the account email; never a token).
+         *     with the account email; never a token). AP-MEET-04: also serves people connecting their own account (the state
+         *     says so): the same checks, then `302` to `/meeting-account?googleMeet=<result>` with the same results or
+         *     `other_account` (another account of theirs is connected; it must be disconnected first), audited as
+         *     `meeting_account.connected`.
          */
         get: operations["googleMeetCallback"];
         put?: never;
@@ -9099,7 +9254,9 @@ export interface components {
          *     `recordings` is empty for callers without `calendar.viewAll` unless the session is published. AP-MEET-02:
          *     `googleMeet` says AcademiaPath created a Google Meet for the session. AP-MEET-03: `teamsMeeting` says it created a
          *     Microsoft Teams meeting; `platform` is the live-class platform the session was created with (null for sessions
-         *     created before AP-MEET-03 without a Meet: they follow the current setting).
+         *     created before AP-MEET-03 without a Meet: they follow the current setting). AP-MEET-04: `linkOnly` says the
+         *     personal account that hosted its meeting was disconnected, so nothing is updated or imported any more (always
+         *     false for callers without `calendar.viewAll`).
          */
         TeachingSession: {
             number: number;
@@ -9123,6 +9280,7 @@ export interface components {
             teamsMeeting: boolean;
             /** @enum {string|null} */
             platform: "google_meet" | "microsoft_teams" | "zoom" | "other" | null;
+            linkOnly: boolean;
         } | null;
         /** @description AP-MEET-02 "Check for recordings now". */
         SessionRecordingCheck: {
@@ -9156,6 +9314,85 @@ export interface components {
         };
         MicrosoftTeamsDisconnect: {
             disconnected: boolean;
+        };
+        /**
+         * @description AP-MEET-04. The live-class platforms a person can connect their own account for.
+         * @enum {string}
+         */
+        MeetingAccountPlatform: "google_meet" | "microsoft_teams";
+        HostedClass: {
+            /** Format: uuid */
+            eventId: string;
+            title: string;
+            /** Format: date-time */
+            startsAt: string;
+            timeZone: string;
+            course: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                title: string;
+            };
+        };
+        MeetingAccount: {
+            platform: components["schemas"]["MeetingAccountPlatform"];
+            /**
+             * @description `reconnect_needed`: the provider refused the stored grant until its owner connects again.
+             * @enum {string}
+             */
+            status: "connected" | "reconnect_needed";
+            accountEmail: string;
+            /** Format: date-time */
+            connectedAt: string;
+            /** @description Recordings of its meetings can be listed. */
+            recordings: boolean;
+            upcomingCount: number;
+            /** @description The next ones, soonest first (at most 50; `upcomingCount` counts them all). */
+            upcomingClasses: components["schemas"]["HostedClass"][];
+        };
+        MyMeetingAccount: {
+            platform: components["schemas"]["LivePlatform"];
+            /** @description The caller can schedule classes and the current platform takes accounts and is set up. */
+            canConnect: boolean;
+            accounts: components["schemas"]["MeetingAccount"][];
+        };
+        MeetingAccountConnect: {
+            authorizationUrl: string;
+        };
+        MeetingAccountRemoved: {
+            /** @description Upcoming classes that keep their join link but are link-only from now on. */
+            linkOnlyClasses: number;
+        };
+        MeetingAccountOverlap: {
+            /** @enum {string|null} */
+            hostedOn: "own" | "shared" | "other" | null;
+            overlaps: boolean;
+        };
+        MeetingAccountList: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                person: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    email: string;
+                };
+                platform: components["schemas"]["MeetingAccountPlatform"];
+                /**
+                 * @description `reconnect_needed`: the provider refused the stored grant until its owner connects again.
+                 * @enum {string}
+                 */
+                status: "connected" | "reconnect_needed";
+                accountEmail: string;
+                /** Format: date-time */
+                connectedAt: string;
+                /** @description Recordings of its meetings can be listed. */
+                recordings: boolean;
+                upcomingCount: number;
+                /** @description The next ones, soonest first (at most 50; `upcomingCount` counts them all). */
+                upcomingClasses: components["schemas"]["HostedClass"][];
+            }[];
         };
         /** @enum {string} */
         LivePlatform: "google_meet" | "microsoft_teams" | "zoom" | "other";
@@ -9801,7 +10038,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "meeting_account.connected" | "meeting_account.disconnected" | "meeting_account.revoked" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -11279,7 +11516,8 @@ export interface components {
          *     class recording rule: `RECORDING_LIMIT` (at most 10 per session); or a rubric template rule:
          *     `RUBRIC_TEMPLATE_LIMIT` (at most 200 per course and 200 shared templates); or a Google Meet rule (AP-MEET-02):
          *     `MEET_NOT_CONFIGURED`, `MEET_NOT_CONNECTED`, `MEET_RECONNECT_NEEDED`, `MEET_JOIN_LINK_EXISTS`,
-         *     `MEET_NO_SPACE`.
+         *     `MEET_NO_SPACE`; or a meeting-account rule (AP-MEET-04): `MEETING_ACCOUNT_NOT_USED`,
+         *     `MEETING_ACCOUNT_RECONNECT_NEEDED`, `MEETING_LINK_ONLY`.
          */
         Conflict: {
             headers: {
@@ -17681,12 +17919,160 @@ export interface operations {
             /** @description Redirect to the Integrations page with the result. */
             302: {
                 headers: {
-                    /** @description /admin/integrations?microsoftTeams=<result> */
+                    /** @description /admin/integrations?microsoftTeams=<result> or /meeting-account?microsoftTeams=<result> */
                     Location?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+        };
+    };
+    getMyMeetingAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyMeetingAccount"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    connectMyMeetingAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open this URL in the browser. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingAccountConnect"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    disconnectMyMeetingAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                platform: components["schemas"]["MeetingAccountPlatform"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingAccountRemoved"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    checkMeetingAccountOverlap: {
+        parameters: {
+            query: {
+                startsAt: string;
+                endsAt: string;
+                eventId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingAccountOverlap"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    listMeetingAccounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingAccountList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    revokeMeetingAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingAccountRemoved"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getLiveClassPlatform: {

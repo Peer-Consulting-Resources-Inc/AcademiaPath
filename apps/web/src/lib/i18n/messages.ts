@@ -19,6 +19,7 @@ import { tutor } from './catalog/tutor';
 import { progress } from './catalog/progress';
 import { atRisk } from './catalog/atRisk';
 import { integrations } from './catalog/integrations';
+import { meetingAccount } from './catalog/meetingAccount';
 import { auditLog } from './catalog/auditLog';
 import { resources } from './catalog/resources';
 import { assessment } from './catalog/assessment';
@@ -141,6 +142,7 @@ const en = {
     globalNav: 'Global navigation',
     accountMenu: (name: string) => `Account menu: ${name}`,
     notificationPreferences: 'Notification preferences',
+    meetingAccount: 'My meeting account',
     courseHome: 'Course home',
     liveClasses: 'Live classes',
     discussion: 'Discussion',
@@ -372,6 +374,7 @@ const en = {
   progress: progress.en,
   atRisk: atRisk.en,
   integrations: integrations.en,
+  meetingAccount: meetingAccount.en,
   auditLog: auditLog.en,
   resources: resources.en,
   assessment: assessment.en,
@@ -719,6 +722,7 @@ const es: Messages = {
     globalNav: 'Navegación general',
     accountMenu: (name: string) => `Menú de la cuenta: ${name}`,
     notificationPreferences: 'Preferencias de notificación',
+    meetingAccount: 'Mi cuenta de reuniones',
     courseHome: 'Inicio del curso',
     liveClasses: 'Clases en vivo',
     discussion: 'Comunicación',
@@ -949,6 +953,7 @@ const es: Messages = {
   progress: progress.es,
   atRisk: atRisk.es,
   integrations: integrations.es,
+  meetingAccount: meetingAccount.es,
   auditLog: auditLog.es,
   resources: resources.es,
   assessment: assessment.es,

@@ -123,7 +123,7 @@ const recordingView = {
 } as const;
 const sessionView = {
   type: ['object', 'null'],
-  required: ['number', 'deliveryMode', 'joinUrl', 'units', 'activity', 'recordings', 'googleMeet', 'teamsMeeting', 'platform'],
+  required: ['number', 'deliveryMode', 'joinUrl', 'units', 'activity', 'recordings', 'googleMeet', 'teamsMeeting', 'platform', 'linkOnly'],
   additionalProperties: false,
   properties: {
     number: { type: 'integer' },
@@ -143,6 +143,8 @@ const sessionView = {
     teamsMeeting: { type: 'boolean' },
     /** AP-MEET-03: the live-class platform the session was created with (null for older sessions). */
     platform: { type: ['string', 'null'], enum: ['google_meet', 'microsoft_teams', 'zoom', 'other', null] },
+    /** AP-MEET-04: the account that hosted its meeting was disconnected: nothing is updated or imported (staff only). */
+    linkOnly: { type: 'boolean' },
   },
 } as const;
 

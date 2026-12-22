@@ -21,6 +21,8 @@ export const SCOPE_FILES = 'Files.Read';
 /** AP-MAIL-02: send notification email as the connected account (optional: Teams works without it). Cannot read mail. */
 export const SCOPE_MAIL_SEND = 'Mail.Send';
 export const REQUESTED_SCOPES = ['openid', 'email', 'offline_access', 'User.Read', SCOPE_MEETINGS, SCOPE_RECORDINGS, SCOPE_FILES, SCOPE_MAIL_SEND] as const;
+/** AP-MEET-04: what a person's own account is asked for: meetings and their recordings only, never email. */
+export const PERSONAL_SCOPES = ['openid', 'email', 'offline_access', 'User.Read', SCOPE_MEETINGS, SCOPE_RECORDINGS, SCOPE_FILES] as const;
 const GRAPH_RESOURCE = 'https://graph.microsoft.com/';
 const MAX_PAGES = 5;
 
@@ -111,8 +113,8 @@ function readGrant(status: number, body: Json | null): TokenGrant {
   };
 }
 
-/** Exchanges an authorization code (with its PKCE verifier and the redirect URI it was issued for). */
-export async function exchangeCode(config: MicrosoftTeamsConfig, values: { code: string; codeVerifier: string; redirectUri: string }): Promise<TokenGrant> {
+/** Exchanges an authorization code (with its PKCE verifier, the redirect URI and the scopes it was issued for). */
+export async function exchangeCode(config: MicrosoftTeamsConfig, values: { code: string; codeVerifier: string; redirectUri: string }, scopes: readonly string[] = REQUESTED_SCOPES): Promise<TokenGrant> {
   const { status, body } = await call(
     config,
     config.endpoints.token,
@@ -123,18 +125,18 @@ export async function exchangeCode(config: MicrosoftTeamsConfig, values: { code:
       code: values.code,
       code_verifier: values.codeVerifier,
       redirect_uri: values.redirectUri,
-      scope: REQUESTED_SCOPES.join(' '),
+      scope: scopes.join(' '),
     }),
   );
   return readGrant(status, body);
 }
 
 /** A new access token (and possibly a new refresh token); `invalid_grant` means the grant is gone (reconnect needed). */
-export async function refreshAccessToken(config: MicrosoftTeamsConfig, refreshToken: string): Promise<TokenGrant> {
+export async function refreshAccessToken(config: MicrosoftTeamsConfig, refreshToken: string, scopes: readonly string[] = REQUESTED_SCOPES): Promise<TokenGrant> {
   const { status, body } = await call(
     config,
     config.endpoints.token,
-    form({ client_id: config.clientId, client_secret: config.clientSecret, grant_type: 'refresh_token', refresh_token: refreshToken, scope: REQUESTED_SCOPES.join(' ') }),
+    form({ client_id: config.clientId, client_secret: config.clientSecret, grant_type: 'refresh_token', refresh_token: refreshToken, scope: scopes.join(' ') }),
   );
   return readGrant(status, body);
 }

@@ -10,6 +10,9 @@
  *
  * The platform: every signed-in person reads it (the class form follows it); administrators choose it (audited). A
  * platform that needs a connection can only be chosen while it is connected.
+ *
+ * AP-MEET-04: the callback also serves people connecting their own account (the state says so; meeting-accounts.ts), and
+ * the availability is the caller's: connected as well while only their own account is.
  */
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit, recordAuditAs } from '../audit.js';
@@ -19,10 +22,12 @@ import { findActiveSession } from '../auth/sessions.js';
 import { isWellFormedSessionToken } from '../auth/tokens.js';
 import { clientAddress } from '../http/client-address.js';
 import { ApiProblem } from '../http/errors.js';
+import { isPersonalState } from '../integrations/live-class/accounts.js';
 import { currentPlatform, LIVE_PLATFORMS, savePlatform, type LivePlatform } from '../integrations/live-class/provider.js';
 import { PROVIDERS } from '../integrations/live-class/registry.js';
 import { loadTeamsConnection, requireTeamsConfig, teamsRecordingsGranted, teamsRedirectUris, teamsStatusOf } from '../integrations/microsoft-teams/connection.js';
 import { microsoftTeamsProvider } from '../integrations/microsoft-teams/provider.js';
+import { finishPersonalConnection, meetingAvailability } from './meeting-accounts.js';
 import { livePlatformInputSchema, livePlatformSchema, teamsAvailabilitySchema, teamsConnectSchema, teamsDisconnectSchema, teamsIntegrationSchema } from './microsoft-teams-schemas.js';
 
 /** The audit records' entities: the Teams integration and the platform setting (fixed ids). */
@@ -49,8 +54,8 @@ export const microsoftTeamsRoutes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  app.get('/integrations/microsoft-teams/availability', { preValidation: [app.requireAuth], schema: { response: { 200: teamsAvailabilitySchema } } }, async () => ({
-    status: await microsoftTeamsProvider.status(app),
+  app.get('/integrations/microsoft-teams/availability', { preValidation: [app.requireAuth], schema: { response: { 200: teamsAvailabilitySchema } } }, async (request) => ({
+    status: await meetingAvailability(app, getAuth(request).user.id, 'microsoft_teams'),
   }));
 
   app.post('/integrations/microsoft-teams/connect', { ...adminWrite, schema: { response: { 200: teamsConnectSchema } } }, async (request) => {
@@ -64,6 +69,7 @@ export const microsoftTeamsRoutes: FastifyPluginAsync = async (app) => {
   app.get<{ Querystring: Record<string, unknown> }>('/integrations/microsoft-teams/callback', async (request, reply) => {
     const token = request.cookies[config.session.cookieName];
     const session = token && isWellFormedSessionToken(token) ? await findActiveSession(db, token) : null;
+    if (isPersonalState(request.query.state)) return finishPersonalConnection(app, request, reply, 'microsoft_teams', session);
     const who = session ? { userId: session.user.id, sessionId: session.sessionId, isAdministrator: isAdministrator(session.user) } : null;
     const outcome = await microsoftTeamsProvider.completeAuthorization(app, who, request.query);
     if (outcome.result === 'connected' && outcome.audit && who) {

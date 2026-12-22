@@ -8,8 +8,9 @@ import { eq, inArray } from 'drizzle-orm';
 import { recordAudit } from '../../audit.js';
 import { calendarEventMeetSpaces } from '../../db/schema/index.js';
 import { ApiProblem } from '../../http/errors.js';
+import { accountForNewMeeting, recordHost } from '../live-class/accounts.js';
 import type { LiveClassProvider } from '../live-class/provider.js';
-import { canAutoRecord, completeAuthorization, disconnect, loadConnection, requireMeetConfig, startAuthorization, statusOf, withAccessToken } from './connection.js';
+import { canAutoRecord, completeAuthorization, completePersonalAuthorization, disconnect, forgetPersonalAccount, loadConnection, requireMeetConfig, startAuthorization, statusOf, withAccessToken } from './connection.js';
 import { createSpace } from './google.js';
 import { checkNow, importOnVisit } from './recordings-import.js';
 
@@ -20,7 +21,7 @@ export const googleMeetProvider: LiveClassProvider = {
 
   status: async (ctx) => statusOf(ctx, ctx.config.googleMeet ? await loadConnection(ctx) : null),
 
-  startAuthorization: (ctx, who) => startAuthorization(ctx, who),
+  startAuthorization: (ctx, who, personal) => startAuthorization(ctx, who, personal),
 
   async completeAuthorization(ctx, who, query) {
     const outcome = await completeAuthorization(ctx, who, query);
@@ -43,6 +44,11 @@ export const googleMeetProvider: LiveClassProvider = {
     };
   },
 
+  completePersonal: (ctx, who, query) => completePersonalAuthorization(ctx, who, query),
+  forgetPersonal: async (ctx, removed) => void (await forgetPersonalAccount(ctx, removed)),
+  // A Meet's conferences and recordings are read with the permission that creates it.
+  recordingsAllowed: () => true,
+
   async meetingsOf(reader, eventIds) {
     if (!eventIds.length) return new Set();
     const rows = await reader.select({ eventId: calendarEventMeetSpaces.eventId }).from(calendarEventMeetSpaces).where(inArray(calendarEventMeetSpaces.eventId, [...eventIds]));
@@ -52,6 +58,7 @@ export const googleMeetProvider: LiveClassProvider = {
   /**
    * AP-MEET-02: creates a Google Meet for a live online teaching session (one Meet space) and makes its meeting URI the
    * classroom link. A manual link is never replaced; asking again returns the same meeting without creating another.
+   * AP-MEET-04: on the person's own account when they connected one; the class remembers which account hosts it.
    */
   async createMeeting(ctx, tx, row, by) {
     const meet = requireMeetConfig(ctx);
@@ -63,8 +70,13 @@ export const googleMeetProvider: LiveClassProvider = {
     if (existing && row.joinUrl === existing.meetingUri) return null;
     if (row.joinUrl) throw new ApiProblem(409, 'MEET_JOIN_LINK_EXISTS', 'This session already has a classroom link. Remove it first to create a Google Meet.');
     if (existing) return { joinUrl: existing.meetingUri };
-    const space = await withAccessToken(ctx, 'creating a meeting space', (token, connection) =>
-      createSpace(meet, token, { accessType: meet.accessType, autoRecording: canAutoRecord(connection) }).then((created) => ({ ...created, autoRecording: canAutoRecord(connection) })),
+    const account = await accountForNewMeeting(tx, by.userId, 'google_meet');
+    const space = await withAccessToken(
+      ctx,
+      'creating a meeting space',
+      (token, used) =>
+        createSpace(meet, token, { accessType: meet.accessType, autoRecording: canAutoRecord(used) }).then((created) => ({ ...created, autoRecording: canAutoRecord(used), subject: used.accountSubject })),
+      account,
     );
     await tx.insert(calendarEventMeetSpaces).values({
       eventId: row.id,
@@ -76,12 +88,13 @@ export const googleMeetProvider: LiveClassProvider = {
       createdByUserId: by.userId,
       createdAt: by.at,
     });
+    await recordHost(tx, row, 'google_meet', account, space.subject);
     await recordAudit(tx, by.request, {
       action: 'google_meet.space_created',
       entityType: 'calendar_event',
       entityId: row.id,
       before: null,
-      after: { accessType: meet.accessType, autoRecording: space.autoRecording },
+      after: { accessType: meet.accessType, autoRecording: space.autoRecording, ...(account.kind === 'personal' ? { ownAccount: true } : {}) },
     });
     return { joinUrl: space.meetingUri };
   },

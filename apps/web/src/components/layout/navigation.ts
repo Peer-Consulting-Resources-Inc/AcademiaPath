@@ -77,6 +77,8 @@ export function buildTopBar(
       { href: '/certificates', label: t.nav.myCertificates },
       // AP-028: the student groups the person belongs to (the page explains when there are none).
       ...([...roleByCourse.values()].includes('student') ? [{ href: '/groups', label: t.nav.myGroups }] : []),
+      // AP-MEET-04: the person's own account for live classes, for those who can schedule them.
+      ...(isAdmin || [...roleByCourse.values()].includes('instructor') ? [{ href: '/meeting-account', label: t.nav.meetingAccount }] : []),
       { href: '/notifications/preferences', label: t.nav.notificationPreferences },
       ...(managesPrograms && !isAdmin ? [{ href: '/academic', label: t.nav.academicManagement }] : []),
     ],

@@ -122,7 +122,8 @@ describe('navigation (AP-UI-02)', () => {
     assert.deepEqual(student.links.map((i) => [i.label, i.href]), [[t.home, '/dashboard'], [t.myCourses, '/courses'], [t.calendar, '/calendar']]);
     assert.deepEqual(student.icons.map((i) => [i.label, i.href, i.badge]), [[t.messages, '/messages', 'messages'], [t.notifications, '/notifications', 'notifications']]);
     assert.deepEqual(student.profile.map((i) => i.href), ['/certificates', '/groups', '/notifications/preferences']);
-    assert.deepEqual(build('en', CASES[1]!).top.profile.map((i) => i.href), ['/certificates', '/notifications/preferences'], 'My groups for students only');
+    assert.deepEqual(build('en', CASES[1]!).top.profile.map((i) => i.href), ['/certificates', '/meeting-account', '/notifications/preferences'], 'My groups for students only; My meeting account (AP-MEET-04) for who schedules classes');
+    assert.deepEqual(CASES.filter((k) => build('en', k).top.profile.some((i) => i.href === '/meeting-account')), CASES.filter((k) => k.role === 'instructor' || k.systemRole === 'administrator'));
     assert.deepEqual(build('en', CASES[6]!).top.profile.map((i) => i.href), ['/certificates', '/groups', '/notifications/preferences', '/academic'], 'Academic management for program managers');
     assert.ok(!build('en', CASES[4]!).top.profile.some((i) => i.href === '/academic'), 'administrators use the administration menu');
   });
@@ -140,12 +141,12 @@ describe('navigation (AP-UI-02)', () => {
     });
   }
 
-  it('every role reaches exactly the pages it reached before (plus notification preferences, and the administration pages added since)', () => {
+  it('every role reaches exactly the pages it reached before (plus notification preferences, My meeting account for who schedules classes, and the administration pages added since)', () => {
     for (const k of CASES) {
       const { top, sections, tabs } = build('en', k);
       const reachable = new Set([...top.links, ...top.icons, ...top.profile, ...sections.flatMap((s) => s.items), ...tabs].map((i) => norm(i.href)));
       for (const href of IN_PAGE) if (BEFORE[k.name]!.hrefs.includes(href)) reachable.add(href);
-      const expected = new Set([...BEFORE[k.name]!.hrefs, '/notifications/preferences', ...(k.systemRole === 'administrator' ? ADDED_ADMIN : [])]);
+      const expected = new Set([...BEFORE[k.name]!.hrefs, '/notifications/preferences', ...(k.role === 'instructor' || k.systemRole === 'administrator' ? ['/meeting-account'] : []), ...(k.systemRole === 'administrator' ? ADDED_ADMIN : [])]);
       assert.deepEqual([...reachable].sort(), [...expected].sort(), k.name);
       assert.equal(new Set(BEFORE[k.name]!.hrefs).size, BEFORE[k.name]!.count, `${k.name}: snapshot`);
     }
