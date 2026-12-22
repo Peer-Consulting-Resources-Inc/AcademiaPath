@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNo
 import { contentAbilities } from '@/components/content/contentDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useLocalizedState } from '@/components/i18n/useLocalizedState';
+import { HostNotice } from '@/components/meetings/HostNotice';
 import { RequireAuth } from '@/components/session/RequireAuth';
 import { useSession } from '@/components/session/SessionProvider';
 import { useWorkspace } from '@/components/session/WorkspaceProvider';
@@ -803,7 +804,11 @@ function RecordingsManager({ event, onChanged }: { event: CalendarEvent; onChang
               ))}
             </ol>
           ) : null}
-          {(event.session?.googleMeet || event.session?.teamsMeeting) && event.status !== 'cancelled' ? (
+          {event.session?.linkOnly && event.status !== 'cancelled' ? (
+            <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600" data-link-only>
+              {t.meetingAccount.form.linkOnly}
+            </p>
+          ) : (event.session?.googleMeet || event.session?.teamsMeeting) && event.status !== 'cancelled' ? (
             <div className="space-y-2 rounded-lg bg-slate-50 p-3" {...(event.session?.teamsMeeting ? { 'data-teams-recordings': '' } : { 'data-meet-recordings': '' })}>
               <p className="text-xs text-slate-600">{event.session?.teamsMeeting ? s.teamsRecordingsHelp : s.meetRecordingsHelp}</p>
               <Button
@@ -969,6 +974,12 @@ function EventForm({
   const [autoTeams, setAutoTeams] = useState(true);
   const teamsOffered = Boolean(courseId) && isSession && mode === 'live_online' && platform === 'microsoft_teams' && !event?.session?.teamsMeeting && teamsStatus !== null;
   const useTeams = teamsOffered && autoTeams && teamsStatus === 'connected';
+  // AP-MEET-04: the account that hosts the class, and whether it already hosts another one at that time.
+  const linkOnly = Boolean(event?.session?.linkOnly);
+  const hasMeeting = isSession && mode === 'live_online' && !linkOnly && Boolean(event?.session?.googleMeet || event?.session?.teamsMeeting);
+  const hosting = (useMeet || useTeams || hasMeeting) && event?.status !== 'cancelled' && !allDay && Boolean(startDate && startTime && endDate && endTime) && Boolean(event || title.trim());
+  const hostedFrom = hosting ? wallTimeToInstant(startDate, startTime, zone) : '';
+  const hostedUntil = hosting ? wallTimeToInstant(endDate, endTime, zone) : '';
   const joinLabel = platform === 'zoom' ? sf.joinUrlZoom : platform === 'other' ? sf.joinUrlOther : sf.joinUrl;
   const joinHint = platform === 'zoom' || platform === 'other' ? sf.joinUrlPlatformHint : sf.joinUrlHint;
   const sessionField = (): CalendarEventInput['session'] | 'invalid-number' | 'invalid-url' | undefined => {
@@ -1137,13 +1148,15 @@ function EventForm({
               ) : useMeet || useTeams ? null : (
                 <TextField id={`${prefix}-session-join`} inputMode="url" label={joinLabel} hint={joinHint} maxLength={2000} value={joinUrl} onChange={(e) => setJoinUrl(e.target.value)} />
               )}
-              {event?.session?.googleMeet ? <p className="text-xs text-slate-500">{sf.meetManaged}</p> : null}
-              {event?.session?.teamsMeeting ? <p className="text-xs text-slate-500">{sf.teamsManaged}</p> : null}
+              {linkOnly ? <p className="text-xs text-slate-500">{t.meetingAccount.form.linkOnly}</p> : null}
+              {event?.session?.googleMeet && !linkOnly ? <p className="text-xs text-slate-500">{sf.meetManaged}</p> : null}
+              {event?.session?.teamsMeeting && !linkOnly ? <p className="text-xs text-slate-500">{sf.teamsManaged}</p> : null}
               {setting !== null || event?.session?.platform ? (
                 <p className="text-xs text-slate-500" data-live-platform={platform}>
                   {sf.platformLabel}: {sf.platformNames[platform]}
                 </p>
               ) : null}
+              {hosting && Date.parse(hostedUntil) > Date.parse(hostedFrom) ? <HostNotice startsAt={hostedFrom} endsAt={hostedUntil} eventId={event?.id} /> : null}
               {options.status === 'ready' ? (
                 <>
                   <fieldset className="space-y-2">

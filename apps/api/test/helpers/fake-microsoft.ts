@@ -39,7 +39,7 @@ export type FakeMsEndpoint =
 /** A message sendMail accepted, as the fake recorded it (never delivered). */
 export type FakeMsEmail = { from: string; to: string[]; bcc: string[]; cc: string[]; subject: string; contentType: string; content: string; saveToSentItems: unknown };
 export type FakeMsFailure = { status: number; body?: unknown } | 'hang';
-type Grant = { redirectUri: string; challenge: string; scopes: string[]; email: string; oid: string; tid: string; used: boolean };
+type Grant = { redirectUri: string; challenge: string; requested: string[]; scopes: string[]; email: string; oid: string; tid: string; used: boolean };
 type Meeting = { id: string; owner: string; subject: string; startDateTime: string; endDateTime: string; joinWebUrl: string; deleted: boolean };
 type Recording = { id: string; meetingId: string; createdDateTime: string; endDateTime: string; content: 'redirect' | 'bytes' };
 type DriveFile = { id: string; owner: string; name: string; createdDateTime: string; mimeType: string };
@@ -67,7 +67,7 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
   const now = options.now ?? (() => new Date());
   const lifetime = options.accessTokenSeconds ?? 3599;
   const grants = new Map<string, Grant>();
-  const refreshTokens = new Map<string, { scopes: string[]; oid: string; revoked: boolean }>();
+  const refreshTokens = new Map<string, { requested: string[]; scopes: string[]; oid: string; revoked: boolean }>();
   const accessTokens = new Map<string, { scopes: string[]; oid: string; expiresAt: number; revoked: boolean }>();
   const meetings = new Map<string, Meeting>();
   const recordings: Recording[] = [];
@@ -120,12 +120,15 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     accessTokens.set(token, { oid, scopes, expiresAt: now().getTime() + lifetime * 1000, revoked: false });
     return token;
   };
-  const issueRefresh = (oid: string, scopes: string[]) => {
+  const issueRefresh = (oid: string, requested: string[], scopes: string[]) => {
     const token = `0.fake-refresh-${random(48)}`;
     secrets.add(token);
-    refreshTokens.set(token, { oid, scopes, revoked: false });
+    refreshTokens.set(token, { oid, requested, scopes, revoked: false });
     return token;
   };
+  /** The token endpoint gives only what the consent page asked for: anything else was never consented to. */
+  const consented = (form: URLSearchParams, requested: string[]) => (form.get('scope') ?? '').split(' ').every((scope) => !scope || requested.includes(scope));
+  const NOT_CONSENTED = { error: 'invalid_grant', error_description: 'AADSTS65001: The user or administrator has not consented to use the application.' };
   const idToken = (grant: Pick<Grant, 'email' | 'oid' | 'tid'>) => {
     const iat = Math.floor(now().getTime() / 1000);
     const payload = { aud: options.clientId, iss: `https://login.microsoftonline.com/${grant.tid}/v2.0`, iat, nbf: iat, exp: iat + 3600, tid: grant.tid, oid: grant.oid, email: grant.email, preferred_username: grant.email, ver: '2.0' };
@@ -155,7 +158,7 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     const code = `0.fake-code-${random(30)}`;
     secrets.add(code);
     const scopes = consent.grantedScopes ?? requested;
-    grants.set(code, { redirectUri, challenge, scopes, email: consent.email, oid: consent.oid, tid: consent.tenantId, used: false });
+    grants.set(code, { redirectUri, challenge, requested, scopes, email: consent.email, oid: consent.oid, tid: consent.tenantId, used: false });
     accounts.set(consent.oid, consent.email);
     const allow = new URL(redirectUri);
     allow.searchParams.set('code', code);
@@ -192,7 +195,8 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
       grant.used = true;
       if (form.get('redirect_uri') !== grant.redirectUri) return json(response, 400, { error: 'invalid_grant', error_description: 'AADSTS50011: redirect_uri mismatch.' });
       if (createHash('sha256').update(verifier).digest('base64url') !== grant.challenge) return json(response, 400, { error: 'invalid_grant', error_description: 'AADSTS501481: The code verifier does not match.' });
-      const refreshToken = grant.scopes.includes('offline_access') ? issueRefresh(grant.oid, grant.scopes) : null;
+      if (!consented(form, grant.requested)) return json(response, 400, NOT_CONSENTED);
+      const refreshToken = grant.scopes.includes('offline_access') ? issueRefresh(grant.oid, grant.requested, grant.scopes) : null;
       return json(response, 200, {
         token_type: 'Bearer',
         scope: reported(grant.scopes),
@@ -207,7 +211,8 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
       const old = form.get('refresh_token') ?? '';
       const found = refreshTokens.get(old);
       if (!found || found.revoked) return json(response, 400, { error: 'invalid_grant', error_description: 'AADSTS700082: The refresh token has expired or been revoked.' });
-      return json(response, 200, { token_type: 'Bearer', scope: reported(found.scopes), expires_in: lifetime, access_token: issueAccess(found.oid, found.scopes), refresh_token: issueRefresh(found.oid, found.scopes) });
+      if (!consented(form, found.requested)) return json(response, 400, NOT_CONSENTED);
+      return json(response, 200, { token_type: 'Bearer', scope: reported(found.scopes), expires_in: lifetime, access_token: issueAccess(found.oid, found.scopes), refresh_token: issueRefresh(found.oid, found.requested, found.scopes) });
     }
     return json(response, 400, { error: 'unsupported_grant_type' });
   }
@@ -362,6 +367,8 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
   }
 
   async function control(url: URL, request: IncomingMessage, response: ServerResponse) {
+    // Which account signs in on the consent page from now on.
+    if (url.pathname === '/__fake/consent' && request.method === 'POST') return json(response, 200, Object.assign(consent, JSON.parse(await readBody(request))));
     if (url.pathname === '/__fake/meetings' && request.method === 'GET') return json(response, 200, { meetings: [...meetings.values()] });
     if (url.pathname === '/__fake/calls' && request.method === 'GET') return json(response, 200, { calls });
     if (url.pathname === '/__fake/emails' && request.method === 'GET') return json(response, 200, { emails: emails.map(({ content: _content, ...email }) => email) });

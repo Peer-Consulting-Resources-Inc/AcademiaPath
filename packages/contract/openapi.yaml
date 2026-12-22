@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.63.0
+  version: 0.64.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -318,7 +318,8 @@ tags:
       and Microsoft Teams through Microsoft Graph (inert until MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET,
       MICROSOFT_TENANT_ID and MEET_TOKEN_KEY are set and an account is connected); AP-MAIL-02 email notifications
       sent from that Microsoft 365 account instead (Graph sendMail, inert until it grants Mail.Send), with an
-      administrator's "Send from" choice when both accounts can send
+      administrator's "Send from" choice when both accounts can send; AP-MEET-04 people who schedule classes can
+      host them on their own Google or Microsoft account (meeting scopes only, never email)
 paths:
   /api/v1/health:
     get:
@@ -7631,7 +7632,9 @@ paths:
         `502 MEET_UNAVAILABLE` (Google failed or did not answer; nothing changed). Audited
         (`google_meet.space_created` and `calendar_event.updated`; never the link itself). AP-MEET-03: only for a
         session of the Google Meet platform (the one it was created with, else the current setting); otherwise
-        `409 PLATFORM_MISMATCH`.
+        `409 PLATFORM_MISMATCH`. AP-MEET-04: created on the caller's own connected account when they have one, else on
+        the institution's; the session remembers which account hosts it. `409 MEETING_ACCOUNT_RECONNECT_NEEDED` when
+        Google refused the caller's own grant (nothing changed; asking again uses the institution account).
       tags: [Calendar, Integrations]
       security:
         - sessionCookie: []
@@ -7671,7 +7674,10 @@ paths:
         changes: `502`). Asking again returns the same meeting. Refusals: `409 TEAMS_NOT_CONFIGURED`,
         `409 TEAMS_NOT_CONNECTED`, `409 TEAMS_RECONNECT_NEEDED`, `409 EVENT_CANCELLED`, `409 TEAMS_JOIN_LINK_EXISTS`
         (a manual link is never replaced), `422 TEAMS_SESSION_REQUIRED` (live online teaching sessions only) and
-        `502 TEAMS_UNAVAILABLE`. Audited (`microsoft_teams.meeting_created` and `calendar_event.updated`).
+        `502 TEAMS_UNAVAILABLE`. Audited (`microsoft_teams.meeting_created` and `calendar_event.updated`). AP-MEET-04:
+        created on the caller's own connected account when they have one, else on the institution's; the session
+        remembers which account hosts it, and updates, cancellation and recordings use that account
+        (`409 MEETING_ACCOUNT_RECONNECT_NEEDED` when Microsoft refused the caller's own grant).
       tags: [Calendar, Integrations]
       security:
         - sessionCookie: []
@@ -7714,7 +7720,9 @@ paths:
         Microsoft Teams meeting is checked through Microsoft Graph instead (the meeting's recordings, keyed by their
         Graph id, opening through AcademiaPath); refusals `409 TEAMS_NOT_CONFIGURED`, `409 TEAMS_NOT_CONNECTED`,
         `409 TEAMS_RECONNECT_NEEDED`, `409 TEAMS_RECORDINGS_NOT_GRANTED`, `502 TEAMS_UNAVAILABLE`. Teams recordings are
-        also listed when staff (not students) open the session or the course's recordings.
+        also listed when staff (not students) open the session or the course's recordings. AP-MEET-04: asked as the
+        account that hosts the session; `409 MEETING_LINK_ONLY` when that was a person's own account that was
+        disconnected, `409 MEETING_ACCOUNT_RECONNECT_NEEDED` when it must be connected again.
       tags: [Calendar, Integrations]
       security:
         - sessionCookie: []
@@ -8017,7 +8025,9 @@ paths:
     get:
       operationId: getMicrosoftTeamsAvailability
       summary: Whether Microsoft Teams meetings can be created
-      description: AP-MEET-03. Any signed-in person. Only the status (no account details).
+      description: |
+        AP-MEET-03. Any signed-in person. Only the status (no account details). AP-MEET-04: `connected` as well while
+        only the caller's own account is.
       tags: [Integrations]
       security:
         - sessionCookie: []
@@ -8071,7 +8081,10 @@ paths:
         account of another tenant), `forbidden`, `signed_out` or `not_configured`. The code is exchanged with the
         request's PKCE verifier and redirect URI; the refresh token is stored sealed (AES-256-GCM, key from
         MEET_TOKEN_KEY). Code and state values are redacted from request logs. Audited (`microsoft_teams.connected`,
-        with the account email and granted scopes; never a token).
+        with the account email and granted scopes; never a token). AP-MEET-04: also serves people connecting their own
+        account (the state says so): the same checks, then `302` to `/meeting-account?microsoftTeams=<result>` with the
+        same results or `other_account` (another account of theirs is connected; it must be disconnected first), audited
+        as `meeting_account.connected`.
       tags: [Integrations]
       parameters:
         - name: code
@@ -8096,7 +8109,198 @@ paths:
             Location:
               schema:
                 type: string
-              description: /admin/integrations?microsoftTeams=<result>
+              description: /admin/integrations?microsoftTeams=<result> or /meeting-account?microsoftTeams=<result>
+  /api/v1/me/meeting-account:
+    get:
+      operationId: getMyMeetingAccount
+      summary: The caller's own meeting accounts
+      description: |
+        AP-MEET-04 "My meeting account". People who can schedule classes (`calendar.manage` in a course, or
+        administrators), and anyone who still has an account connected; others `403`. The current live-class platform,
+        whether an account can be connected for it, and the caller's own connected accounts (never a token) with the
+        upcoming classes each one hosts: they become link-only when it is disconnected.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyMeetingAccount"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/me/meeting-account/connect:
+    post:
+      operationId: connectMyMeetingAccount
+      summary: Start connecting the caller's own meeting account
+      description: |
+        AP-MEET-04. People who can schedule classes. The authorization URL of the current live-class platform, with the
+        same callback, PKCE and single-use session-bound state as the institution connection (the state is marked as
+        personal) and only the scopes meetings need: Google `openid`, `email`, `meetings.space.created` and
+        `meetings.space.settings`; Microsoft `openid`, `email`, `offline_access`, `User.Read`,
+        `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All` and `Files.Read` (never `gmail.send` or
+        `Mail.Send`). A Microsoft account must belong to the configured tenant. `409 MEETING_ACCOUNT_NOT_USED` when the
+        platform uses a pasted link, `409 MEET_NOT_CONFIGURED` or `409 TEAMS_NOT_CONFIGURED` without the settings.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "200":
+          description: Open this URL in the browser.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingAccountConnect"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/me/meeting-account/{platform}:
+    delete:
+      operationId: disconnectMyMeetingAccount
+      summary: Disconnect the caller's own meeting account
+      description: |
+        AP-MEET-04. Only ever the caller's own account (`404` when they have none for the platform). Deletes the stored
+        tokens and gives the grant back to Google (best effort; Microsoft has no endpoint for it). Classes it hosts
+        keep their join links and become link-only: no automatic updates, cancellation or recordings, also after
+        connecting again. Audited (`meeting_account.disconnected`, with the account email).
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: platform
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/MeetingAccountPlatform"
+      responses:
+        "200":
+          description: Disconnected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingAccountRemoved"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/me/meeting-account/overlap:
+    get:
+      operationId: checkMeetingAccountOverlap
+      summary: Whether the hosting account already hosts a class at that time
+      description: |
+        AP-MEET-04. For the class form's warning (never a block): one account hosts one meeting at a time. `hostedOn`
+        is the account that hosts, or would host, the class: the caller's `own`, the institution's `shared`, `other`
+        (another person's own account) or null (none, or a class that is link-only). `overlaps` is true when a class
+        that is not cancelled overlaps the times on the same account; nothing about that class is returned.
+        People who can schedule classes; with `eventId`, those who manage that event's course (others `404`), and the
+        event itself is left out. `422 EVENT_TIME_INVALID` when the end is not after the start.
+      tags: [Integrations, Calendar]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: startsAt
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: endsAt
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: eventId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingAccountOverlap"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/integrations/meeting-accounts:
+    get:
+      operationId: listMeetingAccounts
+      summary: People's own meeting accounts (administrators)
+      description: |
+        AP-MEET-04. Administrators only. Every connected personal account: person, platform, account email, when it was
+        connected and the upcoming classes it hosts. Never a token.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingAccountList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/integrations/meeting-accounts/{accountId}:
+    delete:
+      operationId: revokeMeetingAccount
+      summary: Revoke a person's meeting account (administrators)
+      description: |
+        AP-MEET-04. Administrators only. Works like its owner's disconnect: the tokens are deleted, the grant is given
+        back to Google (best effort) and the classes it hosts become link-only. Audited (`meeting_account.revoked`, with
+        the account email and its owner).
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingAccountRemoved"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/integrations/live-class-platform:
     get:
       operationId: getLiveClassPlatform
@@ -8155,7 +8359,8 @@ paths:
       summary: Whether Google Meets can be created
       description: |
         AP-MEET-02. Any signed-in person. Only the status (no account details): staff see the "Create Google Meet
-        automatically" option only when it is `connected`.
+        automatically" option only when it is `connected`. AP-MEET-04: `connected` as well while only the caller's own
+        account is.
       tags: [Integrations]
       security:
         - sessionCookie: []
@@ -8213,7 +8418,10 @@ paths:
         `forbidden` (no longer an administrator), `signed_out` or `not_configured`. The code is exchanged with the
         request's PKCE verifier and redirect URI; the refresh token is stored sealed (AES-256-GCM, key from
         MEET_TOKEN_KEY). Code and state values are redacted from request logs. Audited (`google_meet.connected`,
-        with the account email; never a token).
+        with the account email; never a token). AP-MEET-04: also serves people connecting their own account (the state
+        says so): the same checks, then `302` to `/meeting-account?googleMeet=<result>` with the same results or
+        `other_account` (another account of theirs is connected; it must be disconnected first), audited as
+        `meeting_account.connected`.
       tags: [Integrations]
       parameters:
         - name: code
@@ -10639,7 +10847,8 @@ components:
         class recording rule: `RECORDING_LIMIT` (at most 10 per session); or a rubric template rule:
         `RUBRIC_TEMPLATE_LIMIT` (at most 200 per course and 200 shared templates); or a Google Meet rule (AP-MEET-02):
         `MEET_NOT_CONFIGURED`, `MEET_NOT_CONNECTED`, `MEET_RECONNECT_NEEDED`, `MEET_JOIN_LINK_EXISTS`,
-        `MEET_NO_SPACE`.
+        `MEET_NO_SPACE`; or a meeting-account rule (AP-MEET-04): `MEETING_ACCOUNT_NOT_USED`,
+        `MEETING_ACCOUNT_RECONNECT_NEEDED`, `MEETING_LINK_ONLY`.
       content:
         application/problem+json:
           schema:
@@ -17782,8 +17991,10 @@ components:
         `recordings` is empty for callers without `calendar.viewAll` unless the session is published. AP-MEET-02:
         `googleMeet` says AcademiaPath created a Google Meet for the session. AP-MEET-03: `teamsMeeting` says it created a
         Microsoft Teams meeting; `platform` is the live-class platform the session was created with (null for sessions
-        created before AP-MEET-03 without a Meet: they follow the current setting).
-      required: [number, deliveryMode, joinUrl, units, activity, recordings, googleMeet, teamsMeeting, platform]
+        created before AP-MEET-03 without a Meet: they follow the current setting). AP-MEET-04: `linkOnly` says the
+        personal account that hosted its meeting was disconnected, so nothing is updated or imported any more (always
+        false for callers without `calendar.viewAll`).
+      required: [number, deliveryMode, joinUrl, units, activity, recordings, googleMeet, teamsMeeting, platform, linkOnly]
       additionalProperties: false
       properties:
         number:
@@ -17830,6 +18041,8 @@ components:
         platform:
           type: [string, "null"]
           enum: [google_meet, microsoft_teams, zoom, other, null]
+        linkOnly:
+          type: boolean
     SessionRecordingCheck:
       type: object
       description: AP-MEET-02 "Check for recordings now".
@@ -17897,6 +18110,156 @@ components:
       properties:
         disconnected:
           type: boolean
+    MeetingAccountPlatform:
+      type: string
+      description: AP-MEET-04. The live-class platforms a person can connect their own account for.
+      enum: [google_meet, microsoft_teams]
+    HostedClass:
+      type: object
+      required: [eventId, title, startsAt, timeZone, course]
+      additionalProperties: false
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        timeZone:
+          type: string
+        course:
+          type: object
+          required: [id, code, title]
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              format: uuid
+            code:
+              type: string
+            title:
+              type: string
+    MeetingAccount:
+      type: object
+      required: [platform, status, accountEmail, connectedAt, recordings, upcomingCount, upcomingClasses]
+      additionalProperties: false
+      properties:
+        platform:
+          $ref: "#/components/schemas/MeetingAccountPlatform"
+        status:
+          type: string
+          description: '`reconnect_needed`: the provider refused the stored grant until its owner connects again.'
+          enum: [connected, reconnect_needed]
+        accountEmail:
+          type: string
+        connectedAt:
+          type: string
+          format: date-time
+        recordings:
+          type: boolean
+          description: Recordings of its meetings can be listed.
+        upcomingCount:
+          type: integer
+          minimum: 0
+        upcomingClasses:
+          type: array
+          maxItems: 50
+          description: The next ones, soonest first (at most 50; `upcomingCount` counts them all).
+          items:
+            $ref: "#/components/schemas/HostedClass"
+    MyMeetingAccount:
+      type: object
+      required: [platform, canConnect, accounts]
+      additionalProperties: false
+      properties:
+        platform:
+          $ref: "#/components/schemas/LivePlatform"
+        canConnect:
+          type: boolean
+          description: The caller can schedule classes and the current platform takes accounts and is set up.
+        accounts:
+          type: array
+          maxItems: 2
+          items:
+            $ref: "#/components/schemas/MeetingAccount"
+    MeetingAccountConnect:
+      type: object
+      required: [authorizationUrl]
+      additionalProperties: false
+      properties:
+        authorizationUrl:
+          type: string
+    MeetingAccountRemoved:
+      type: object
+      required: [linkOnlyClasses]
+      additionalProperties: false
+      properties:
+        linkOnlyClasses:
+          type: integer
+          minimum: 0
+          description: Upcoming classes that keep their join link but are link-only from now on.
+    MeetingAccountOverlap:
+      type: object
+      required: [hostedOn, overlaps]
+      additionalProperties: false
+      properties:
+        hostedOn:
+          type: [string, "null"]
+          enum: [own, shared, other, null]
+        overlaps:
+          type: boolean
+    MeetingAccountList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, person, platform, status, accountEmail, connectedAt, recordings, upcomingCount, upcomingClasses]
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                format: uuid
+              person:
+                type: object
+                required: [id, name, email]
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  name:
+                    type: string
+                  email:
+                    type: string
+              platform:
+                $ref: "#/components/schemas/MeetingAccountPlatform"
+              status:
+                type: string
+                description: '`reconnect_needed`: the provider refused the stored grant until its owner connects again.'
+                enum: [connected, reconnect_needed]
+              accountEmail:
+                type: string
+              connectedAt:
+                type: string
+                format: date-time
+              recordings:
+                type: boolean
+                description: Recordings of its meetings can be listed.
+              upcomingCount:
+                type: integer
+                minimum: 0
+              upcomingClasses:
+                type: array
+                maxItems: 50
+                description: The next ones, soonest first (at most 50; `upcomingCount` counts them all).
+                items:
+                  $ref: "#/components/schemas/HostedClass"
     LivePlatform:
       type: string
       enum: [google_meet, microsoft_teams, zoom, other]
@@ -19284,6 +19647,9 @@ components:
         - group.restored
         - group.updated
         - live_class.platform_changed
+        - meeting_account.connected
+        - meeting_account.disconnected
+        - meeting_account.revoked
         - message.hidden
         - microsoft_teams.connected
         - microsoft_teams.disconnected

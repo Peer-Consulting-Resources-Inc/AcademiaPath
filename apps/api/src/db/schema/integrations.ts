@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, foreignKey, index, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, foreignKey, index, pgTable, smallint, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { sessions } from './auth.js';
 import { calendarEvents } from './communications.js';
 import { courses } from './courses.js';
@@ -205,5 +205,69 @@ export const calendarEventPlatforms = pgTable(
     foreignKey({ name: 'calendar_event_platforms_event_fk', columns: [t.eventId, t.courseId], foreignColumns: [calendarEvents.id, calendarEvents.courseId] }).onDelete('cascade'),
     index('calendar_event_platforms_course_idx').on(t.courseId),
     check('calendar_event_platforms_platform_check', sql`${t.platform} IN ('google_meet', 'microsoft_teams', 'zoom', 'other')`),
+  ],
+);
+
+/**
+ * AP-MEET-04: a person's own Google or Microsoft account for live classes (at most one per platform), connected by that
+ * person with the meeting permissions only (never email). Tokens are sealed like the institution account's (token-box.ts,
+ * key from MEET_TOKEN_KEY) and are never returned, logged or audited. `accountSubject` is the provider's stable account
+ * id (Google `sub`, Microsoft `oid`); `tenantId` is set for Microsoft only.
+ */
+export const personalMeetingAccounts = pgTable(
+  'personal_meeting_accounts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    platform: text('platform').notNull(),
+    accountEmail: text('account_email').notNull(),
+    accountSubject: text('account_subject').notNull(),
+    tenantId: text('tenant_id'),
+    scopes: text('scopes').array().notNull(),
+    refreshTokenEnc: text('refresh_token_enc').notNull(),
+    accessTokenEnc: text('access_token_enc'),
+    accessTokenExpiresAt: timestamp('access_token_expires_at', { withTimezone: true }),
+    status: text('status').notNull(),
+    connectedAt: timestamp('connected_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('personal_meeting_accounts_user_platform_unique').on(t.userId, t.platform),
+    index('personal_meeting_accounts_subject_idx').on(t.platform, t.accountSubject),
+    check('personal_meeting_accounts_platform_check', sql`${t.platform} IN ('google_meet', 'microsoft_teams')`),
+    check('personal_meeting_accounts_status_check', sql`${t.status} IN ('connected', 'reconnect_needed')`),
+    check('personal_meeting_accounts_tenant_check', sql`(${t.platform} = 'microsoft_teams') = (${t.tenantId} IS NOT NULL)`),
+  ],
+);
+
+/**
+ * AP-MEET-04: the account that hosts a class's meeting. `shared`: the institution account; `personal`: the account of the
+ * person who created the meeting. A `personal` row without an account means it was disconnected or revoked: the class
+ * keeps its join link and becomes link-only. No row: a meeting created before this feature, on the institution account.
+ * `accountSubject` stays, so classes of the same account at the same time can be warned about.
+ */
+export const calendarEventMeetingHosts = pgTable(
+  'calendar_event_meeting_hosts',
+  {
+    eventId: uuid('event_id').primaryKey(),
+    courseId: uuid('course_id')
+      .notNull()
+      .references(() => courses.id, { onDelete: 'cascade' }),
+    platform: text('platform').notNull(),
+    host: text('host').notNull(),
+    personalAccountId: uuid('personal_account_id'),
+    accountSubject: text('account_subject').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: 'calendar_event_meeting_hosts_event_fk', columns: [t.eventId, t.courseId], foreignColumns: [calendarEvents.id, calendarEvents.courseId] }).onDelete('cascade'),
+    foreignKey({ name: 'calendar_event_meeting_hosts_account_fk', columns: [t.personalAccountId], foreignColumns: [personalMeetingAccounts.id] }).onDelete('set null'),
+    index('calendar_event_meeting_hosts_course_idx').on(t.courseId),
+    index('calendar_event_meeting_hosts_account_idx').on(t.personalAccountId),
+    index('calendar_event_meeting_hosts_subject_idx').on(t.platform, t.accountSubject),
+    check('calendar_event_meeting_hosts_platform_check', sql`${t.platform} IN ('google_meet', 'microsoft_teams')`),
+    check('calendar_event_meeting_hosts_host_check', sql`${t.host} IN ('shared', 'personal') AND (${t.host} = 'personal' OR ${t.personalAccountId} IS NULL)`),
   ],
 );

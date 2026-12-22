@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_TIME_ZONE, formatInZone } from '@/components/communications/communicationDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
+import { PersonalAccountsCard } from '@/components/meetings/PersonalAccountsCard';
 import { RequireAuth } from '@/components/session/RequireAuth';
 import { useSession } from '@/components/session/SessionProvider';
 import { describeApiError, useCsrfAction } from '@/components/session/useCsrfAction';
@@ -40,6 +41,7 @@ const PLATFORMS: readonly LivePlatform[] = ['google_meet', 'microsoft_teams', 'z
  * the account and its tokens is decided by the API; this page shows what the API says. AP-MAIL-01 adds the email
  * notifications card (sent from the same account once it granted gmail.send and an administrator turned email on).
  * AP-MEET-03 adds the live-class platform setting and the Microsoft Teams connection (`?microsoftTeams=<result>`).
+ * AP-MEET-04 lists the accounts people connected for their own classes.
  */
 export function IntegrationsView() {
   return <RequireAuth role="administrator">{() => <Content />}</RequireAuth>;
@@ -148,6 +150,7 @@ function Content() {
           setEmailVersion((value) => value + 1);
         }}
       />
+      <PersonalAccountsCard />
       <EmailCard version={emailVersion} />
     </div>
   );

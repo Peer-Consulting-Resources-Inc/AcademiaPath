@@ -4,16 +4,20 @@
  * classroom link. When the class's title or times change the meeting follows, and when the class is cancelled (or
  * deleted) the meeting is deleted at Microsoft. If Microsoft fails, nothing changes here (502) and the person can try
  * again; if the account is no longer connected (or another account was connected since), the class still changes here
- * and the meeting is left as it is. Recordings: see recordings.ts.
+ * and the meeting is left as it is. AP-MEET-04: every call uses the account that hosts the class (a person's own or the
+ * institution's); a class whose own account was disconnected is link-only. Recordings: see recordings.ts.
  */
 import { eq, inArray } from 'drizzle-orm';
 import { recordAudit } from '../../audit.js';
 import { calendarEventTeamsMeetings } from '../../db/schema/index.js';
 import { ApiProblem } from '../../http/errors.js';
+import { accountForNewMeeting, hostOf, recordHost } from '../live-class/accounts.js';
 import type { EventRecord, LiveClassProvider, LiveContext, Transaction } from '../live-class/provider.js';
 import {
+  completePersonalTeamsAuthorization,
   completeTeamsAuthorization,
   disconnectTeams,
+  loadTeamsAccount,
   loadTeamsConnection,
   requireTeamsConfig,
   startTeamsAuthorization,
@@ -27,17 +31,18 @@ import { checkTeamsNow, importTeamsOnVisit } from './recordings.js';
 const cancelledConflict = () => new ApiProblem(409, 'EVENT_CANCELLED', 'This event is cancelled and can no longer change.');
 const details = (event: EventRecord) => ({ subject: event.title, start: event.startsAt, end: event.endsAt });
 
-/** The class's meeting, when Teams can still manage it (configured, connected, not deleted at Microsoft). */
+/** The class's meeting and the account that hosts it, when Teams can still manage it (configured, connected, not deleted at Microsoft). */
 async function manageable(ctx: LiveContext, tx: Transaction, event: EventRecord) {
   if (!ctx.config.microsoftTeams) return null;
   const [meeting] = await tx.select().from(calendarEventTeamsMeetings).where(eq(calendarEventTeamsMeetings.eventId, event.id));
   if (!meeting || meeting.cancelledAt) return null;
-  const connection = await loadTeamsConnection(ctx);
-  if (connection?.status !== 'connected') {
+  const host = await hostOf(tx, event.id);
+  const account = host.kind === 'link_only' ? null : await loadTeamsAccount(ctx, host);
+  if (host.kind === 'link_only' || account?.status !== 'connected') {
     ctx.log.warn({ microsoftTeams: { step: 'meeting follow-up', eventId: event.id, connected: false } }, 'Microsoft Teams: the meeting was left as it is (no connected account)');
     return null;
   }
-  return meeting;
+  return { meeting, host };
 }
 
 /** A meeting another account created (or already deleted) answers 404: it is left as it is. */
@@ -55,7 +60,7 @@ export const microsoftTeamsProvider: LiveClassProvider = {
 
   status: async (ctx) => teamsStatusOf(ctx, ctx.config.microsoftTeams ? await loadTeamsConnection(ctx) : null),
 
-  startAuthorization: (ctx, who) => startTeamsAuthorization(ctx, who),
+  startAuthorization: (ctx, who, personal) => startTeamsAuthorization(ctx, who, personal),
 
   async completeAuthorization(ctx, who, query) {
     const outcome = await completeTeamsAuthorization(ctx, who, query);
@@ -75,6 +80,11 @@ export const microsoftTeamsProvider: LiveClassProvider = {
     return { response: { disconnected: Boolean(removed) }, audit: removed ? { before: { accountEmail: removed.accountEmail, status: removed.status }, after: null } : null };
   },
 
+  completePersonal: (ctx, who, query) => completePersonalTeamsAuthorization(ctx, who, query),
+  // Microsoft has no endpoint that revokes one refresh token: deleting it here is all there is.
+  forgetPersonal: async () => undefined,
+  recordingsAllowed: (account) => teamsRecordingsGranted(account),
+
   async meetingsOf(reader, eventIds) {
     if (!eventIds.length) return new Set();
     const rows = await reader.select({ eventId: calendarEventTeamsMeetings.eventId }).from(calendarEventTeamsMeetings).where(inArray(calendarEventTeamsMeetings.eventId, [...eventIds]));
@@ -92,13 +102,21 @@ export const microsoftTeamsProvider: LiveClassProvider = {
     if (existing && row.joinUrl === existing.joinUrl) return null;
     if (row.joinUrl) throw new ApiProblem(409, 'TEAMS_JOIN_LINK_EXISTS', 'This session already has a classroom link. Remove it first to create a Microsoft Teams meeting.');
     if (existing && !existing.cancelledAt) return { joinUrl: existing.joinUrl };
-    const meeting = await withTeamsToken(ctx, 'creating a meeting', (token) => createOnlineMeeting(teams, token, details(row)));
+    const account = await accountForNewMeeting(tx, by.userId, 'microsoft_teams');
+    const meeting = await withTeamsToken(ctx, 'creating a meeting', async (token, used) => ({ ...(await createOnlineMeeting(teams, token, details(row))), subject: used.accountObjectId }), account);
     const values = { meetingId: meeting.id, joinUrl: meeting.joinUrl, createdByUserId: by.userId, createdAt: by.at, cancelledAt: null, recordingsCheckedAt: null };
     await tx
       .insert(calendarEventTeamsMeetings)
       .values({ eventId: row.id, courseId: row.courseId!, ...values })
       .onConflictDoUpdate({ target: calendarEventTeamsMeetings.eventId, set: values });
-    await recordAudit(tx, by.request, { action: 'microsoft_teams.meeting_created', entityType: 'calendar_event', entityId: row.id, before: null, after: { meeting: true } });
+    await recordHost(tx, row, 'microsoft_teams', account, meeting.subject);
+    await recordAudit(tx, by.request, {
+      action: 'microsoft_teams.meeting_created',
+      entityType: 'calendar_event',
+      entityId: row.id,
+      before: null,
+      after: { meeting: true, ...(account.kind === 'personal' ? { ownAccount: true } : {}) },
+    });
     return { joinUrl: meeting.joinUrl };
   },
 
@@ -106,17 +124,17 @@ export const microsoftTeamsProvider: LiveClassProvider = {
     if (row.status === 'cancelled') return;
     const same = previous.title === row.title && previous.startsAt.getTime() === row.startsAt.getTime() && previous.endsAt.getTime() === row.endsAt.getTime();
     if (same) return;
-    const meeting = await manageable(ctx, tx, row);
-    if (!meeting) return;
+    const managed = await manageable(ctx, tx, row);
+    if (!managed) return;
     const teams = requireTeamsConfig(ctx);
-    await withTeamsToken(ctx, 'updating a meeting', (token) => tolerateGone(ctx, row.id, () => updateOnlineMeeting(teams, token, meeting.meetingId, details(row))));
+    await withTeamsToken(ctx, 'updating a meeting', (token) => tolerateGone(ctx, row.id, () => updateOnlineMeeting(teams, token, managed.meeting.meetingId, details(row))), managed.host);
   },
 
   async cancelMeeting(ctx, tx, row) {
-    const meeting = await manageable(ctx, tx, row);
-    if (!meeting) return;
+    const managed = await manageable(ctx, tx, row);
+    if (!managed) return;
     const teams = requireTeamsConfig(ctx);
-    await withTeamsToken(ctx, 'cancelling a meeting', (token) => deleteOnlineMeeting(teams, token, meeting.meetingId));
+    await withTeamsToken(ctx, 'cancelling a meeting', (token) => deleteOnlineMeeting(teams, token, managed.meeting.meetingId), managed.host);
     await tx.update(calendarEventTeamsMeetings).set({ cancelledAt: ctx.now() }).where(eq(calendarEventTeamsMeetings.eventId, row.id));
   },
 

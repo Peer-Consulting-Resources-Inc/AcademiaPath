@@ -20,6 +20,8 @@ export const SCOPE_SPACE_SETTINGS = 'https://www.googleapis.com/auth/meetings.sp
 export const SCOPE_GMAIL_SEND = 'https://www.googleapis.com/auth/gmail.send';
 /** What AcademiaPath asks for: sign-in identity (openid, email), Meet spaces it creates and sending email. No Drive scope. */
 export const REQUESTED_SCOPES = ['openid', 'email', SCOPE_SPACE_CREATED, SCOPE_SPACE_SETTINGS, SCOPE_GMAIL_SEND] as const;
+/** AP-MEET-04: what a person's own account is asked for: meetings only, never email. */
+export const PERSONAL_SCOPES = ['openid', 'email', SCOPE_SPACE_CREATED, SCOPE_SPACE_SETTINGS] as const;
 const EMAIL_SCOPE_FULL = 'https://www.googleapis.com/auth/userinfo.email';
 const MAX_PAGES = 5;
 

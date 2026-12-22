@@ -86,6 +86,12 @@ import type {
   EmailSender,
   EmailSenderProvider,
   LiveClassPlatform,
+  MeetingAccountConnect,
+  MeetingAccountList,
+  MeetingAccountOverlap,
+  MeetingAccountPlatform,
+  MeetingAccountRemoved,
+  MyMeetingAccount,
   LivePlatform,
   MicrosoftTeamsAvailability,
   MicrosoftTeamsConnect,
@@ -539,6 +545,14 @@ export const api = {
   connectMicrosoftTeams: (csrfToken: string) => apiRequest<MicrosoftTeamsConnect>('POST', '/integrations/microsoft-teams/connect', { csrfToken }),
   disconnectMicrosoftTeams: (csrfToken: string) => apiRequest<MicrosoftTeamsDisconnect>('DELETE', '/integrations/microsoft-teams', { csrfToken }),
   createSessionTeams: (eventId: string, csrfToken: string) => apiRequest<CalendarEvent>('POST', `/calendar/events/${encodeURIComponent(eventId)}/teams`, { csrfToken }),
+  // AP-MEET-04 people's own meeting accounts: the caller's, whether the hosting account is busy, and the administrators' list.
+  myMeetingAccount: () => apiRequest<MyMeetingAccount>('GET', '/me/meeting-account'),
+  connectMyMeetingAccount: (csrfToken: string) => apiRequest<MeetingAccountConnect>('POST', '/me/meeting-account/connect', { csrfToken }),
+  disconnectMyMeetingAccount: (platform: MeetingAccountPlatform, csrfToken: string) => apiRequest<MeetingAccountRemoved>('DELETE', `/me/meeting-account/${platform}`, { csrfToken }),
+  meetingAccountOverlap: ({ startsAt, endsAt, eventId }: { startsAt: string; endsAt: string; eventId?: string }) =>
+    apiRequest<MeetingAccountOverlap>('GET', `/me/meeting-account/overlap?${new URLSearchParams({ startsAt, endsAt, ...(eventId ? { eventId } : {}) })}`),
+  meetingAccounts: () => apiRequest<MeetingAccountList>('GET', '/integrations/meeting-accounts'),
+  revokeMeetingAccount: (accountId: string, csrfToken: string) => apiRequest<MeetingAccountRemoved>('DELETE', `/integrations/meeting-accounts/${encodeURIComponent(accountId)}`, { csrfToken }),
   // AP-MAIL-01 email notifications from the connected Google account (administrators).
   emailIntegration: () => apiRequest<EmailIntegration>('GET', '/integrations/email'),
   setEmailNotifications: (enabled: boolean, csrfToken: string) => apiRequest<EmailIntegration>('PUT', '/integrations/email', { csrfToken, body: { enabled } }),

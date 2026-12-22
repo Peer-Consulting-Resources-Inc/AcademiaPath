@@ -5,6 +5,8 @@
  * (create, update, cancel) and recordings (import on visit, check now). Each class remembers the platform it was created
  * with (`calendar_event_platforms`) and keeps the meeting its provider created, so switching platforms never breaks
  * existing classes: their join link, updates, cancellation and recordings go to the provider that holds their meeting.
+ * AP-MEET-04: a provider holds the institution account and people's own ones; each class also remembers which of them
+ * hosts it (accounts.ts).
  */
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -12,6 +14,7 @@ import type { RecordingView } from '../../calendar/recordings.js';
 import type { Database } from '../../db/client.js';
 import { calendarEventPlatforms, liveClassSettings, type calendarEvents } from '../../db/schema/index.js';
 import { ApiProblem } from '../../http/errors.js';
+import type { PersonalAccount } from './accounts.js';
 
 export const LIVE_PLATFORMS = ['google_meet', 'microsoft_teams', 'zoom', 'other'] as const;
 export type LivePlatform = (typeof LIVE_PLATFORMS)[number];
@@ -23,20 +26,33 @@ export type EventRecord = typeof calendarEvents.$inferSelect;
 export type AuditChange = { before: Record<string, unknown> | null; after: Record<string, unknown> | null };
 export type RecordingCheck = { result: 'checked' | 'not_ended' | 'window_closed'; imported: number; items: RecordingView[] };
 type Who = { userId: string; sessionId: string; isAdministrator: boolean };
+type Owner = { userId: string; sessionId: string; canSchedule: boolean };
 
 export interface LiveClassProvider {
   readonly platform: ConnectedPlatform;
   /** The connection as it stands (never a token). */
   status(ctx: LiveContext): Promise<ProviderStatus>;
-  /** The provider's authorization URL for an administrator's sign-in session (PKCE, hashed single-use state). */
-  startAuthorization(ctx: LiveContext, who: { userId: string; sessionId: string; origin: string | undefined }): Promise<string>;
+  /**
+   * The provider's authorization URL for a sign-in session (PKCE, hashed single-use state): an administrator connecting
+   * the institution account or, with `personal` (AP-MEET-04), a person connecting their own, for meetings only.
+   */
+  startAuthorization(ctx: LiveContext, who: { userId: string; sessionId: string; origin: string | undefined }, personal?: boolean): Promise<string>;
   /** The provider sent the administrator back: the result shown on the Integrations page, and what to audit. */
   completeAuthorization(ctx: LiveContext, who: Who | null, query: Record<string, unknown>): Promise<{ result: string; audit: AuditChange | null }>;
   /** Deletes the stored grant (revoked at the provider when it can be); the response body and what to audit. */
   disconnect(ctx: LiveContext): Promise<{ response: Record<string, unknown>; audit: AuditChange | null }>;
+  /** AP-MEET-04: the provider sent a person back who was connecting their own account. */
+  completePersonal(ctx: LiveContext, who: Owner | null, query: Record<string, unknown>): Promise<{ result: string; account?: PersonalAccount }>;
+  /** AP-MEET-04: a person's own account was deleted here; its grant is given back to the provider when that is possible. */
+  forgetPersonal(ctx: LiveContext, removed: PersonalAccount): Promise<void>;
+  /** AP-MEET-04: whether the account allowed reading its meetings' recordings. */
+  recordingsAllowed(account: PersonalAccount): boolean;
   /** The events among `eventIds` that have a meeting created by this provider. */
   meetingsOf(reader: Pick<Database, 'select'>, eventIds: readonly string[]): Promise<Set<string>>;
-  /** Creates the class's meeting (the class is locked in `tx`); its join link, or null when nothing changes. */
+  /**
+   * Creates the class's meeting (the class is locked in `tx`) on the person's own connected account, else on the
+   * institution's; its join link, or null when nothing changes.
+   */
   createMeeting(ctx: LiveContext, tx: Transaction, event: EventRecord, by: { request: FastifyRequest; userId: string; at: Date }): Promise<{ joinUrl: string } | null>;
   /** The class changed (title, times): its meeting follows. */
   updateMeeting(ctx: LiveContext, tx: Transaction, previous: EventRecord, event: EventRecord): Promise<void>;

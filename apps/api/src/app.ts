@@ -46,6 +46,7 @@ import { atRiskRoutes } from './routes/at-risk.js';
 import { auditLogRoutes } from './routes/audit-log.js';
 import { googleMeetRoutes } from './routes/google-meet.js';
 import { emailRoutes } from './routes/email.js';
+import { meetingAccountRoutes } from './routes/meeting-accounts.js';
 import { microsoftTeamsRoutes } from './routes/microsoft-teams.js';
 import { AFTER_REQUEST_BUDGET_MS, emailsDue, sanitizeError, sendQueuedEmails } from './messaging/email/send.js';
 import { messagingRoutes } from './routes/messaging.js';
@@ -302,6 +303,7 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   app.register(googleMeetRoutes, { prefix: API_PREFIX });
   app.register(emailRoutes, { prefix: API_PREFIX });
   app.register(microsoftTeamsRoutes, { prefix: API_PREFIX });
+  app.register(meetingAccountRoutes, { prefix: API_PREFIX });
   app.register(messagingRoutes, { prefix: API_PREFIX });
   app.register(courseEmailRoutes, { prefix: API_PREFIX });
   app.register(notificationRoutes, { prefix: API_PREFIX });

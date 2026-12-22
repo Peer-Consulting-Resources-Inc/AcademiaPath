@@ -10,6 +10,8 @@
  * does not redirect, the one of its file in the organizer's OneDrive "Recordings" folder (Files.Read), found only when
  * exactly one video file there starts with the class title and was created within an hour after the recording ended.
  * Otherwise it cannot be resolved and staff paste a share link instead (editing the recording's link).
+ *
+ * AP-MEET-04: everything is asked as the account that hosts the class; a link-only class has no more recordings here.
  */
 import { and, count, eq, inArray, isNull, lte, or } from 'drizzle-orm';
 import { recordAuditAs } from '../../audit.js';
@@ -17,8 +19,9 @@ import { MAX_RECORDINGS_PER_SESSION, notifyRecordingStudents, recordingsOf } fro
 import { calendarEvents, calendarEventTeamsMeetings, courses, sessionRecordings } from '../../db/schema/index.js';
 import { ApiProblem } from '../../http/errors.js';
 import { CHECK_INTERVAL_MS, IMPORT_WINDOW_MS, recordingTitle } from '../google-meet/recordings-import.js';
+import { accountKey, hostOf, hostsOf, linkOnly, SHARED, type AccountRef } from '../live-class/accounts.js';
 import type { EventRecord, LiveContext, RecordingCheck } from '../live-class/provider.js';
-import { loadTeamsConnection, requireTeamsConfig, teamsFilesGranted, teamsRecordingsGranted, withTeamsToken } from './connection.js';
+import { loadTeamsAccount, requireTeamsConfig, teamsFilesGranted, teamsRecordingsGranted, withTeamsToken } from './connection.js';
 import { driveItemRedirect, getMeetingRecording, listMeetingRecordings, listRecordingFiles, recordingRedirect, type DriveFile, type TeamsRecording } from './graph.js';
 
 type MeetingRecord = typeof calendarEventTeamsMeetings.$inferSelect;
@@ -55,9 +58,9 @@ async function claim(ctx: LiveContext, eventId: string, now: Date, force: boolea
   return rows.length > 0;
 }
 
-async function listed(ctx: LiveContext, meeting: MeetingRecord): Promise<TeamsRecording[]> {
+async function listed(ctx: LiveContext, meeting: MeetingRecord, host: AccountRef): Promise<TeamsRecording[]> {
   const teams = requireTeamsConfig(ctx);
-  const found = await withTeamsToken(ctx, 'listing recordings', (token) => listMeetingRecordings(teams, token, meeting.meetingId));
+  const found = await withTeamsToken(ctx, 'listing recordings', (token) => listMeetingRecordings(teams, token, meeting.meetingId), host);
   return found.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
 }
 
@@ -120,20 +123,32 @@ export async function importTeamsOnVisit(ctx: LiveContext, events: readonly Even
     if (!due.length) return;
     const meetings = await ctx.db.select().from(calendarEventTeamsMeetings).where(inArray(calendarEventTeamsMeetings.eventId, due.map((event) => event.id)));
     if (!meetings.length) return;
-    const connection = await loadTeamsConnection(ctx);
-    if (connection?.status !== 'connected' || !teamsRecordingsGranted(connection)) return;
-    const byId = new Map(meetings.map((meeting) => [meeting.eventId, meeting]));
+    // Only classes whose account is connected and allowed its recordings to be read.
+    const hosts = await hostsOf(ctx.db, meetings.map((meeting) => meeting.eventId));
+    const usable = new Map<string, boolean>();
+    const byId = new Map<string, { meeting: MeetingRecord; host: AccountRef }>();
+    for (const meeting of meetings) {
+      const host = hosts.get(meeting.eventId) ?? SHARED;
+      if (host.kind === 'link_only') continue;
+      const key = accountKey(host);
+      if (!usable.has(key)) {
+        const account = await loadTeamsAccount(ctx, host);
+        usable.set(key, account?.status === 'connected' && teamsRecordingsGranted(account));
+      }
+      if (usable.get(key)) byId.set(meeting.eventId, { meeting, host });
+    }
     const ordered = due.filter((event) => byId.has(event.id)).sort((a, b) => b.endsAt.getTime() - a.endsAt.getTime());
     const started = Date.now();
     for (const event of ordered.slice(0, MAX_SESSIONS_PER_VISIT)) {
       if (Date.now() - started > VISIT_BUDGET_MS) break;
-      if (!(await claim(ctx, event.id, now, false))) continue;
+      const { meeting, host } = byId.get(event.id)!;
+      if (!usable.get(accountKey(host)) || !(await claim(ctx, event.id, now, false))) continue;
       try {
-        const meeting = byId.get(event.id)!;
-        await store(ctx, event.id, meeting, await listed(ctx, meeting));
+        await store(ctx, event.id, meeting, await listed(ctx, meeting, host));
       } catch (error) {
         if (!(error instanceof ApiProblem)) ctx.log.warn({ microsoftTeams: { step: 'recording import', eventId: event.id } }, 'Microsoft Teams: recording import failed');
-        if (error instanceof ApiProblem && error.code === 'TEAMS_RECONNECT_NEEDED') break;
+        // Its other classes are not asked for either; another account's are.
+        if (error instanceof ApiProblem && ['TEAMS_RECONNECT_NEEDED', 'MEETING_ACCOUNT_RECONNECT_NEEDED'].includes(error.code)) usable.set(accountKey(host), false);
       }
     }
   } catch {
@@ -146,14 +161,16 @@ export async function checkTeamsNow(ctx: LiveContext, event: EventRecord): Promi
   requireTeamsConfig(ctx);
   const [meeting] = await ctx.db.select().from(calendarEventTeamsMeetings).where(eq(calendarEventTeamsMeetings.eventId, event.id));
   if (!meeting) throw teamsNoMeeting();
+  const host = await hostOf(ctx.db, event.id);
+  if (host.kind === 'link_only') throw linkOnly();
   const items = async () => (await recordingsOf(ctx.db, [event.id])).get(event.id) ?? [];
   const now = ctx.now();
   const result = event.status === 'cancelled' ? 'window_closed' : phase(event, now);
   if (result !== 'checked') return { result, imported: 0, items: await items() };
-  const connection = await loadTeamsConnection(ctx);
-  if (connection?.status === 'connected' && !teamsRecordingsGranted(connection)) throw recordingsNotGranted();
+  const account = await loadTeamsAccount(ctx, host);
+  if (account?.status === 'connected' && !teamsRecordingsGranted(account)) throw recordingsNotGranted();
   await claim(ctx, event.id, now, true);
-  const imported = await store(ctx, event.id, meeting, await listed(ctx, meeting));
+  const imported = await store(ctx, event.id, meeting, await listed(ctx, meeting, host));
   return { result, imported, items: await items() };
 }
 
@@ -185,8 +202,8 @@ export async function resolveTeamsRecording(ctx: LiveContext, event: EventRecord
   const teams = ctx.config.microsoftTeams;
   if (!teams || !row.teamsRecordingId) return null;
   const [meeting] = await ctx.db.select().from(calendarEventTeamsMeetings).where(eq(calendarEventTeamsMeetings.eventId, event.id));
-  const connection = await loadTeamsConnection(ctx);
-  if (!meeting || connection?.status !== 'connected') return null;
+  const host = await hostOf(ctx.db, event.id);
+  if (!meeting || host.kind === 'link_only' || (await loadTeamsAccount(ctx, host))?.status !== 'connected') return null;
   const recordingId = row.teamsRecordingId;
   try {
     return await withTeamsToken(ctx, 'opening a recording', async (token, current) => {
@@ -197,7 +214,7 @@ export async function resolveTeamsRecording(ctx: LiveContext, event: EventRecord
       if (!recording) return null;
       const file = matchRecordingFile(await listRecordingFiles(teams, token), recording, event.title);
       return file ? await driveItemRedirect(teams, token, file.id) : null;
-    });
+    }, host);
   } catch {
     // Logged without details by withTeamsToken; the caller shows "cannot be opened".
     return null;

@@ -9,7 +9,7 @@
  *   unsigned JWT-shaped value with Google's claims (iss, aud, sub, email, email_verified, iat, exp).
  * - Google Meet REST API v2 (developers.google.com/workspace/meet/api/reference/rest/v2): spaces.create,
  *   conferenceRecords.list (filter `space.name = "spaces/…"`, newest first, paged) and conferenceRecords.recordings.list.
- *   Calls need a valid, unexpired bearer token with the right scope.
+ *   Calls need a valid, unexpired bearer token with the right scope; an account sees only its own spaces' conferences.
  * - Gmail API v1 users.messages.send (AP-MAIL-01): needs the gmail.send scope and a base64url `raw` message; the
  *   decoded messages (headers, recipients, subject, text and HTML parts) are kept for tests. Nothing is delivered.
  *
@@ -95,9 +95,11 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
   const now = options.now ?? (() => new Date());
   const lifetime = options.accessTokenSeconds ?? 3599;
   const grants = new Map<string, Grant>();
-  const refreshTokens = new Map<string, { scopes: string[]; revoked: boolean }>();
-  const accessTokens = new Map<string, { refreshToken: string; scopes: string[]; expiresAt: number; revoked: boolean }>();
+  const refreshTokens = new Map<string, { scopes: string[]; sub: string; revoked: boolean }>();
+  const accessTokens = new Map<string, { refreshToken: string; sub: string; scopes: string[]; expiresAt: number; revoked: boolean }>();
   const spaces = new Map<string, { name: string; meetingUri: string; meetingCode: string; config: Record<string, unknown> }>();
+  /** The account (sub) that created each space. */
+  const owners = new Map<string, string>();
   const conferences: Conference[] = [];
   const recordings = new Map<string, Recording[]>();
   const failures = new Map<FakeEndpoint, FakeFailure[]>();
@@ -124,8 +126,8 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
     json(response, next.status, next.body ?? { error: { code: next.status, message: 'Injected failure', status: 'INTERNAL' } });
     return true;
   };
-  /** The scopes of a valid bearer token, or null after answering 401. */
-  const bearer = (request: IncomingMessage, response: ServerResponse): string[] | null => {
+  /** The account and scopes of a valid bearer token, or null after answering 401. */
+  const bearer = (request: IncomingMessage, response: ServerResponse): { sub: string; scopes: string[] } | null => {
     const header = request.headers.authorization ?? '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
     const found = accessTokens.get(token);
@@ -133,12 +135,12 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
       googleError(response, 401, 'UNAUTHENTICATED', 'Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.');
       return null;
     }
-    return found.scopes;
+    return found;
   };
-  const issueAccess = (refreshToken: string, scopes: string[]) => {
+  const issueAccess = (refreshToken: string, sub: string, scopes: string[]) => {
     const token = `ya29.fake-${random(32)}`;
     secrets.add(token);
-    accessTokens.set(token, { refreshToken, scopes, expiresAt: now().getTime() + lifetime * 1000, revoked: false });
+    accessTokens.set(token, { refreshToken, sub, scopes, expiresAt: now().getTime() + lifetime * 1000, revoked: false });
     return token;
   };
   const idToken = (grant: Grant) => {
@@ -217,10 +219,10 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
       const refreshToken = grant.offline && grant.consent ? `1//fake-${random(40)}` : null;
       if (refreshToken) {
         secrets.add(refreshToken);
-        refreshTokens.set(refreshToken, { scopes: grant.scopes, revoked: false });
+        refreshTokens.set(refreshToken, { scopes: grant.scopes, sub: grant.sub, revoked: false });
       }
       return json(response, 200, {
-        access_token: issueAccess(refreshToken ?? '', grant.scopes),
+        access_token: issueAccess(refreshToken ?? '', grant.sub, grant.scopes),
         expires_in: lifetime,
         ...(refreshToken ? { refresh_token: refreshToken } : {}),
         scope: reported(grant.scopes),
@@ -232,7 +234,7 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
       const refreshToken = form.get('refresh_token') ?? '';
       const found = refreshTokens.get(refreshToken);
       if (!found || found.revoked) return json(response, 400, { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' });
-      return json(response, 200, { access_token: issueAccess(refreshToken, found.scopes), expires_in: lifetime, scope: reported(found.scopes), token_type: 'Bearer' });
+      return json(response, 200, { access_token: issueAccess(refreshToken, found.sub, found.scopes), expires_in: lifetime, scope: reported(found.scopes), token_type: 'Bearer' });
     }
     return json(response, 400, { error: 'unsupported_grant_type' });
   }
@@ -243,17 +245,16 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
     const refresh = refreshTokens.get(value);
     const access = accessTokens.get(value);
     if (!refresh && !access) return json(response, 400, { error: 'invalid_token', error_description: 'Token expired or revoked' });
-    // Revoking either token revokes the grant: the refresh token and every access token issued from it.
-    const root = refresh ? value : access!.refreshToken;
-    const grant = refreshTokens.get(root);
-    if (grant) grant.revoked = true;
-    for (const entry of accessTokens.values()) if (entry.refreshToken === root || entry === access) entry.revoked = true;
+    // Revoking any token withdraws the account's whole grant to this client: every token issued to it stops working.
+    const { sub } = refresh ?? access!;
+    for (const entry of [...refreshTokens.values(), ...accessTokens.values()]) if (entry.sub === sub) entry.revoked = true;
     return json(response, 200, {});
   }
 
   async function createSpace(request: IncomingMessage, response: ServerResponse) {
-    const scopes = bearer(request, response);
-    if (!scopes) return;
+    const who = bearer(request, response);
+    if (!who) return;
+    const { scopes } = who;
     if (injected('spaces.create', response)) return;
     let body: { config?: Record<string, unknown> } & Record<string, unknown>;
     try {
@@ -273,26 +274,29 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
     const code = meetCode();
     const space = { name: `spaces/${random(9).replace(/[-_]/g, 'x')}`, meetingUri: `https://meet.google.com/${code}`, meetingCode: code, config };
     spaces.set(space.name, space);
+    owners.set(space.name, who.sub);
     return json(response, 200, space);
   }
 
   function listConferences(url: URL, request: IncomingMessage, response: ServerResponse) {
-    if (!bearer(request, response)) return;
+    const who = bearer(request, response);
+    if (!who) return;
     if (injected('conferenceRecords.list', response)) return;
     const filter = url.searchParams.get('filter') ?? '';
     const match = /^space\.name\s*=\s*"(spaces\/[^"]+)"$/.exec(filter.trim());
     if (filter && !match) return googleError(response, 400, 'INVALID_ARGUMENT', 'Invalid filter.');
     const pageSize = Math.min(Math.max(Number(url.searchParams.get('pageSize') ?? 25) || 25, 1), 100);
     const offset = Number(url.searchParams.get('pageToken') ?? 0) || 0;
-    const all = conferences.filter((record) => !match || record.space === match[1]).sort((a, b) => b.startTime.localeCompare(a.startTime));
+    const all = conferences.filter((record) => (!match || record.space === match[1]) && (owners.get(record.space) ?? who.sub) === who.sub).sort((a, b) => b.startTime.localeCompare(a.startTime));
     const page = all.slice(offset, offset + pageSize).map((record) => ({ ...record }));
     return json(response, 200, { ...(page.length ? { conferenceRecords: page } : {}), ...(offset + pageSize < all.length ? { nextPageToken: String(offset + pageSize) } : {}) });
   }
 
   function listRecordings(parent: string, url: URL, request: IncomingMessage, response: ServerResponse) {
-    if (!bearer(request, response)) return;
+    const who = bearer(request, response);
+    if (!who) return;
     if (injected('recordings.list', response)) return;
-    if (!conferences.some((record) => record.name === parent)) return googleError(response, 404, 'NOT_FOUND', 'Requested entity was not found.');
+    if (!conferences.some((record) => record.name === parent && (owners.get(record.space) ?? who.sub) === who.sub)) return googleError(response, 404, 'NOT_FOUND', 'Requested entity was not found.');
     const pageSize = Math.min(Math.max(Number(url.searchParams.get('pageSize') ?? 10) || 10, 1), 100);
     const offset = Number(url.searchParams.get('pageToken') ?? 0) || 0;
     const all = (recordings.get(parent) ?? []).map((recording) => ({
@@ -307,7 +311,7 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
   }
 
   async function sendEmail(request: IncomingMessage, response: ServerResponse) {
-    const scopes = bearer(request, response);
+    const scopes = bearer(request, response)?.scopes;
     if (!scopes) return;
     if (injected('gmail.send', response)) return;
     if (!scopes.includes(SCOPE_GMAIL_SEND)) return googleError(response, 403, 'PERMISSION_DENIED', 'Request had insufficient authentication scopes.');
@@ -356,6 +360,8 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
   }
 
   async function control(url: URL, request: IncomingMessage, response: ServerResponse) {
+    // Which account signs in on the consent page from now on.
+    if (url.pathname === '/__fake/consent' && request.method === 'POST') return json(response, 200, Object.assign(consent, JSON.parse(await readBody(request))));
     if (url.pathname === '/__fake/spaces' && request.method === 'GET') return json(response, 200, { spaces: [...spaces.values()] });
     if (url.pathname === '/__fake/calls' && request.method === 'GET') return json(response, 200, { calls });
     if (url.pathname === '/__fake/emails' && request.method === 'GET') return json(response, 200, { emails: emails.map(({ raw: _raw, ...email }) => email) });

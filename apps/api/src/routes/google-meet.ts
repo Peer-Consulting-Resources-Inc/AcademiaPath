@@ -10,6 +10,9 @@
  *
  * AP-MEET-03: connecting, the callback and disconnecting go through the live-class provider boundary
  * (integrations/google-meet/provider.ts); the routes, answers and audit records are unchanged.
+ *
+ * AP-MEET-04: the callback also serves people connecting their own account (the state says so; meeting-accounts.ts), and
+ * the availability is the caller's: connected as well while only their own account is.
  */
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit, recordAuditAs } from '../audit.js';
@@ -20,7 +23,9 @@ import { isWellFormedSessionToken } from '../auth/tokens.js';
 import { clientAddress } from '../http/client-address.js';
 import { canAutoRecord, loadConnection, redirectUris, requireMeetConfig, statusOf } from '../integrations/google-meet/connection.js';
 import { googleMeetProvider } from '../integrations/google-meet/provider.js';
+import { isPersonalState } from '../integrations/live-class/accounts.js';
 import { meetAvailabilitySchema, meetConnectSchema, meetDisconnectSchema, meetIntegrationSchema } from './google-meet-schemas.js';
+import { finishPersonalConnection, meetingAvailability } from './meeting-accounts.js';
 
 /** The audit records' entity: the one Google Meet integration (a fixed id; the connection row itself has id 1). */
 const ENTITY_ID = '00000000-0000-4000-8000-00000000ae01';
@@ -45,8 +50,8 @@ export const googleMeetRoutes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  app.get('/integrations/google-meet/availability', { preValidation: [app.requireAuth], schema: { response: { 200: meetAvailabilitySchema } } }, async () => ({
-    status: statusOf(app, config.googleMeet ? await loadConnection(app) : null),
+  app.get('/integrations/google-meet/availability', { preValidation: [app.requireAuth], schema: { response: { 200: meetAvailabilitySchema } } }, async (request) => ({
+    status: await meetingAvailability(app, getAuth(request).user.id, 'google_meet'),
   }));
 
   app.post('/integrations/google-meet/connect', { ...adminWrite, schema: { response: { 200: meetConnectSchema } } }, async (request) => {
@@ -63,6 +68,7 @@ export const googleMeetRoutes: FastifyPluginAsync = async (app) => {
       // The sign-in session from the cookie (not requireAuth: this is a page navigation, it must always redirect).
       const token = request.cookies[config.session.cookieName];
       const session = token && isWellFormedSessionToken(token) ? await findActiveSession(db, token) : null;
+      if (isPersonalState(request.query.state)) return finishPersonalConnection(app, request, reply, 'google_meet', session);
       const who = session ? { userId: session.user.id, sessionId: session.sessionId, isAdministrator: isAdministrator(session.user) } : null;
       const outcome = await googleMeetProvider.completeAuthorization(app, who, request.query);
       if (outcome.result === 'connected' && outcome.audit && who) {

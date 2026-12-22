@@ -524,6 +524,19 @@ administrator of the institution's Microsoft 365 tenant.
 and imported recordings stay. **Disconnect** deletes the tokens here; to revoke access at Microsoft as well, remove the
 app's consent in Entra (Enterprise applications › AcademiaPath › Permissions) or in the account's My Apps page.
 
+## Teachers' own meeting accounts (AP-MEET-04)
+
+One Google or Microsoft account can host only one meeting at a time. Whoever schedules classes can connect their own
+under profile menu › **My meeting account**, for the platform chosen above; their new classes are then created on it,
+and the shared organizer account keeps hosting everybody else's. Same callback URLs, permissions and secrets: nothing
+to set up. Before teachers use it, know that:
+
+- **Microsoft:** only accounts of the configured tenant, each with a license that includes Teams meetings. The tenant's
+  admin consent (step 4 of Microsoft Teams) covers them; without it, Microsoft asks each teacher for an administrator's approval.
+- **Google:** while the OAuth app is not verified, teachers see the "unverified app" warning and Google limits how many
+  accounts may connect. Recordings are in the teacher's own Drive, so its sharing decides who can open them.
+- Email is never sent from a teacher's account. Administration › Integrations lists the connected accounts, with Revoke.
+
 ## Rules for changing the deployment
 
 - **No secrets in Git:** they go to Secret Manager and are mounted with `--set-secrets`.
