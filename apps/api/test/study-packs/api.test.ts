@@ -361,16 +361,20 @@ describe('study packs API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
     assert.equal((unchanged.pack as StudyPack).modules[0]!.flashcards[0]!.edited, false);
   });
 
-  it('rate limits match the existing practice endpoints (checks) and bound rebuilds per person', async () => {
+  it('rate limits match the existing practice endpoints (checks) and bound rebuilds per person', async (t) => {
     assert.deepEqual(STUDY_PACK_CHECK_RATE_LIMIT, { max: 120, timeWindow: 60_000 });
     // AP-STUDY-07A: the uploads above became the section's main document; making the first one main again brings its
     // approved pack back for students (no new build).
     const back = expectStatus(await call('instructor', 'POST', `/courses/${ids.course}/activities/${ids.activity}/document/main`), 200);
     assert.deepEqual([back.mainStudyDocument, back.live.revision], [true, 3]);
     const url = `${pack()}/student/questions/${ids.keptQuestion}/check`;
+    // The limiter counts in fixed one-minute windows of the real clock, and earlier tests checked answers as this student:
+    // on a slow machine their window could end during the loop and split the count. A still clock, in a window of its own.
+    const now = Date.now() + STUDY_PACK_CHECK_RATE_LIMIT.timeWindow;
+    t.mock.method(Date, 'now', () => now);
     let limited = 0;
     for (let index = 0; index < STUDY_PACK_CHECK_RATE_LIMIT.max + 5; index += 1) if ((await call('student', 'POST', url, { payload: { choice: 0 } })).statusCode === 429) limited += 1;
-    assert.ok(limited >= 5, `limited ${limited}`);
+    assert.equal(limited, 5);
     forced = () => ({ ok: false, code: 'error', message: 'The study pack could not be built.', buildMs: null, generator: 'rules-v1', generatorVersion: '1.0.0' });
     const statuses: number[] = [];
     for (let index = 0; index < STUDY_PACK_BUILD_RATE_LIMIT.max + 1; index += 1) statuses.push((await call('admin', 'POST', `${pack()}/build`)).statusCode);
