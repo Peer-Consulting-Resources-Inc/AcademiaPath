@@ -269,17 +269,18 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
             </div>
           </div>
         </HeritageBanner>
-        <div className="mt-3 flex justify-end">
+        <div className="mt-3 flex flex-wrap justify-end gap-2">
+          {/* AP-UX-01: enrolling its people is the next step after an administrator opens a course. */}
+          {user.systemRole === 'administrator' ? (
+            <Link href={`/admin/courses/${course.id}`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+              {t.setup.hierarchy.enrollments}
+            </Link>
+          ) : null}
           <Link href={`/courses/${course.id}?view=student`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
             {t.courseHome.previewLink}
           </Link>
         </div>
       </div>
-
-      <CourseHomeAnnouncements courseId={course.id} />
-
-      {/* AP-PROG-02: the exam facts students see on a certification course's overview. */}
-      {abilities.edit && course.programType === 'certification' ? <ExamFactsCard courseId={course.id} /> : null}
 
       {abilities.review ? (
         <Card as="section" aria-labelledby="review-queue-heading">
@@ -312,33 +313,10 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
         </Card>
       ) : null}
 
-      {/* AP-029: authors and reviewers check the course's working copies; the API enforces the same rule. */}
-      {abilities.edit || abilities.review ? <QualityCheck courseId={course.id} version={activities} /> : null}
-
-      <DocumentLibrary courseId={course.id} sections={sections} activities={activities} abilities={abilities} scormAvailable={scormAvailable} onUploaded={refreshActivities} />
-
       <section aria-labelledby="sections-heading">
         <h2 id="sections-heading" className="text-xl font-semibold tracking-tight text-brand-600">
           {t.courses.sections}
         </h2>
-        {abilities.edit ? (
-          <div className="mt-3">
-            <SyllabusStructure target={{ kind: 'course', courseId: course.id }} published={course.status === 'published'} onApplied={refreshSections} />
-          </div>
-        ) : null}
-        {/* AP-TERM-01: administrators and the design team copy another offering's content (the API enforces it). */}
-        {abilities.review ? (
-          <div className="mt-3">
-            <CourseContentCopy
-              courseId={course.id}
-              published={course.status === 'published'}
-              onCopied={async () => {
-                await refreshSections();
-                await refreshActivities();
-              }}
-            />
-          </div>
-        ) : null}
         {sections.length === 0 ? (
           <EmptyState className="mt-4" title={t.courses.noSections} description={t.courses.noSectionsDescription} />
         ) : (
@@ -367,7 +345,36 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
             ))}
           </ol>
         )}
+        {/* Set up or copy the whole structure: under the sections, which are what the team opens most (AP-UX-01). */}
+        {abilities.edit ? (
+          <div className="mt-3">
+            <SyllabusStructure target={{ kind: 'course', courseId: course.id }} published={course.status === 'published'} onApplied={refreshSections} />
+          </div>
+        ) : null}
+        {/* AP-TERM-01: administrators and the design team copy another offering's content (the API enforces it). */}
+        {abilities.review ? (
+          <div className="mt-3">
+            <CourseContentCopy
+              courseId={course.id}
+              published={course.status === 'published'}
+              onCopied={async () => {
+                await refreshSections();
+                await refreshActivities();
+              }}
+            />
+          </div>
+        ) : null}
       </section>
+
+      <DocumentLibrary courseId={course.id} sections={sections} activities={activities} abilities={abilities} onUploaded={refreshActivities} />
+
+      <CourseHomeAnnouncements courseId={course.id} />
+
+      {/* AP-PROG-02: the exam facts students see on a certification course's overview. */}
+      {abilities.edit && course.programType === 'certification' ? <ExamFactsCard courseId={course.id} /> : null}
+
+      {/* AP-029: authors and reviewers check the course's working copies; the API enforces the same rule. */}
+      {abilities.edit || abilities.review ? <QualityCheck courseId={course.id} version={activities} /> : null}
     </div>
   );
 }

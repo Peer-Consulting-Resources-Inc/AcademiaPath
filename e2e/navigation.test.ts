@@ -30,6 +30,8 @@ const CASES: Case[] = [
 const ADMIN = ['/admin', '/admin/academics', '/admin/audit-log', '/admin/certificates', '/admin/communications', '/admin/courses', '/admin/forums', '/admin/groups', '/admin/integrations', '/admin/messaging', '/admin/programs', '/admin/rubrics', '/admin/setup', '/admin/users'];
 /** Administration pages added after AP-UI-02. */
 const ADDED_ADMIN = ['/admin/study-packs'];
+// AP-UX-01: Course admin › Import tools, for whoever edits the course's content.
+const edits = (k: Case) => k.role === 'instructor' || k.role === 'design_team' || k.systemRole === 'administrator';
 const WORKSPACE = ['/announcements', '/calendar', '/certificates', '/courses', '/dashboard', '/messages', '/notifications'];
 const c = (...pages: string[]) => pages.map((page) => (page ? `/courses/:id/${page}` : '/courses/:id'));
 const BEFORE: Record<string, { count: number; hrefs: string[] }> = {
@@ -88,7 +90,7 @@ describe('navigation (AP-UI-02)', () => {
     assert.deepEqual(shape(CASES[1]!), [
       ['course', [t.courseHome, t.liveClasses, t.discussion]],
       ['teaching', [t.gradebook, t.atRisk, t.studyAssistant, t.certificates]],
-      ['course-admin', [t.rubrics, MESSAGES.en.courseEmail.navLabel]],
+      ['course-admin', [t.rubrics, MESSAGES.en.courseEmail.navLabel, t.importTools]],
     ]);
     assert.deepEqual(shape(CASES[2]!), [
       ['course', [t.courseHome, t.liveClasses, t.discussion]],
@@ -96,12 +98,12 @@ describe('navigation (AP-UI-02)', () => {
     ]);
     assert.deepEqual(shape(CASES[3]!), [
       ['course', [t.courseHome, t.liveClasses]],
-      ['course-admin', [t.rubrics]],
+      ['course-admin', [t.rubrics, t.importTools]],
     ]);
     assert.deepEqual(shape(CASES[4]!), [
       ['course', [t.courseHome, t.liveClasses, t.discussion]],
       ['teaching', [t.gradebook, t.atRisk, t.certificates]],
-      ['course-admin', [t.rubrics, MESSAGES.en.courseEmail.navLabel]],
+      ['course-admin', [t.rubrics, MESSAGES.en.courseEmail.navLabel, t.importTools]],
     ]);
   });
 
@@ -146,7 +148,7 @@ describe('navigation (AP-UI-02)', () => {
       const { top, sections, tabs } = build('en', k);
       const reachable = new Set([...top.links, ...top.icons, ...top.profile, ...sections.flatMap((s) => s.items), ...tabs].map((i) => norm(i.href)));
       for (const href of IN_PAGE) if (BEFORE[k.name]!.hrefs.includes(href)) reachable.add(href);
-      const expected = new Set([...BEFORE[k.name]!.hrefs, '/notifications/preferences', ...(k.role === 'instructor' || k.systemRole === 'administrator' ? ['/meeting-account'] : []), ...(k.systemRole === 'administrator' ? ADDED_ADMIN : [])]);
+      const expected = new Set([...BEFORE[k.name]!.hrefs, '/notifications/preferences', ...(edits(k) ? ['/courses/:id/import-tools'] : []), ...(k.role === 'instructor' || k.systemRole === 'administrator' ? ['/meeting-account'] : []), ...(k.systemRole === 'administrator' ? ADDED_ADMIN : [])]);
       assert.deepEqual([...reachable].sort(), [...expected].sort(), k.name);
       assert.equal(new Set(BEFORE[k.name]!.hrefs).size, BEFORE[k.name]!.count, `${k.name}: snapshot`);
     }
@@ -159,7 +161,7 @@ describe('navigation (AP-UI-02)', () => {
     };
     assert.deepEqual(
       Object.fromEntries(CASES.slice(0, 5).map((k) => [k.name, [BEFORE[k.name]!.count, visible(k)]])),
-      { student: [18, 11], instructor: [20, 14], non_editing_instructor: [18, 12], design_team: [12, 8], administrator: [32, 28] },
+      { student: [18, 11], instructor: [20, 15], non_editing_instructor: [18, 12], design_team: [12, 9], administrator: [32, 29] },
     );
   });
 

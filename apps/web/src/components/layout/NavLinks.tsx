@@ -8,7 +8,8 @@ import { useWorkspace } from '@/components/session/WorkspaceProvider';
 import { useUnreadSummary } from '@/components/messaging/polling';
 import { cn } from '@/lib/cn';
 import { Icon, navIconFor } from './Heritage';
-import { buildNavigation, buildTopBar, isActivePath, type NavSection } from './navigation';
+import { buildNavigation, buildPreviewNavigation, buildTopBar, isActivePath, type NavSection } from './navigation';
+import { useStudentPreview } from './studentPreview';
 
 /** Immediate feedback on the link just followed while its page loads (decorative; the page announces loading). */
 export function NavPending() {
@@ -21,14 +22,23 @@ export function NavPending() {
 /**
  * The navigation model for the current page and session (AP-UI-02): the top bar (text links, icon links, profile menu
  * links) and the sidebar sections (course navigation, then the administration groups). Null while the session loads.
+ * AP-UX-01: while the course team previews a course as a student, both are what a student of that course gets.
  */
 export function useNavigationModel() {
   const pathname = usePathname();
   const { session } = useSession();
   const { t } = useLocale();
   const { roleByCourse, managedPrograms, courses } = useWorkspace();
+  const preview = useStudentPreview();
   if (session.status === 'loading') return null;
   const user = session.status === 'authenticated' ? session.user : null;
+  if (preview) {
+    return {
+      pathname,
+      topBar: buildTopBar(t, { systemRole: 'user' }, new Map([[preview.courseId, 'student' as const]])),
+      sections: buildPreviewNavigation(t, preview.courseId, courses.find((course) => course.id === preview.courseId)?.programType),
+    };
+  }
   return {
     pathname,
     topBar: buildTopBar(t, user, roleByCourse, managedPrograms.length > 0),
@@ -62,10 +72,20 @@ export function NavLinks({ idPrefix, onNavigate, withTopBar = false }: { idPrefi
             <ul aria-labelledby={headingId} className="mt-2 space-y-0.5">
               {section.items.map((item) => {
                 const active = isActivePath(pathname, item);
+                if (item.inactive) {
+                  return (
+                    <li key={item.href}>
+                      <span role="link" aria-disabled="true" title={t.courseHome.previewNotIncluded} className="flex cursor-not-allowed items-center gap-3 border-l-2 border-transparent px-3 py-2 text-sm font-medium text-ivory/60">
+                        <Icon name={navIconFor(item.href)} className="h-[1.15rem] w-[1.15rem] shrink-0" />
+                        <span className="min-w-0 break-words">{item.label}</span>
+                      </span>
+                    </li>
+                  );
+                }
                 return (
                   <li key={item.href}>
                     <Link
-                      href={item.href}
+                      href={`${item.href}${item.query ?? ''}`}
                       onClick={onNavigate}
                       aria-current={active ? 'page' : undefined}
                       className={cn(

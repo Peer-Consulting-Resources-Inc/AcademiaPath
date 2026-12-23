@@ -12,7 +12,7 @@ import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { StudyPackAttempt } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
-import { studyHref } from './chrome';
+import { useStudyHref } from './chrome';
 import { ExplanationList, OPTION_LETTERS } from './shared';
 
 type Answer = StudyPackAttempt['answers'][number];
@@ -46,6 +46,7 @@ export function AttemptRunner({
   moduleTitles: Map<string, string>;
   palette: boolean;
 }) {
+  const studyHref = useStudyHref();
   const { t, locale } = useLocale();
   const p = t.studyPacks.practice;
   const e = t.studyPacks.exam;
@@ -398,6 +399,7 @@ export function AttemptResult({
   backHref?: string;
   backLabel?: string;
 }) {
+  const studyHref = useStudyHref();
   const { t } = useLocale();
   const p = t.studyPacks.practice;
   const e = t.studyPacks.exam;

@@ -8,7 +8,7 @@ file is created. The report is only a planning aid for a later import milestone 
 
 - **Who:** the course's design team and instructors, and administrators (permission `content.edit`). Non-editing
   instructors and students get 403. Anyone who cannot see the course gets 404. Anonymous requests get 401.
-- **Where:** course page → *Documents* → **Inspect a Common Cartridge** (`/courses/{id}/cartridge-inspection`).
+- **Where:** **Course admin** → **Import tools** → **Inspect a Common Cartridge** (`/courses/{id}/cartridge-inspection`).
 - **API:** `POST /api/v1/courses/{id}/cartridge-inspections`.
   - Request: multipart `file`, `.imscc` or `.zip`, at most 25 MB. It needs a session and the CSRF token.
   - Response: `CartridgeInspectionReport` in `packages/contract/openapi.yaml`, sent with `cache-control: no-store`.

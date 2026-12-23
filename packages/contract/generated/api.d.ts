@@ -1006,6 +1006,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}/reviewers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who else can approve content of this course (AP-UX-01)
+         * @description For whoever submits content, who can never approve their own. Names only: the course's active reviewers (design
+         *     team) first, then administrators, by family name. The caller, inactive accounts and accounts that were never
+         *     activated are left out. At most 20 names; `hasMore` says there are others. Administrators, the design team and
+         *     instructors of the course (`403` for other members).
+         */
+        get: operations["listCourseReviewers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/enrollments/{enrollmentId}": {
         parameters: {
             query?: never;
@@ -7103,6 +7126,18 @@ export interface components {
             email?: string;
             role: components["schemas"]["CourseRole"];
         } & (unknown | unknown);
+        CourseReviewers: {
+            reviewers: {
+                givenName: string;
+                familyName: string;
+                /**
+                 * @description How they can approve. An administrator who is also in the course's design team is a `course_reviewer`.
+                 * @enum {string}
+                 */
+                as: "course_reviewer" | "administrator";
+            }[];
+            hasMore: boolean;
+        };
         Enrollment: {
             /** Format: uuid */
             id: string;
@@ -13812,6 +13847,33 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    listCourseReviewers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The people to ask. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseReviewers"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     updateCourseEnrollment: {

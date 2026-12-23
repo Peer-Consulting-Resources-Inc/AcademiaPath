@@ -7,6 +7,7 @@ import { RequireAuth } from '@/components/session/RequireAuth';
 import { useWorkspace } from '@/components/session/WorkspaceProvider';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
+import { buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ClearFilters } from '@/components/ui/ClearFilters';
 import { CourseEmblem } from '@/components/layout/Heritage';
@@ -41,7 +42,20 @@ function CourseListContent({ user }: { user: CurrentUser }) {
     );
   }, [workspace.courses, query, role]);
 
-  const header = <PageHeader title={isAdmin ? t.courses.adminTitle : t.courses.title} description={isAdmin ? t.courses.adminIntro : t.courses.intro} />;
+  const header = (
+    <PageHeader
+      title={isAdmin ? t.courses.adminTitle : t.courses.title}
+      description={isAdmin ? t.courses.adminIntro : t.courses.intro}
+      actions={
+        // AP-UX-01: administrators, and program managers for their own programs (the API authorizes each step).
+        isAdmin || workspace.managedPrograms.length ? (
+          <Link href="/courses/new" className={buttonClasses()}>
+            {t.newCourse.action}
+          </Link>
+        ) : undefined
+      }
+    />
+  );
   if (workspace.status === 'loading' || workspace.status === 'idle') return <div className="space-y-6">{header}<LoadingCards label={t.common.loading} /></div>;
   if (workspace.status === 'error') {
     return (

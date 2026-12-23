@@ -81,7 +81,6 @@ describe('Live class platform and Microsoft Teams (AP-MEET-03)', () => {
     const form = async (label: string) => {
       const instructor = await open('instructor', 'en', `/courses/${course.courseId}/calendar`);
       const create = instructor.locator('form[data-event-form="create"]');
-      await create.getByLabel(f.toggle).check();
       await create.locator('[data-live-platform]').waitFor();
       assert.ok(await create.getByLabel(label, { exact: true }).isVisible(), label);
       assert.equal(await create.getByLabel(f.autoTeams).count(), 0);
@@ -121,14 +120,10 @@ describe('Live class platform and Microsoft Teams (AP-MEET-03)', () => {
     const page = await open('instructor', 'en', `/courses/${course.courseId}/calendar`);
     const form = page.locator('form[data-event-form="create"]');
     const start = lima(new Date(Date.now() + 2 * MINUTE));
-    const end = lima(new Date(Date.now() + 62 * MINUTE));
     await form.getByLabel(m.manage.title).fill(TITLE);
     await form.getByLabel(m.manage.startDate).fill(start.date);
     await form.getByLabel(m.manage.startTime).fill(start.time);
-    await form.getByLabel(m.manage.endDate).fill(end.date);
-    await form.getByLabel(m.manage.endTime).fill(end.time);
     await form.getByLabel(m.manage.visibility).selectOption('published');
-    await form.getByLabel(m.session.form.toggle).check();
     await form.getByLabel(m.session.form.number).fill('1');
     const auto = form.getByLabel(m.session.form.autoTeams);
     await auto.waitFor();
@@ -207,7 +202,6 @@ describe('Live class platform and Microsoft Teams (AP-MEET-03)', () => {
       const f = MESSAGES[locale].communications.calendar.session.form;
       const instructor = await open('instructor', locale, `/courses/${course.courseId}/calendar`);
       const create = instructor.locator('form[data-event-form="create"]');
-      await create.getByLabel(f.toggle).check();
       await create.getByLabel(f.autoTeams).waitFor();
       assert.equal((await create.locator('[data-live-platform]').innerText()).trim(), `${f.platformLabel}: ${f.platformNames.microsoft_teams}`);
       assert.ok(await create.getByText(f.autoTeamsHint).isVisible());

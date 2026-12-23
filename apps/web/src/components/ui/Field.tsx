@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, SelectHTMLAttributes } from 'react';
+import type { FocusEvent, InputHTMLAttributes, MouseEvent, SelectHTMLAttributes } from 'react';
 import { cn } from '@/lib/cn';
 
 const controlClasses =
@@ -27,8 +27,24 @@ function FieldMessages({ id, error, hint }: Omit<FieldProps, 'label'>) {
   );
 }
 
-/** Labelled text input with accessible hint and validation message. */
-export function TextField({ id, label, error, hint, className, ...input }: FieldProps & InputHTMLAttributes<HTMLInputElement>) {
+/**
+ * Selects all of a field's suggested value when it gets the focus, so typing replaces it. The click that focuses a
+ * field would put the cursor in the text and lose the selection, so that first click only focuses.
+ */
+const selectAllOnFocus = {
+  onFocus: (event: FocusEvent<HTMLInputElement>) => event.currentTarget.select(),
+  onMouseDown: (event: MouseEvent<HTMLInputElement>) => {
+    if (document.activeElement === event.currentTarget) return;
+    event.preventDefault();
+    event.currentTarget.focus();
+  },
+};
+
+/**
+ * Labelled text input with accessible hint and validation message. `suggested`: its value is a suggestion, which is
+ * selected on focus (AP-UX-01).
+ */
+export function TextField({ id, label, error, hint, className, suggested = false, ...input }: FieldProps & InputHTMLAttributes<HTMLInputElement> & { suggested?: boolean }) {
   return (
     <div className={className}>
       <label htmlFor={id} className="block text-sm font-medium text-slate-800">
@@ -39,6 +55,7 @@ export function TextField({ id, label, error, hint, className, ...input }: Field
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(id, error, hint)}
         className={cn(controlClasses, error ? 'border-red-500' : 'border-slate-300')}
+        {...(suggested ? selectAllOnFocus : {})}
         {...input}
       />
       <FieldMessages id={id} error={error} hint={hint} />

@@ -39,6 +39,7 @@ import type {
   Conversation,
   ConversationPage,
   Course,
+  CourseReviewers,
   CourseArchiveImportAvailability,
   CourseArchiveImportRequest,
   CourseArchiveImportResult,
@@ -345,6 +346,8 @@ export const api = {
   applySubjectSyllabus: (templateId: string, body: SyllabusApply & { baseVersion: number }, csrfToken: string) =>
     apiRequest<SyllabusAppliedSubject>('POST', `/course-templates/${encodeURIComponent(templateId)}/syllabus/apply`, { body, csrfToken }),
   createCourse: (body: CourseCreate, csrfToken: string) => apiRequest<Course>('POST', '/courses', { body, csrfToken }),
+  /** AP-UX-01: who else can approve content of the course (names only). */
+  courseReviewers: (courseId: string) => apiRequest<CourseReviewers>('GET', `${course(courseId)}/reviewers`),
   listEnrollments: (courseId: string, page?: PageRequest) => apiRequest<EnrollmentPage>('GET', withPage(`${course(courseId)}/enrollments`, page)),
   createEnrollment: (courseId: string, body: EnrollmentCreate, csrfToken: string) =>
     apiRequest<Enrollment>('POST', `${course(courseId)}/enrollments`, { body, csrfToken }),

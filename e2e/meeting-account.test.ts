@@ -66,10 +66,7 @@ async function fillClass(page: Page, locale: Locale, title: string, number: numb
   await form.getByLabel(m.manage.title).fill(title);
   await form.getByLabel(m.manage.startDate).fill(date);
   await form.getByLabel(m.manage.startTime).fill('10:00');
-  await form.getByLabel(m.manage.endDate).fill(date);
-  await form.getByLabel(m.manage.endTime).fill('11:00');
   await form.getByLabel(m.manage.visibility).selectOption('published');
-  await form.getByLabel(m.session.form.toggle).check();
   await form.getByLabel(m.session.form.number).fill(String(number));
   await form.getByLabel(m.session.form.autoTeams).waitFor();
   return form;
@@ -148,7 +145,6 @@ describe('My meeting account (AP-MEET-04)', () => {
     assert.deepEqual(await leaks(spanish, 'es'), []);
     // The warning follows the times, and never blocks.
     await second.getByLabel(es.manage.startTime).fill('11:00');
-    await second.getByLabel(es.manage.endTime).fill('12:00');
     await second.locator('[data-meeting-overlap="false"][data-meeting-host="own"]').waitFor();
     await second.getByLabel(es.manage.startTime).fill('10:30');
     await notice.waitFor();

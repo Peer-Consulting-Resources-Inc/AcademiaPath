@@ -32,6 +32,7 @@ import { ActivityForm } from './ActivityForm';
 import { contentAbilities, ReviewStatusBadge, safeHttpUrl, type ContentAbilities } from './contentDisplay';
 import { LessonMarkdown } from './LessonMarkdown';
 import { ReadingBar, ReadingSteps } from './ReadingNav';
+import { WhoCanApprove } from './WhoCanApprove';
 
 type ViewState =
   | { status: 'loading' }
@@ -174,14 +175,6 @@ function LessonContent({ courseId, activityId, user, studentView }: { courseId: 
     <div className={readerView ? 'mx-auto max-w-[52rem] space-y-6' : 'space-y-6'} data-reading-view={readerView ? 'student' : 'staff'}>
       <Breadcrumbs label={t.common.breadcrumb} items={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title, href: home }, { label: activity.title }]} />
       <ReadingBar courseId={courseId} sectionId={activity.sectionId} position={position} studentView={preview} />
-      {preview ? (
-        <Alert tone="info">
-          <span className="block">{t.courseHome.previewActivityNotice}</span>
-          <Link href={`/courses/${courseId}/activities/${activity.id}`} className="mt-1 inline-block font-semibold text-brand-700 underline">
-            {t.courseHome.previewBack}
-          </Link>
-        </Alert>
-      ) : null}
       <div>
         <p className="text-sm text-slate-500">
           {course.code} · {t.activityType[activity.type]}
@@ -479,6 +472,7 @@ function StaffPanel({
         </div>
       ) : null}
       {status === 'submitted' && !abilities.review ? <Badge tone="brand">{r.waiting}</Badge> : null}
+      {status === 'submitted' && ownSubmission ? <WhoCanApprove courseId={courseId} /> : null}
     </Card>
   );
 }

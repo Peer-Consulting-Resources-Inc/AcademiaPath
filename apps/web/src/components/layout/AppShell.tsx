@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { Header } from './Header';
+import { PreviewBanner } from './PreviewBanner';
 import { Sidebar } from './Sidebar';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -20,7 +21,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Sidebar />
         <div className="flex min-w-0 flex-1 flex-col bg-ivory">
           <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
-            <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">{children}</div>
+            <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+              <PreviewBanner />
+              {children}
+            </div>
           </main>
           <footer className="border-t border-slate-200 bg-white">
             <div className="mx-auto flex w-full max-w-6xl items-center gap-3 px-4 py-6 text-sm text-slate-600 sm:px-6 lg:px-8">

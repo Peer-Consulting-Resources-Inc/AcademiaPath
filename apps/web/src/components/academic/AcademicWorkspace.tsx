@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { SubjectForm } from '@/components/admin/academics/AcademicPanels';
+import { SubjectForm } from '@/components/admin/academics/AcademicForms';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { RequireAuth } from '@/components/session/RequireAuth';
 import { useSession } from '@/components/session/SessionProvider';
@@ -54,7 +54,19 @@ function WorkspaceContent() {
     void load();
   }, [load]);
 
-  const header = <PageHeader title={p.workspaceTitle} description={p.workspaceIntro} />;
+  const header = (
+    <PageHeader
+      title={p.workspaceTitle}
+      description={p.workspaceIntro}
+      actions={
+        state.status === 'ready' && state.data.items.length ? (
+          <Link href="/courses/new" className={buttonClasses()}>
+            {t.newCourse.action}
+          </Link>
+        ) : undefined
+      }
+    />
+  );
   if (state.status === 'loading') return <div className="space-y-6">{header}<LoadingCards label={p.loading} count={2} /></div>;
   if (state.status === 'error') return <div className="space-y-6">{header}<Alert tone="error">{state.message}</Alert></div>;
   const { data } = state;

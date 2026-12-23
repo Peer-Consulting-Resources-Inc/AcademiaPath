@@ -24,7 +24,7 @@ import { ProgramTypeBadge } from './ProgramTypeBadge';
 /**
  * AP-PROG-02 the student's course home, by program type: tabs for exam preparation (certification) or one card per
  * session (academic). Everything comes from one API response, which is always the student's view; the course team opens
- * the same page as a preview (`staff`), without anyone's progress.
+ * the same page as a preview (`staff`), without anyone's progress; the shell shows the way back (PreviewBanner).
  */
 export function StudentCourseHome({ course, staff, tutor, tab }: { course: Course; staff: boolean; tutor: boolean; tab: string | null }) {
   const { t } = useLocale();
@@ -66,14 +66,6 @@ export function StudentCourseHome({ course, staff, tutor, tab }: { course: Cours
   return (
     <div className="space-y-6" data-course-home={home.programType}>
       <Breadcrumbs label={t.common.breadcrumb} items={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title }]} />
-      {staff ? (
-        <Alert tone="info">
-          <span className="block">{h.previewNotice}</span>
-          <Link href={`/courses/${course.id}`} className="mt-1 inline-block font-semibold text-brand-700 underline">
-            {h.previewBack}
-          </Link>
-        </Alert>
-      ) : null}
       <Banner course={course} home={home} staff={staff} />
       {home.programType === 'certification' ? (
         <CertificationHome course={course} home={home} staff={staff} tutor={tutor} tab={tab} onChanged={load} />

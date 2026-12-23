@@ -299,12 +299,12 @@ describe('course homes by program type (AP-PROG-02)', () => {
       // The preview goes on in the reading view, over the draft.
       await page.locator(`#section-${ids.practice}`).getByRole('link', { name: 'Harbour essay' }).click();
       await page.waitForURL(/view=student/);
-      await page.getByText(h.previewActivityNotice).waitFor();
+      await page.getByText(h.previewNotice).waitFor();
       await page.getByTestId('reading-bar').getByText(h.position(3, 4)).waitFor();
       assert.equal(await page.locator('#review-heading').count(), 0, 'no staff tools in the preview');
       await page.locator('[data-reading-step="next"]').click();
       await page.locator('main h1').getByText('Harbour project', { exact: true }).waitFor();
-      await page.getByText(h.previewActivityNotice).waitFor();
+      await page.getByText(h.previewNotice).waitFor();
       await page.getByRole('link', { name: h.previewBack }).click();
       await page.locator('#review-heading').waitFor();
       await page.context().close();

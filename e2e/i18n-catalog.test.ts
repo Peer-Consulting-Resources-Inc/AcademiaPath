@@ -83,9 +83,9 @@ describe('interface catalogs', () => {
  * template-literal labels with English words, and English default values for label props.
  */
 const HARDCODED_ALLOWED = new Set([
-  // Language-neutral examples (a program code and a product name) shown as input placeholders.
-  'components/admin/academics/AcademicPanels.tsx IT-MGMT',
-  'components/admin/academics/AcademicPanels.tsx ITIL Foundation',
+  // A language-neutral example (a program code) shown as an input placeholder.
+  'components/admin/academics/AcademicForms.tsx IT-MGMT',
+  'components/courses/NewCourse.tsx IT-MGMT',
   // Fallback defaults of shared components; every caller passes the localized text (checked when this was added).
   'components/courses/CourseCard.tsx Status',
   'components/ui/PageHeader.tsx Breadcrumb',

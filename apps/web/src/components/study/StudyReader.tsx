@@ -16,7 +16,7 @@ import { api } from '@/lib/api/endpoints';
 import type { Activity, Course, CurrentUser, StudyPackProgress, StudyPackStudentModule, StudyPackStudentOutline } from '@/lib/api/types';
 import { QuickCheck } from './QuickCheck';
 import { SectionNotes } from './SectionNotes';
-import { SectionsBar, studyHref, StudyTopBar } from './chrome';
+import { SectionsBar, StudyTopBar, useDocumentHref, useStudyHref } from './chrome';
 import { AskAssistantContext, BlockView, linkTerms, renderPieces, RevealCard, sourceLabel, type ReaderTerm } from './shared';
 
 type Version = 'approved' | 'working';
@@ -43,6 +43,7 @@ function Reader({ courseId, activityId, version, initialSection, initialSegment,
   const { t } = useLocale();
   const r = t.studyPacks.reader;
   const { handleUnauthorized, getCsrfToken } = useSession();
+  const backHref = useDocumentHref(courseId, activityId);
   const [state, setState] = useState<{ status: 'loading' | 'missing' | 'error' } | { status: 'ready'; data: Loaded }>({ status: 'loading' });
   const [sectionId, setSectionId] = useState<string | null>(null);
   const [resumed, setResumed] = useState<string | null>(null);
@@ -206,7 +207,6 @@ function Reader({ courseId, activityId, version, initialSection, initialSegment,
       </p>
     );
   }
-  const backHref = `/courses/${courseId}/activities/${activityId}`;
   if (state.status !== 'ready') {
     return (
       <EmptyState
@@ -361,6 +361,7 @@ function Overview({
   firstId: string | null;
   onOpen: (id: string) => void;
 }) {
+  const studyHref = useStudyHref();
   const { t } = useLocale();
   const r = t.studyPacks.reader;
   return (

@@ -166,7 +166,7 @@ Course paths below are relative to http://localhost:3000. The seed prints each c
 **2. Open the academic hierarchy.** Go to **Administration → Academic structure** (`/admin/academics`). In **Hierarchy**, keep academic year 2026 and select term 2026-2. The term shows its 4 offerings and both programs (GTI with 3 offerings, CDIA with 1). Select a program to see its subjects and offerings.
 
 **3. Review programs, terms and offerings.**
-- **Programs & subjects** (`/admin/programs`) lists GTI and CDIA with their subjects.
+- **Programs & subjects** (`/admin/programs`) lists GTI and CDIA with their subjects, and creates and edits them. **New course** (`/courses/new`) goes from a program to an open course on one page.
 - **Courses & enrollments** (`/admin/courses`) lists the four 2026-2 offerings, including the draft evening group, and their enrollments.
 - **Course setup** (`/admin/setup`) creates terms, programs, subjects and offerings through the same API.
 

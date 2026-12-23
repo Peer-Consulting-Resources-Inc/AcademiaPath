@@ -6,13 +6,13 @@ import { Badge } from '@/components/ui/Badge';
 import { buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import type { StudyPackCourseSummaryItem } from '@/lib/api/types';
-import { studyHref } from './chrome';
+import { studyHref, useStudyHref } from './chrome';
 
 export const STATE_TONES = { not_started: 'neutral', reading: 'brand', practising: 'gold', mastered: 'success' } as const;
 
 /** Where Start/Continue opens the reader: the section to continue at (the reader's own resume otherwise). */
-export const continueHref = (courseId: string, item: StudyPackCourseSummaryItem) =>
-  studyHref(courseId, item.activityId, 'read', item.continue ? `?section=${encodeURIComponent(item.continue.sectionId)}` : '');
+export const continueHref = (courseId: string, item: StudyPackCourseSummaryItem, href = studyHref) =>
+  href(courseId, item.activityId, 'read', item.continue ? `?section=${encodeURIComponent(item.continue.sectionId)}` : '');
 
 /**
  * AP-STUDY-04 a study pack's module overview, for an approved study pack the student may read: each module's number,
@@ -23,6 +23,7 @@ export const continueHref = (courseId: string, item: StudyPackCourseSummaryItem)
 export function StudyPackOverview({ courseId, item, embedded = false }: { courseId: string; item: StudyPackCourseSummaryItem; embedded?: boolean }) {
   const { t } = useLocale();
   const h = t.studyPacks.home;
+  const href = useStudyHref();
   const percent = item.moduleCount ? Math.round((item.masteredCount / item.moduleCount) * 100) : 0;
   const headingId = `study-pack-${item.activityId}`;
   const Title = embedded ? 'h4' : 'h3';
@@ -54,7 +55,7 @@ export function StudyPackOverview({ courseId, item, embedded = false }: { course
             {t.studyPacks.label}
           </Badge>
         </div>
-        <Link href={continueHref(courseId, item)} className={buttonClasses({ size: 'sm' })} data-testid="study-pack-continue">
+        <Link href={continueHref(courseId, item, href)} className={buttonClasses({ size: 'sm' })} data-testid="study-pack-continue">
           {item.started ? h.continue : h.start}
           <span className="sr-only">: {item.title}</span>
         </Link>
@@ -86,15 +87,15 @@ export function StudyPackOverview({ courseId, item, embedded = false }: { course
         modules
       )}
       <div className="flex flex-wrap gap-2">
-        <Link href={studyHref(courseId, item.activityId, 'flashcards')} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+        <Link href={href(courseId, item.activityId, 'flashcards')} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
           {h.reviewCards}
           {item.dueCards ? <span className="ml-1.5 rounded-full bg-brand-600 px-1.5 text-xs font-bold text-white">{item.dueCards}</span> : null}
           <span className="sr-only">: {h.dueCards(item.dueCards)}</span>
         </Link>
-        <Link href={studyHref(courseId, item.activityId, 'practice')} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+        <Link href={href(courseId, item.activityId, 'practice')} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
           {h.practice}
         </Link>
-        <Link href={studyHref(courseId, item.activityId, 'exam')} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+        <Link href={href(courseId, item.activityId, 'exam')} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
           {h.mockExam}
         </Link>
       </div>

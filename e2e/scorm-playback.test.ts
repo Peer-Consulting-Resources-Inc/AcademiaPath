@@ -171,6 +171,7 @@ describe('SCORM packages as activities (browser)', { timeout: 240_000 }, () => {
     const staff = await open('instructor', `/courses/${course.courseId}`);
     await staff.getByRole('button', { name: MESSAGES.en.content.section.addContent }).waitFor();
     assert.equal(await staff.getByRole('button', { name: EN.add.button }).count(), 0);
+    await staff.goto(`${BASE}/courses/${course.courseId}/import-tools`);
     await staff.getByText(MESSAGES.en.scorm.libraryHint).waitFor();
 
     const admin = await open('admin', '/admin/integrations');
@@ -183,6 +184,8 @@ describe('SCORM packages as activities (browser)', { timeout: 240_000 }, () => {
     await admin.context().close();
 
     await staff.reload();
+    await staff.getByText(MESSAGES.en.scorm.libraryHintNow).waitFor();
+    await staff.goto(`${BASE}/courses/${course.courseId}`);
     await settle(staff);
     // A package with problems is explained, and nothing is added.
     await staff.getByRole('button', { name: EN.add.button }).click();

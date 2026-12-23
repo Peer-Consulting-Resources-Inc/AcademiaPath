@@ -16,6 +16,7 @@ import { syllabus } from './catalog/syllabus';
 import { courseCopy } from './catalog/courseCopy';
 import { programTypes } from './catalog/programTypes';
 import { courseHome } from './catalog/courseHome';
+import { newCourse } from './catalog/newCourse';
 import { tutor } from './catalog/tutor';
 import { progress } from './catalog/progress';
 import { atRisk } from './catalog/atRisk';
@@ -153,6 +154,7 @@ const en = {
     recordings: 'Recordings',
     teaching: 'Teaching',
     courseAdmin: 'Course admin',
+    importTools: 'Import tools',
     adminPeople: 'People',
     adminAcademics: 'Academics',
     adminCommunication: 'Communication',
@@ -290,12 +292,14 @@ const en = {
     emptyTitle: 'No academic records yet',
     emptyDescription: 'Start with the academic structure: create an academic year, a term, a program and a subject.',
     programsTitle: 'Programs & subjects',
-    programsIntro: 'Programs and their reusable subjects (course templates). Edit them in the academic structure.',
+    programsIntro: 'Programs and their reusable subjects (course templates). Create and edit them here.',
     subjectCount: (n: number) => `${n} ${n === 1 ? 'subject' : 'subjects'}`,
     noSubjects: 'No subjects yet.',
     noPrograms: 'No programs yet.',
     version: (n: number) => `version ${n}`,
-    editInStructure: 'Edit in academic structure',
+    openStructure: 'Academic structure',
+    editSubject: 'Edit subject',
+    closeForm: 'Close',
     coursesTitle: 'Courses & enrollments',
     coursesIntro: 'Every course offering. Select a course to see and add enrollments.',
     filterTerm: 'Term',
@@ -369,6 +373,7 @@ const en = {
   courseCopy: courseCopy.en,
   programTypes: programTypes.en,
   courseHome: courseHome.en,
+  newCourse: newCourse.en,
   documents: documents.en,
   tutor: tutor.en,
   errors: errors.en,
@@ -736,6 +741,7 @@ const es: Messages = {
     recordings: 'Grabaciones',
     teaching: 'Docencia',
     courseAdmin: 'Gestión del curso',
+    importTools: 'Herramientas de importación',
     adminPeople: 'Personas',
     adminAcademics: 'Académico',
     adminCommunication: 'Comunicaciones',
@@ -872,12 +878,14 @@ const es: Messages = {
     emptyTitle: 'Aún no hay registros académicos',
     emptyDescription: 'Comienza por la estructura académica: crea un año académico, un periodo, un programa y una asignatura.',
     programsTitle: 'Programas y asignaturas',
-    programsIntro: 'Programas y sus asignaturas reutilizables (plantillas de curso). Edítalos en la estructura académica.',
+    programsIntro: 'Programas y sus asignaturas reutilizables (plantillas de curso). Créalos y edítalos aquí.',
     subjectCount: (n: number) => `${n} ${n === 1 ? 'asignatura' : 'asignaturas'}`,
     noSubjects: 'Aún no hay asignaturas.',
     noPrograms: 'Aún no hay programas.',
     version: (n: number) => `versión ${n}`,
-    editInStructure: 'Editar en estructura académica',
+    openStructure: 'Estructura académica',
+    editSubject: 'Editar asignatura',
+    closeForm: 'Cerrar',
     coursesTitle: 'Cursos y matrículas',
     coursesIntro: 'Todas las ofertas de cursos. Selecciona un curso para ver y agregar matrículas.',
     filterTerm: 'Periodo',
@@ -951,6 +959,7 @@ const es: Messages = {
   courseCopy: courseCopy.es,
   programTypes: programTypes.es,
   courseHome: courseHome.es,
+  newCourse: newCourse.es,
   documents: documents.es,
   tutor: tutor.es,
   errors: errors.es,

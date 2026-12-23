@@ -7,6 +7,7 @@ import { RequireAuth } from '@/components/session/RequireAuth';
 import { useSession } from '@/components/session/SessionProvider';
 import { buttonClasses } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { useStudentView } from '@/components/layout/studentPreview';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { Activity, Course, CurrentUser, StudyPackProgress, StudyPackStudentOutline } from '@/lib/api/types';
@@ -16,6 +17,19 @@ export type StudyBase = { user: CurrentUser; course: Course; activity: Activity;
 
 export const studyHref = (courseId: string, activityId: string, tab: StudyTab = 'read', query = '') =>
   `/courses/${courseId}/activities/${activityId}/study${tab === 'read' ? '' : `/${tab}`}${query}`;
+
+/**
+ * `studyHref` for links on a page: opened from the course team's student preview, study pages stay in it (AP-UX-01).
+ */
+export function useStudyHref(): typeof studyHref {
+  const studentView = useStudentView();
+  return (courseId, activityId, tab, query = '') => studyHref(courseId, activityId, tab, studentView ? `${query}${query ? '&' : '?'}view=student` : query);
+}
+
+/** The document a study pack belongs to, in the same view. */
+export function useDocumentHref(courseId: string, activityId: string): string {
+  return `/courses/${courseId}/activities/${activityId}${useStudentView() ? '?view=student' : ''}`;
+}
 
 export function SectionsBar({ read, total, percent }: { read: number; total: number; percent: number }) {
   const { t } = useLocale();
@@ -59,6 +73,8 @@ export function StudyTopBar({
   current: StudyTab;
   actions?: ReactNode;
 }) {
+  const studyHref = useStudyHref();
+  const documentHref = useDocumentHref(courseId, activityId);
   const { t } = useLocale();
   const r = t.studyPacks.reader;
   const percent = total ? Math.round((read / total) * 100) : 0;
@@ -66,7 +82,7 @@ export function StudyTopBar({
   return (
     <div className="sticky top-[5.5rem] z-30 space-y-2 rounded-2xl bg-white/95 px-3 py-2 shadow-lg ring-1 ring-slate-200 backdrop-blur" data-testid="reader-top-bar">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Link href={`/courses/${courseId}/activities/${activityId}`} className={buttonClasses({ variant: 'ghost', size: 'sm', className: 'shrink-0' })}>
+        <Link href={documentHref} className={buttonClasses({ variant: 'ghost', size: 'sm', className: 'shrink-0' })}>
           <span aria-hidden="true">←</span>
           <span className="sr-only sm:not-sr-only sm:ml-1">{r.backToDocument}</span>
         </Link>
@@ -130,6 +146,7 @@ function Frame({
   user: CurrentUser;
   render: (base: StudyBase, refreshProgress: () => Promise<void>) => ReactNode;
 }) {
+  const documentHref = useDocumentHref(courseId, activityId);
   const { t } = useLocale();
   const r = t.studyPacks.reader;
   const { handleUnauthorized } = useSession();
@@ -172,7 +189,7 @@ function Frame({
         title={t.studyPacks.heading}
         description={state.status === 'missing' ? r.unavailable : r.loadError}
         action={
-          <Link href={`/courses/${courseId}/activities/${activityId}`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+          <Link href={documentHref} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
             {r.backToDocument}
           </Link>
         }
