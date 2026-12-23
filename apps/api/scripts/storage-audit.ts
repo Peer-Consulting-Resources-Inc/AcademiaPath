@@ -146,7 +146,7 @@ export async function runStorageAudit(options: AuditOptions): Promise<AuditRepor
   try {
     // Read only, for the whole scan: PostgreSQL itself refuses any write in this transaction.
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    const total = await client.query<{ n: number }>('SELECT count(*)::int AS n FROM course_documents');
+    const total = await client.query<{ n: number }>('SELECT ((SELECT count(*) FROM course_documents) + (SELECT count(*) FROM scorm_packages))::int AS n');
     report.counts.documents = total.rows[0]!.n;
 
     const directory = await stat(storageDir).catch(() => null);
@@ -160,7 +160,8 @@ export async function runStorageAudit(options: AuditOptions): Promise<AuditRepor
         if (stopped()) break;
         const batch = await client.query<{ id: string; storage_key: string; sha256: string; byte_size: number; activity_id: string; course_id: string }>(
           `SELECT d.id, d.storage_key, d.sha256, d.byte_size, d.activity_id, s.course_id
-             FROM course_documents d JOIN activities a ON a.id = d.activity_id JOIN sections s ON s.id = a.section_id
+             FROM (SELECT id, storage_key, sha256, byte_size, activity_id FROM course_documents
+                   UNION ALL SELECT id, storage_key, sha256, byte_size, activity_id FROM scorm_packages) d JOIN activities a ON a.id = d.activity_id JOIN sections s ON s.id = a.section_id
             WHERE d.id > $1 ORDER BY d.id LIMIT $2`,
           [after, batchSize],
         );
@@ -212,7 +213,7 @@ export async function runStorageAudit(options: AuditOptions): Promise<AuditRepor
           const pending: Array<{ key: string; byteSize: number; modifiedAt: Date }> = [];
           const flush = async () => {
             if (!pending.length) return;
-            const known = await client.query<{ storage_key: string }>('SELECT storage_key FROM course_documents WHERE storage_key = ANY($1::uuid[])', [pending.map((file) => file.key)]);
+            const known = await client.query<{ storage_key: string }>('SELECT storage_key FROM course_documents WHERE storage_key = ANY($1::uuid[]) UNION ALL SELECT storage_key FROM scorm_packages WHERE storage_key = ANY($1::uuid[])', [pending.map((file) => file.key)]);
             const referenced = new Set(known.rows.map((row) => row.storage_key));
             for (const file of pending) {
               if (referenced.has(file.key)) continue;

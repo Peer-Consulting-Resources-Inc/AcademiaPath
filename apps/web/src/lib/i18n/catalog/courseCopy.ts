@@ -12,6 +12,8 @@ type CountKey =
   | 'rubricTemplates'
   | 'studyPacks'
   | 'certificatePolicy'
+  | 'examFacts'
+  | 'scormPackages'
   | 'announcements'
   | 'calendarEvents';
 type DateKind = 'assignment_due' | 'assignment_late_until' | 'announcement_publish' | 'event_start' | 'event_end';
@@ -20,7 +22,7 @@ const en = {
   open: 'Copy content from another offering',
   heading: 'Copy content from another offering',
   intro:
-    'Copies the sections, lessons, links, documents (as new copies of the files), quizzes, assignments with their rubrics, rubric templates, study packs and the certificate policy of another offering into this course. Approved items stay approved; everything else is copied as a draft and later edits go through review as usual.',
+    'Copies the sections, lessons, links, documents (as new copies of the files), quizzes, assignments with their rubrics, rubric templates, study packs, the certificate policy and, between certification courses, the exam facts of another offering into this course. Approved items stay approved; everything else is copied as a draft and later edits go through review as usual.',
   notCopied: 'Never copied: enrollments, submissions, attempts, grades, progress, notes, flashcard progress, messages, forum posts, recordings, issued certificates and the audit history.',
   source: 'Copy from',
   chooseSource: 'Choose an offering',
@@ -50,6 +52,8 @@ const en = {
     rubricTemplates: 'Rubric templates',
     studyPacks: 'Study packs',
     certificatePolicy: 'Certificate policy',
+    examFacts: 'Exam facts',
+    scormPackages: 'SCORM packages',
     announcements: 'Announcements',
     calendarEvents: 'Calendar events',
   } satisfies Record<CountKey, string>,
@@ -94,7 +98,7 @@ const es: CourseCopyMessages = {
   open: 'Copiar contenido de otra oferta',
   heading: 'Copiar contenido de otra oferta',
   intro:
-    'Copia en este curso las secciones, lecciones, enlaces, documentos (como copias nuevas de los archivos), cuestionarios, tareas con sus rúbricas, plantillas de rúbrica, paquetes de estudio y la política de certificados de otra oferta. Lo aprobado sigue aprobado; lo demás se copia como borrador y los cambios posteriores pasan por revisión como siempre.',
+    'Copia en este curso las secciones, lecciones, enlaces, documentos (como copias nuevas de los archivos), cuestionarios, tareas con sus rúbricas, plantillas de rúbrica, paquetes de estudio, la política de certificados y, entre cursos de certificación, los datos del examen de otra oferta. Lo aprobado sigue aprobado; lo demás se copia como borrador y los cambios posteriores pasan por revisión como siempre.',
   notCopied: 'Nunca se copian: matrículas, entregas, intentos, calificaciones, progreso, notas, progreso de tarjetas, mensajes, publicaciones del foro, grabaciones, certificados emitidos ni el historial de auditoría.',
   source: 'Copiar de',
   chooseSource: 'Elige una oferta',
@@ -124,6 +128,8 @@ const es: CourseCopyMessages = {
     rubricTemplates: 'Plantillas de rúbrica',
     studyPacks: 'Paquetes de estudio',
     certificatePolicy: 'Política de certificados',
+    examFacts: 'Datos del examen',
+    scormPackages: 'Paquetes SCORM',
     announcements: 'Anuncios',
     calendarEvents: 'Eventos del calendario',
   },

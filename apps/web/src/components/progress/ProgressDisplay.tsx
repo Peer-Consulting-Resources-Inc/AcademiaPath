@@ -52,7 +52,8 @@ export function ProgressBar({ figures, label, compact = false }: { figures: Prog
 
 /**
  * Completion state of one activity for its student. Lessons, links and documents can be marked by the
- * student; quizzes and assignments complete on submission (the API refuses manual marks for them).
+ * student; quizzes and assignments complete on submission, and SCORM packages when they are finished (the API refuses
+ * manual marks for them).
  */
 export function CompletionControl({
   courseId,
@@ -60,6 +61,7 @@ export function CompletionControl({
   title,
   completion,
   completed,
+  automaticHint,
   onChanged,
 }: {
   courseId: string;
@@ -67,6 +69,8 @@ export function CompletionControl({
   title: string;
   completion: 'manual' | 'automatic';
   completed: boolean;
+  /** How an activity that completes by itself does so; submitting it, unless said otherwise. */
+  automaticHint?: string;
   onChanged: () => Promise<void> | void;
 }) {
   const { t } = useLocale();
@@ -89,7 +93,7 @@ export function CompletionControl({
             <span className="sr-only">: {title}</span>
           </Button>
         ) : completed ? null : (
-          <span className="text-xs text-slate-500">{p.completesOnSubmit}</span>
+          <span className="text-xs text-slate-500">{automaticHint ?? p.completesOnSubmit}</span>
         )}
       </div>
       {result ? (

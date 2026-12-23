@@ -26,7 +26,8 @@ describe('AP-P1-CLOSE upgrade from 0038 (PostgreSQL)', { skip: testServerUrl ? f
   let before0039: Record<string, unknown[]> = {};
   const raw = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await database.pool.query(sql, params)).rows as T[];
   const snapshot = async () => ({
-    grades: await raw('SELECT * FROM grades ORDER BY id'),
+    // 0059 (AP-SCORM-02) added an empty column to grades.
+    grades: (await raw('SELECT * FROM grades ORDER BY id')).map(({ scorm_attempt_id: _attempt, ...row }) => row),
     submissions: await raw('SELECT * FROM assignment_submissions ORDER BY id'),
     folders: await raw('SELECT * FROM resource_folders ORDER BY id'),
     notifications: await raw('SELECT * FROM notifications ORDER BY id'),
@@ -87,7 +88,7 @@ describe('AP-P1-CLOSE upgrade from 0038 (PostgreSQL)', { skip: testServerUrl ? f
   });
 
   it('applies 0039 on top of existing data, which stays unchanged', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 59, 'migrations 0000–0058');
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 60, 'migrations 0000–0059');
     assert.deepEqual(await snapshot(), before0039);
   });
 
@@ -137,7 +138,7 @@ describe('AP-P1-CLOSE upgrade from 0038 (PostgreSQL)', { skip: testServerUrl ? f
   it('running the migrations again, or the 0039 SQL itself again, changes nothing', async () => {
     const definitions = await indexes();
     await migrate(database.db, { migrationsFolder });
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 59);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 60);
     const statements = (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint');
     for (const statement of statements) await raw(statement);
     assert.deepEqual(await indexes(), definitions);

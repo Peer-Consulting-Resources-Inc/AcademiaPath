@@ -244,13 +244,15 @@ async function loadGradingCounts(courseId: string) {
  * A student's card: progress, released grades and what is still to do. `grades/mine` already lists the approved,
  * visible quizzes and assignments of unlocked sections in course order with the student's work status, so the to-do
  * list comes from it in one parallel round (no section → activity → per-activity walk): a quiz is to do when it
- * has no attempt (`not_submitted`), and only assignments without a submission need their window checked.
+ * has no attempt (`not_submitted`), a SCORM package until it is completed, and only assignments without a submission
+ * need their window checked.
  */
 async function loadStudentData(courseId: string) {
   const [progress, grades] = await Promise.all([api.courseProgress(courseId), api.myGrades(courseId)]);
   const open = grades.items.filter((item) => item.workStatus === 'not_submitted');
   const assignments = open.filter((item) => item.type === 'assignment').slice(0, 10);
   const quizzes = open.filter((item) => item.type === 'quiz').slice(0, 10);
+  const packages = open.filter((item) => item.type === 'scorm').slice(0, 10);
   const assignmentStates = await Promise.all(
     assignments.map((item) => api.myAssignmentStatus(courseId, item.activityId).then((status) => ({ item, status }))),
   );
@@ -259,6 +261,7 @@ async function loadStudentData(courseId: string) {
       .filter(({ status }) => status.acceptingSubmissions && !status.submission)
       .map(({ item, status }) => ({ id: item.activityId, title: item.title, kind: 'assignment' as const, due: status.dueAt })),
     ...quizzes.map((item) => ({ id: item.activityId, title: item.title, kind: 'quiz' as const, due: null as string | null })),
+    ...packages.map((item) => ({ id: item.activityId, title: item.title, kind: 'scorm' as const, due: null as string | null })),
   ].sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
   return { grades, todo, progress };
 }
@@ -296,9 +299,9 @@ function CardShell({ course, role, children, actions }: { course: Course; role: 
 
 /**
  * Column count follows the number of figures so rows stay even, on phones as well (literal classes for Tailwind):
- * three or five figures use three compact columns instead of leaving half-empty rows.
+ * three, five or six figures use three compact columns instead of leaving half-empty rows.
  */
-const FIGURE_COLUMNS: Record<number, string> = { 3: 'grid-cols-3', 4: 'grid-cols-2 sm:grid-cols-4', 5: 'grid-cols-3' };
+const FIGURE_COLUMNS: Record<number, string> = { 3: 'grid-cols-3', 4: 'grid-cols-2 sm:grid-cols-4', 5: 'grid-cols-3', 6: 'grid-cols-3' };
 
 function Figures({ items }: { items: Array<{ label: string; value: number; tone?: 'warn' }> }) {
   return (
@@ -451,6 +454,7 @@ function TeachingCard({ course, role }: { course: Course; role: 'instructor' | '
             { label: t.dashboard.quizzes, value: byType('quiz') },
             { label: t.dashboard.assignments, value: byType('assignment') },
             { label: t.dashboard.documents, value: byType('file') },
+            ...(byType('scorm') ? [{ label: t.scormPlayback.switch.heading, value: byType('scorm') }] : []),
           ]}
         />
       )}
@@ -541,7 +545,7 @@ function StudentCard({ course }: { course: Course }) {
                     </Link>
                     <span className="text-xs text-slate-500">
                       {' '}
-                      · {item.kind === 'assignment' && item.due ? t.dashboard.assignmentDue(formatDeadline(item.due, locale)) : t.dashboard.quizAvailable}
+                      · {item.kind === 'assignment' && item.due ? t.dashboard.assignmentDue(formatDeadline(item.due, locale)) : item.kind === 'scorm' ? t.scormPlayback.todo : t.dashboard.quizAvailable}
                     </span>
                   </li>
                 ))}

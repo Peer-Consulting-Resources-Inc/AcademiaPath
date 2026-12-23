@@ -42,7 +42,10 @@ export const LOG_REDACT_PATHS = [
  */
 const OAUTH_CALLBACKS = ['/integrations/google-meet/callback', '/integrations/microsoft-teams/callback'];
 const OAUTH_SECRETS = /([?&](?:code|state|session_state|error_description)=)[^&#]*/g;
-export const loggableUrl = (url: string) => (OAUTH_CALLBACKS.some((path) => url.includes(path)) ? url.replace(OAUTH_SECRETS, '$1[REDACTED]') : url);
+/** AP-SCORM-02: a SCORM launch token is part of the content address, and a package chooses the rest of it. */
+const SCORM_CONTENT = /^([^?#]*\/scorm-content\/).*$/s;
+export const loggableUrl = (url: string) =>
+  OAUTH_CALLBACKS.some((path) => url.includes(path)) ? url.replace(OAUTH_SECRETS, '$1[REDACTED]') : url.replace(SCORM_CONTENT, '$1[REDACTED]');
 
 const SEVERITY: Record<string, string> = { trace: 'DEBUG', debug: 'DEBUG', info: 'INFO', warn: 'WARNING', error: 'ERROR', fatal: 'CRITICAL' };
 

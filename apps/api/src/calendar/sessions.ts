@@ -12,6 +12,7 @@ import { activities, calendarEventMeetSpaces, calendarEventPlatforms, calendarEv
 import { ApiProblem } from '../http/errors.js';
 import { hostsOf } from '../integrations/live-class/accounts.js';
 import { lockedSectionIds } from '../progress/model.js';
+import { offeredActivity } from '../scorm/switch.js';
 import { recordingsOf, recordingsVisible, type RecordingView } from './recordings.js';
 
 export type SessionMode = (typeof teachingSessionModeEnum.enumValues)[number];
@@ -104,7 +105,7 @@ export async function resolveSession(reader: Reader, courseId: string, input: Se
       .select({ id: activities.id })
       .from(activities)
       .innerJoin(sections, eq(sections.id, activities.sectionId))
-      .where(and(eq(activities.id, activityId), eq(sections.courseId, courseId)));
+      .where(and(eq(activities.id, activityId), eq(sections.courseId, courseId), offeredActivity()));
     if (!found) throw new ApiProblem(422, 'SESSION_ACTIVITY_INVALID', 'The activity must belong to this course.');
   }
   return { columns: { sessionNumber: input.number, sessionMode: input.deliveryMode, joinUrl, sessionActivityId: activityId }, unitIds };
@@ -148,7 +149,7 @@ export async function sessionViews(reader: Reader, rows: readonly EventRecord[],
         })
         .from(activities)
         .innerJoin(sections, eq(sections.id, activities.sectionId))
-        .where(inArray(activities.id, activityIds))
+        .where(and(inArray(activities.id, activityIds), offeredActivity()))
     : [];
   const activityById = new Map(linked.map((row) => [row.id, row]));
   const recordings = await recordingsOf(reader, sessions.map((row) => row.id));

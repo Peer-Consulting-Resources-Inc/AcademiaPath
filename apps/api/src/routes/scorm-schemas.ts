@@ -85,7 +85,8 @@ export const scormInspectionReportSchema = {
       additionalProperties: false,
       required: ['playbackAvailable', 'plannedSupport'],
       properties: {
-        playbackAvailable: { type: 'boolean', enum: [false] },
+        /** AP-SCORM-02: the package can be added as an activity (SCORM is on and the package can be played). */
+        playbackAvailable: { type: 'boolean' },
         plannedSupport: { type: 'string', enum: ['planned', 'planned_without_sequencing', 'not_supported'] },
       },
     },

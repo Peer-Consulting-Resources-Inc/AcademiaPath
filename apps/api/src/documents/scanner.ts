@@ -37,7 +37,7 @@ export type MalwareScanResult =
   | { status: 'unavailable' | 'timeout' | 'error'; scanner: string; reason: ScanFailureReason };
 
 /**
- * Malware scanning, called for every document upload and every document of an archive import, with the complete
+ * Malware scanning, called for every document and SCORM package upload and every document of an archive import, with the complete
  * file, before the file is parsed or stored. Implementations return failures as results (never as a clean verdict);
  * an implementation that throws is a defect, and the upload or import then fails without storing anything.
  */
@@ -48,7 +48,7 @@ export interface MalwareScanner {
    * AP-SEC-05A: `options.deadline` (epoch ms) and `options.signal` come from the upload's time budget. A scanner should
    * give up at the deadline or when the signal aborts; the caller stops waiting then anyway and records no verdict.
    */
-  scan(bytes: Uint8Array, file: { fileName: string; format: DocumentFormat }, options?: ScanOptions): Promise<MalwareScanResult>;
+  scan(bytes: Uint8Array, file: { fileName: string; format: DocumentFormat | 'zip' }, options?: ScanOptions): Promise<MalwareScanResult>;
 }
 
 export type ScanOptions = { deadline?: number; signal?: AbortSignal };

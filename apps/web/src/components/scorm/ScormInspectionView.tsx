@@ -32,13 +32,14 @@ export function ScormInspectionView({ courseId }: { courseId: string }) {
 
 /**
  * AP-033B: content editors check a SCORM package's structure. A dry run: the API stores nothing, creates no activity
- * and never runs the package, and this page offers no import or publish action because SCORM playback does not exist.
+ * and never runs the package. Packages are added in a section of the course, while they are turned on (AP-SCORM-02).
  */
 function Content({ courseId, user }: { courseId: string; user: CurrentUser }) {
   const { handleUnauthorized } = useSession();
   const { t, locale } = useLocale();
   const s = t.scorm;
   const [state, setState] = useState<Load>({ status: 'loading' });
+  const [available, setAvailable] = useState(false);
   useEffect(() => {
     api
       .getCourse(courseId)
@@ -48,6 +49,10 @@ function Content({ courseId, user }: { courseId: string; user: CurrentUser }) {
         else if (isApiError(error, 404) || isApiError(error, 400)) setState({ status: 'not-found' });
         else setState({ status: 'error', message: describeApiError(error, locale) });
       });
+    api.scormAvailability().then(
+      (value) => setAvailable(value.available),
+      () => undefined,
+    );
   }, [courseId, handleUnauthorized, locale]);
 
   if (state.status === 'loading') {
@@ -82,7 +87,7 @@ function Content({ courseId, user }: { courseId: string; user: CurrentUser }) {
       {header}
       <Alert tone="info">
         <span className="block">{s.intro}</span>
-        <span className="mt-1 block font-medium">{s.playbackNotice}</span>
+        <span className="mt-1 block font-medium">{available ? s.addNotice : s.playbackNotice}</span>
       </Alert>
       <Inspector courseId={course.id} />
     </div>
@@ -216,7 +221,7 @@ function Report({ report, headingRef, onReset }: { report: ScormInspectionReport
     ['file', s.fields.file, report.package.fileName ?? s.unnamedFile],
     ['size', s.fields.size, s.sizes(size(report.package.compressedBytes), report.package.uncompressedBytes === null ? null : size(report.package.uncompressedBytes))],
     ['content', s.fields.content, s.contentCounts(report.counts.scos, report.counts.assets, report.package.fileCount)],
-    ['playback', s.fields.playback, s.playback[report.runtime.plannedSupport]],
+    ['playback', s.fields.playback, (report.runtime.playbackAvailable ? s.playbackNow : s.playback)[report.runtime.plannedSupport]],
   ];
 
   return (

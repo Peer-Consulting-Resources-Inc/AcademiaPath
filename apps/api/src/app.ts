@@ -32,6 +32,8 @@ import { checkStorageReadiness } from './documents/readiness.js';
 import { LocalDocumentStorage } from './documents/storage.js';
 import { systemRoutes } from './routes/system.js';
 import { scormRoutes } from './routes/scorm.js';
+import { scormActivityRoutes } from './routes/scorm-activities.js';
+import { SCORM_CONTENT_ROUTE, scormContentRoutes } from './routes/scorm-content.js';
 import { cartridgeRoutes } from './routes/cartridge.js';
 import { mockSummaryProvider } from './documents/summary.js';
 import { healthRoutes } from './routes/health.js';
@@ -238,7 +240,7 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   });
 
   registerErrorHandling(app);
-  app.addHook('onRequest', createOriginCheck(config));
+  app.addHook('onRequest', createOriginCheck(config, SCORM_CONTENT_ROUTE));
   // AP-MAIL-01: after a write request succeeded (its transaction committed), the same request sends the notification
   // emails waiting (its own and any others due), awaited and within a short budget; what is left stays queued. Nothing
   // happens while email is off: nothing is queued then. The administrator's email routes send by themselves.
@@ -316,6 +318,8 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
   const documentStorage = documents.storage ?? new LocalDocumentStorage(config.documents.storageDir, { createRoot: config.documents.createStorageDir });
   app.register(systemRoutes, { prefix: API_PREFIX });
   app.register(scormRoutes, { prefix: API_PREFIX });
+  app.register(scormActivityRoutes, { prefix: API_PREFIX, storage: documentStorage, scanner: malwareScanner });
+  app.register(scormContentRoutes, { prefix: API_PREFIX, storage: documentStorage });
   app.register(cartridgeRoutes, { prefix: API_PREFIX });
   app.register(courseExportRoutes, { prefix: API_PREFIX, storage: documentStorage });
   app.register(courseCopyRoutes, { prefix: API_PREFIX, storage: documentStorage });

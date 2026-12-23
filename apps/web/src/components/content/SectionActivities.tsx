@@ -13,6 +13,7 @@ import { formatInZone } from '@/components/communications/communicationDisplay';
 import { api } from '@/lib/api/endpoints';
 import type { Activity, ActivityCreate, ActivityProgress, ResourceFolder } from '@/lib/api/types';
 import { CompletionControl } from '@/components/progress/ProgressDisplay';
+import { ScormPackageForm } from '@/components/scorm/ScormPackageForm';
 import { ActivityForm } from './ActivityForm';
 import { ReviewStatusBadge, type ContentAbilities } from './contentDisplay';
 
@@ -38,6 +39,7 @@ export function SectionActivities({
   studentView = false,
   dueZone,
   label,
+  scormAvailable = false,
   onChanged,
 }: {
   courseId: string;
@@ -53,11 +55,15 @@ export function SectionActivities({
   dueZone?: string;
   /** The list's accessible name, when a section has more than one list. */
   label?: string;
+  /** AP-SCORM-02: an administrator turned SCORM packages on, so editors can add one. */
+  scormAvailable?: boolean;
   onChanged: () => Promise<void>;
 }) {
   const { t, locale } = useLocale();
   const r = t.resources;
   const [adding, setAdding] = useState(false);
+  const [addingPackage, setAddingPackage] = useState(false);
+  const [packageAdded, setPackageAdded] = useLocalizedState<string | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [folderTitle, setFolderTitle] = useState('');
   const [folderError, setFolderError] = useLocalizedState<string | undefined>(undefined);
@@ -182,6 +188,7 @@ export function SectionActivities({
                   title={activity.title}
                   completion={state.completion}
                   completed={state.completed}
+                  automaticHint={activity.type === 'scorm' ? t.scormPlayback.play.completesOnFinish : undefined}
                   onChanged={onChanged}
                 />
               ) : null}
@@ -287,6 +294,7 @@ export function SectionActivities({
       })}
 
       {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
+      {packageAdded ? <Alert tone="success">{packageAdded}</Alert> : null}
 
       {editor && creatingFolder ? (
         <form noValidate onSubmit={createFolder} aria-label={`${r.newFolder}: ${sectionTitle}`} className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-end">
@@ -311,7 +319,19 @@ export function SectionActivities({
       ) : null}
 
       {editor ? (
-        adding ? (
+        addingPackage ? (
+          <ScormPackageForm
+            courseId={courseId}
+            sectionId={sectionId}
+            sectionTitle={sectionTitle}
+            onAdded={async (activity) => {
+              setAddingPackage(false);
+              setPackageAdded((m) => m.scormPlayback.add.added(activity.title));
+              await onChanged();
+            }}
+            onCancel={() => setAddingPackage(false)}
+          />
+        ) : adding ? (
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
             <h4 className="mb-3 text-sm font-semibold text-slate-900">{t.content.section.addTo(sectionTitle)}</h4>
             <ActivityForm
@@ -329,6 +349,19 @@ export function SectionActivities({
             <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
               {t.content.section.addContent}
             </Button>
+            {scormAvailable ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setPackageAdded(null);
+                  setAddingPackage(true);
+                }}
+              >
+                {t.scormPlayback.add.button}
+                <span className="sr-only">: {sectionTitle}</span>
+              </Button>
+            ) : null}
             {creatingFolder ? null : (
               <Button variant="secondary" size="sm" onClick={() => setCreatingFolder(true)}>
                 {r.newFolder}

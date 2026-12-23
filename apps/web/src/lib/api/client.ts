@@ -14,12 +14,15 @@ export const SESSION_CHANGED_EVENT = 'academiapath:session-changed';
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string | undefined;
+  /** What the API found wrong, by field; empty when the problem names none. */
+  readonly errors: NonNullable<ProblemDetails['errors']>;
 
   constructor(status: number, problem: ProblemDetails | null) {
     super(problem?.detail ?? `Request failed with status ${status}.`);
     this.name = 'ApiError';
     this.status = status;
     this.code = problem?.code;
+    this.errors = problem?.errors ?? [];
     if (status === 403 && this.code === 'CSRF_TOKEN_INVALID' && typeof window !== 'undefined') window.dispatchEvent(new Event(SESSION_CHANGED_EVENT));
   }
 }
@@ -32,7 +35,8 @@ function isProblem(value: unknown): value is ProblemDetails {
   return typeof value === 'object' && value !== null && 'status' in value && 'code' in value;
 }
 
-type RequestOptions = { body?: unknown; csrfToken?: string; signal?: AbortSignal };
+/** `keepalive`: the request outlives the page (its body must stay below 64 KiB, a browser limit). */
+type RequestOptions = { body?: unknown; csrfToken?: string; signal?: AbortSignal; keepalive?: boolean };
 
 /**
  * Sends a same-origin request. The HttpOnly session cookie is attached by the browser and is
@@ -50,6 +54,7 @@ export async function apiRequest<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | '
     cache: 'no-store',
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options.signal,
+    keepalive: options.keepalive,
   });
 
   if (response.status === 204) return undefined as T;
@@ -62,9 +67,9 @@ export async function apiRequest<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | '
  * Same-origin multipart upload (the browser sets the multipart boundary). Like apiRequest, the session
  * cookie is attached by the browser and the CSRF token comes from memory.
  */
-export async function apiUpload<T>(path: string, form: FormData, csrfToken: string): Promise<T> {
+export async function apiUpload<T>(path: string, form: FormData, csrfToken: string, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
-    method: 'POST',
+    method,
     headers: { accept: 'application/json', 'x-csrf-token': csrfToken },
     credentials: 'same-origin',
     cache: 'no-store',

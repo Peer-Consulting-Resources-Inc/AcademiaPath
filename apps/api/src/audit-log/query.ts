@@ -35,6 +35,7 @@ const COURSE_OF_ENTITY: Record<string, { from: SQL; id: SQL; course: SQL }> = {
   announcement: { from: sql`announcements t`, id: sql`t.id`, course: sql`t.course_id` },
   assignment_submission: { from: sql`assignment_submissions t`, id: sql`t.id`, course: sql`t.course_id` },
   grade: { from: sql`grades t`, id: sql`t.id`, course: sql`t.course_id` },
+  scorm_attempt: { from: sql`scorm_attempts t`, id: sql`t.id`, course: sql`t.course_id` },
   quiz_attempt: { from: sql`quiz_attempts t`, id: sql`t.id`, course: sql`t.course_id` },
   rubric_template: { from: sql`rubric_templates t`, id: sql`t.id`, course: sql`t.course_id` },
   certificate: { from: sql`course_certificates t`, id: sql`t.id`, course: sql`t.course_id` },

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
 import { getPgError } from '../db/errors.js';
@@ -40,6 +40,7 @@ import {
   studentGradebookSchema,
   studentParamsSchema,
 } from './gradebook-schemas.js';
+import { offeredActivity } from '../scorm/switch.js';
 import { courseParamsSchema } from './grading-schemas.js';
 import { columnView, policySummary, staffRow } from './grading.js';
 
@@ -138,13 +139,15 @@ export const gradebookRoutes: FastifyPluginAsync = async (app) => {
           throw new ApiProblem(409, 'GRADING_POLICY_CONFLICT', 'The grading policy was changed by someone else. Reload it and try again.');
         }
         if (seen.size) {
+          // AP-SCORM-02: a SCORM activity that is already in a category stays valid while SCORM is off.
+          const kept = before.categories.flatMap((category) => category.activityIds);
           const valid = await tx
             .select({ id: activities.id })
             .from(activities)
             .innerJoin(sections, eq(sections.id, activities.sectionId))
-            .where(and(inArray(activities.id, [...seen]), eq(sections.courseId, access.course.id), inArray(activities.type, GRADABLE)));
+            .where(and(inArray(activities.id, [...seen]), eq(sections.courseId, access.course.id), inArray(activities.type, GRADABLE), kept.length ? or(offeredActivity(), inArray(activities.id, kept)) : offeredActivity()));
           if (valid.length !== seen.size) {
-            throw new ApiProblem(422, 'GRADE_CATEGORY_ACTIVITY_INVALID', 'Grade categories can only contain quizzes and assignments of this course.');
+            throw new ApiProblem(422, 'GRADE_CATEGORY_ACTIVITY_INVALID', 'Grade categories can only contain graded activities of this course.');
           }
         }
         if (before.status === 'none') {
@@ -295,7 +298,7 @@ export const gradebookRoutes: FastifyPluginAsync = async (app) => {
           .select({ id: activities.id, type: activities.type })
           .from(activities)
           .innerJoin(sections, eq(sections.id, activities.sectionId))
-          .where(and(inArray(activities.id, activityIds), eq(sections.courseId, access.course.id), inArray(activities.type, GRADABLE)))
+          .where(and(inArray(activities.id, activityIds), eq(sections.courseId, access.course.id), inArray(activities.type, GRADABLE), offeredActivity()))
           // A fixed order, so concurrent releases always finalize (and lock) quiz attempts in the same order.
           .orderBy(asc(activities.id));
         const knownIds = new Set(known.map((activity) => activity.id));

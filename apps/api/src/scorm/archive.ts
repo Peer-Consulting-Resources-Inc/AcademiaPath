@@ -48,7 +48,8 @@ export type ArchiveIssueSink = { error(problem: ArchiveProblem, details?: { path
 /** Small files a caller wants to read after verification (e.g. resource descriptors); bounded by the caller. */
 export type ArchiveScanOptions = { keep?: (path: string, size: number) => boolean };
 
-export type ArchiveFile = { path: string; size: number };
+/** `headerOffset`, `compressedSize` and `method` (0 stored, 8 deflated) locate the file's bytes in the archive (AP-SCORM-02). */
+export type ArchiveFile = { path: string; size: number; headerOffset: number; compressedSize: number; method: number };
 
 export type ArchiveScan = {
   /** False when the archive has a safety or integrity problem: its content must not be inspected further. */
@@ -271,7 +272,7 @@ export async function scanArchive(bytes: Buffer, issues: ArchiveIssueSink, optio
         issues.error('ARCHIVE_TOO_LARGE', { limit: SCORM_LIMITS.maxTotalBytes });
         return scan;
       }
-      scan.files.set(path, { path, size: result.size });
+      scan.files.set(path, { path, size: result.size, headerOffset: entry.relativeOffsetOfLocalHeader, compressedSize: entry.compressedSize, method: entry.compressionMethod });
       scan.byKey.set(collisionKey(path), path);
       if (isManifest) {
         scan.manifest = result.bytes;

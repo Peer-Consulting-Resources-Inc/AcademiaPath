@@ -2991,7 +2991,7 @@ export interface paths {
         };
         /**
          * The signed-in student's released grades in a course
-         * @description Students only (`grades.viewOwn`). Lists the course's quizzes and assignments. Released items
+         * @description Students only (`grades.viewOwn`). Lists the course's quizzes, assignments and graded SCORM activities. Released items
          *     include points, the 0–20 grade, for assignments feedback and rubric scores, and for quizzes whether
          *     the released result passed (by the threshold saved with the released attempt); everything else is
          *     `pending` without numbers. `workStatus` tells apart work not submitted, in progress, submitted and
@@ -3029,8 +3029,8 @@ export interface paths {
          *     Replaces every category at once. `expectedVersion` is the version the edit was based on (0 when the
          *     course has no policy); a different current version returns `409 GRADING_POLICY_CONFLICT`. Weights are
          *     integers from 1 to 100; names are unique per course (`422 GRADE_CATEGORY_DUPLICATE`); an activity may
-         *     be in at most one category (`422 GRADE_CATEGORY_ACTIVITY_DUPLICATE`) and must be a quiz or assignment
-         *     of this course (`422 GRADE_CATEGORY_ACTIVITY_INVALID`). A `published` policy needs at least one
+         *     be in at most one category (`422 GRADE_CATEGORY_ACTIVITY_DUPLICATE`) and must be a quiz, assignment
+         *     or graded SCORM activity of this course (`422 GRADE_CATEGORY_ACTIVITY_INVALID`). A `published` policy needs at least one
          *     category and weights totalling exactly 100 (`422 GRADE_WEIGHTS_INVALID`); a `draft` may total
          *     anything and never affects grades. Grades, attempts and submissions are never changed. Audited as
          *     `grading_policy.updated` with the previous and new policy.
@@ -3352,6 +3352,211 @@ export interface paths {
          *     `invalid`; `issues` explains why. Rate limited per user (30 inspections per 10 minutes).
          */
         post: operations["inspectScormPackage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/sections/{sectionId}/scorm-packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a SCORM package to a section as an activity
+         * @description AP-SCORM-02. Requires `content.edit` (design team, instructor) or the administrator role. Send
+         *     `multipart/form-data` with the optional fields `title` (the package's own title without it) and `gradingMethod`
+         *     (`best` without it), then exactly one `file` part: a `.zip` of at most 25 MB.
+         *
+         *     The package goes through the same inspection as `inspectScormPackage`, with the same limits (at most 10,000
+         *     entries and 250 MB decompressed; absolute paths, "..", symbolic links and special files are refused). A package
+         *     with an error, without a launchable item, of an unknown standard, or with an HTML file above 10 MB
+         *     (`SCORM_HTML_TOO_LARGE`) is refused with `422 SCORM_PACKAGE_INVALID` and its problems in `errors`, audited as
+         *     `scorm.package_rejected`; nothing is stored. Malware scanning works as for documents.
+         *
+         *     The `.zip` is stored once, as it is; nothing is extracted. The new `scorm` activity is a `draft` and follows the
+         *     normal review. Audited as `activity.created` and `scorm.package_uploaded`. `404` while SCORM is off.
+         */
+        post: operations["addScormPackage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/scorm-package": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload a new version of a SCORM activity's package
+         * @description AP-SCORM-02. As `addScormPackage` (without fields), for an existing `scorm` activity: the working copy uses the
+         *     new package, and students keep the approved one until this version is approved. Attempts made with the earlier
+         *     package stay and still count for the grade; the next opening starts a new attempt.
+         *     `409 ACTIVITY_UNDER_REVIEW` while the activity waits for review.
+         */
+        put: operations["replaceScormPackage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/scorm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A SCORM activity's items and the caller's own progress
+         * @description AP-SCORM-02. Students see the approved package, their open or latest attempt and the state of each item. Pass,
+         *     fail and scores are never shown here: they follow the gradebook's release rules. Staff see the working copy,
+         *     without progress. `403 SECTION_LOCKED` while a prerequisite locks the section.
+         */
+        get: operations["getScormOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/scorm/launches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open an item of a SCORM activity
+         * @description AP-SCORM-02. Returns a launch token for one person, activity, item and attempt, and the values the package starts
+         *     with. Without `itemId`: the next unfinished item. The token only reads the package's files
+         *     (`getScormContent`), expires after 4 hours, is stored only as a hash and is never logged.
+         *
+         *     Students (mode `normal`) continue their open attempt where they left off; `newAttempt: true` starts another one
+         *     once the last is completed (`409 SCORM_ATTEMPT_OPEN` before). A finished item opens for `review`, and staff
+         *     `browse` the working copy: both save nothing. Opening an item again stops the earlier window from saving.
+         */
+        post: operations["launchScormItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/scorm/launches/{launchId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save what a package reported
+         * @description AP-SCORM-02. The student's own `normal` launch only. The player sends the values the package set, in order. The API
+         *     applies the SCORM data model again: known elements, types, ranges and sizes; the values refused are listed in
+         *     `rejected` with their SCORM error codes and the others are saved (`suspend_data`: 4,096 characters in SCORM 1.2,
+         *     64,000 in 2004; interactions and objectives in a record of limited size). `finish: true` ends the session: its
+         *     time is added, and an item without a status of its own is completed.
+         *
+         *     When every item of the attempt is finished the attempt is completed: it counts for the course progress and,
+         *     unless `gradingMethod` is `none`, its score (the mean of the items that have one) becomes the activity's grade,
+         *     unreleased. `409 SCORM_SESSION_REPLACED` when the item was opened again elsewhere, `409 SCORM_SESSION_EXPIRED`
+         *     after the launch expired.
+         */
+        put: operations["saveScormValues"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/scorm/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every student's result in a SCORM activity
+         * @description AP-SCORM-02. Requires `quiz.viewResults` (instructors and non-editing instructors) or the administrator role;
+         *     never the design team or students. One row per active student, by email address: the counted attempt's score, the status
+         *     of the latest attempt, total time as the package reported it, attempts and when it was last opened.
+         */
+        get: operations["getScormReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/scorm/report/{userId}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset a student's latest attempt
+         * @description AP-SCORM-02. Course instructors only (`grades.release` through their course role; never administrators, as for
+         *     every change to a student's work). The student's latest attempt stops counting: open windows stop working, the
+         *     grade is worked out again from the attempts left (removed, with its release, when none is left), and the next
+         *     opening starts a new attempt. `409 SCORM_NO_ATTEMPT` without an attempt. Audited as `scorm.attempt_reset`.
+         */
+        post: operations["resetScormAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scorm-content/{launchToken}/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One file of a launched SCORM package
+         * @description AP-SCORM-02. Untrusted content, for the player's sandboxed iframe. No session cookie is read: the launch token in
+         *     the address is the only permission, and on every request its person's access, the course, the section, the activity
+         *     and the SCORM switch are checked again. `path` is the file's path inside the package (any letter case) and may
+         *     contain slashes; `~academiapath/runtime.js` is the SCORM API script added to every HTML file.
+         *
+         *     Every response, errors included, carries `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups`
+         *     (an opaque origin: no cookies, no storage, no access to AcademiaPath) and `X-Content-Type-Options: nosniff`, and
+         *     allows cross-origin reads only from that origin (`Access-Control-Allow-Origin: null`, never with credentials).
+         *     Files are cached by the browser under this address (`private, max-age=31536000, immutable`, with an `ETag`).
+         *     Every refusal is the same `404`. `HEAD` and single byte ranges are supported.
+         */
+        get: operations["getScormContent"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4364,6 +4569,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/scorm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether SCORM packages can be used as activities (administrators)
+         * @description AP-SCORM-02. Administrators only. Off until an administrator turns it on.
+         */
+        get: operations["getScormIntegration"];
+        /**
+         * Turn SCORM packages on or off (administrators)
+         * @description AP-SCORM-02. Administrators only. Turning SCORM off hides every SCORM activity (lists, gradebook, progress,
+         *     calendar, reports) and stops playback at once; packages, attempts and grades are kept and come back when it is
+         *     turned on again. A change is audited as `scorm.enabled` or `scorm.disabled`.
+         */
+        put: operations["setScormIntegration"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/scorm/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether SCORM packages can be used as activities
+         * @description AP-SCORM-02. Any signed-in person.
+         */
+        get: operations["getScormAvailability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations/microsoft-teams": {
         parameters: {
             query?: never;
@@ -4951,7 +5202,8 @@ export interface paths {
          * The signed-in student's progress in one section
          * @description Students only (`progress.own`). Lists the section's eligible activities with their completion
          *     state. `completion` is `manual` for lessons, links and documents (the student marks them) and
-         *     `automatic` for quizzes and assignments (completed by a submitted attempt or a submission). A
+         *     `automatic` for quizzes, assignments and SCORM activities (completed by a submitted attempt, a submission or a
+         *     completed SCORM attempt). A
          *     section that is locked by a prerequisite reports its counts only and an empty `activities`
          *     list. Hidden sections respond `404`.
          */
@@ -4976,8 +5228,8 @@ export interface paths {
          * Mark a lesson, link or document complete
          * @description Students only (`progress.own`), for their own progress. Send no request body. The activity must
          *     be an approved, visible reading activity (`page`, `link` or `file`) in a visible section of this
-         *     course; otherwise `404`. Quizzes and assignments respond `422 COMPLETION_AUTOMATIC`: they are
-         *     completed by submitting them. A section locked by a prerequisite responds `403 SECTION_LOCKED`.
+         *     course; otherwise `404`. Quizzes, assignments and SCORM activities respond `422 COMPLETION_AUTOMATIC`: they
+         *     are completed by submitting them, or when the package's items are completed. A section locked by a prerequisite responds `403 SECTION_LOCKED`.
          *     Idempotent: repeated or concurrent calls keep one record with the first completion time.
          *     Audited as `activity.completion_marked` (first mark only).
          */
@@ -4986,7 +5238,7 @@ export interface paths {
         /**
          * Mark a lesson, link or document incomplete again
          * @description Students only (`progress.own`). Same checks as marking. Idempotent. Audited as
-         *     `activity.completion_unmarked` when a mark was removed. Quiz and assignment completion cannot be
+         *     `activity.completion_unmarked` when a mark was removed. Quiz, assignment and SCORM completion cannot be
          *     removed (`422 COMPLETION_AUTOMATIC`).
          */
         delete: operations["unmarkActivityComplete"];
@@ -6184,7 +6436,7 @@ export interface components {
              * @description Application-specific error code.
              * @enum {string}
              */
-            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "INVALID_RUBRIC_LEVELS" | "INVALID_LESSON_MARKDOWN" | "RUBRIC_TEMPLATE_NOT_APPLICABLE" | "RUBRIC_TEMPLATE_LIMIT" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "IMPORT_HEADER_INVALID" | "EXPORT_TOO_LARGE" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "QUESTION_IMPORT_HAS_ERRORS" | "QUESTION_IMPORT_TOO_MANY" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
+            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "INVALID_RUBRIC_LEVELS" | "INVALID_LESSON_MARKDOWN" | "RUBRIC_TEMPLATE_NOT_APPLICABLE" | "RUBRIC_TEMPLATE_LIMIT" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "IMPORT_HEADER_INVALID" | "EXPORT_TOO_LARGE" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "QUESTION_IMPORT_HAS_ERRORS" | "QUESTION_IMPORT_TOO_MANY" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "SCORM_PACKAGE_INVALID" | "SCORM_SESSION_REPLACED" | "SCORM_SESSION_EXPIRED" | "SCORM_ATTEMPT_OPEN" | "SCORM_NO_ATTEMPT" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
         };
         /**
          * @description What a link points to. Every kind is only a link opened in a new tab; nothing is embedded, fetched or executed.
@@ -6229,7 +6481,7 @@ export interface components {
          */
         ProgressState: "no_activities" | "not_started" | "in_progress" | "completed";
         /** @enum {string} */
-        TrackedActivityType: "page" | "link" | "file" | "quiz" | "assignment";
+        TrackedActivityType: "page" | "link" | "file" | "quiz" | "assignment" | "scorm";
         /** @description The first incomplete eligible activity in an open section, in course order; `null` when there is none. */
         ContinueAt: {
             /** Format: uuid */
@@ -6874,10 +7126,12 @@ export interface components {
             nextCursor: string | null;
         };
         /**
-         * @description Content types supported by the content API. `file` activities are documents, created only by uploading.
+         * @description Content types supported by the content API. `file` activities are documents and `scorm` activities SCORM packages
+         *     (AP-SCORM-02), both created only by uploading. `scorm` activities are offered only while an administrator has
+         *     SCORM turned on; while it is off they appear in no response and answer `404`.
          * @enum {string}
          */
-        ActivityType: "page" | "link" | "quiz" | "assignment" | "file";
+        ActivityType: "page" | "link" | "quiz" | "assignment" | "file" | "scorm";
         /** @enum {string} */
         ReviewStatus: "draft" | "submitted" | "approved" | "returned";
         /**
@@ -7008,7 +7262,30 @@ export interface components {
             format: components["schemas"]["DocumentFormat"];
             summaryRevision: number;
         };
-        ActivityContent: components["schemas"]["PageContent"] | components["schemas"]["LinkContent"] | components["schemas"]["QuizContent"] | components["schemas"]["AssignmentContent"] | components["schemas"]["DocumentContent"];
+        /**
+         * @description AP-SCORM-02. Which completed attempt gives the activity's grade: the `best` score (the default) or the `last`
+         *     one. `none`: the activity has no grade and no gradebook column, for packages without a score; its completion
+         *     still counts.
+         * @enum {string}
+         */
+        ScormGradingMethod: "best" | "last" | "none";
+        /** @enum {string} */
+        ScormStandard: "scorm_1_2" | "scorm_2004";
+        /** @description AP-SCORM-02. SCORM package (activity type `scorm`). */
+        ScormContent: {
+            fileName: string;
+            standard: components["schemas"]["ScormStandard"];
+            /** @description Items a student can open (SCOs and assets). */
+            itemCount: number;
+            /** @description The package has SCORM 2004 sequencing or navigation rules. They are not applied. */
+            sequencing: boolean;
+            gradingMethod: components["schemas"]["ScormGradingMethod"];
+        };
+        ScormSettingsInput: {
+            title: string;
+            gradingMethod: components["schemas"]["ScormGradingMethod"];
+        };
+        ActivityContent: components["schemas"]["ScormContent"] | components["schemas"]["PageContent"] | components["schemas"]["LinkContent"] | components["schemas"]["QuizContent"] | components["schemas"]["AssignmentContent"] | components["schemas"]["DocumentContent"];
         PageContentInput: {
             title: string;
             /**
@@ -7104,7 +7381,7 @@ export interface components {
             type: "assignment";
         });
         /** @description Must match the activity's type. */
-        ActivityUpdate: components["schemas"]["PageContentInput"] | components["schemas"]["LinkContentInput"] | components["schemas"]["QuizSettingsInput"] | components["schemas"]["AssignmentInput"];
+        ActivityUpdate: components["schemas"]["PageContentInput"] | components["schemas"]["LinkContentInput"] | components["schemas"]["QuizSettingsInput"] | components["schemas"]["AssignmentInput"] | components["schemas"]["ScormSettingsInput"];
         ActivityReviewDecision: {
             /** @enum {string} */
             decision: "approve" | "return";
@@ -7194,7 +7471,7 @@ export interface components {
                 /** Format: uuid */
                 sectionId: string;
                 /** @enum {string} */
-                type: "page" | "link" | "quiz" | "assignment" | "file";
+                type: "page" | "link" | "quiz" | "assignment" | "file" | "scorm";
                 title: string;
                 /** @enum {string} */
                 reviewStatus: "draft" | "submitted" | "approved" | "returned";
@@ -7467,6 +7744,136 @@ export interface components {
             /** @description One SCORM package as a .zip file (at most 25 MB). */
             file: string;
         };
+        ScormActivityUpload: {
+            /** @description Without it, the title in the package's manifest. */
+            title?: string;
+            gradingMethod?: components["schemas"]["ScormGradingMethod"];
+            /** @description One SCORM 1.2 or 2004 package as a .zip file (at most 25 MB), after the other fields. */
+            file: string;
+        };
+        ScormIntegration: {
+            enabled: boolean;
+            /**
+             * Format: date-time
+             * @description The last change; null when SCORM was never turned on.
+             */
+            updatedAt: string | null;
+        };
+        ScormSwitch: {
+            enabled: boolean;
+        };
+        ScormAvailability: {
+            available: boolean;
+        };
+        /**
+         * @description Pass or fail is not shown before the grade is released.
+         * @enum {string}
+         */
+        ScormStudentStatus: "not_started" | "in_progress" | "completed";
+        ScormOverview: {
+            /** Format: uuid */
+            activityId: string;
+            /** Format: uuid */
+            courseId: string;
+            standard: components["schemas"]["ScormStandard"];
+            /** @description The package has SCORM 2004 sequencing or navigation rules. They are not applied. */
+            sequencing: boolean;
+            gradingMethod: components["schemas"]["ScormGradingMethod"];
+            /** @enum {string} */
+            viewer: "student" | "staff";
+            /** @description The items that can be opened, in the package's order. */
+            items: {
+                id: string;
+                title: string | null;
+                /** @description The student's own; null for staff. */
+                status: components["schemas"]["ScormStudentStatus"] | null;
+            }[];
+            /** @description The student's latest attempt with this package; null before the first and for staff. */
+            attempt: {
+                number: number;
+                status: components["schemas"]["ScormStudentStatus"];
+                /** Format: date-time */
+                startedAt: string;
+                /** Format: date-time */
+                lastOpenedAt: string;
+                /** Format: date-time */
+                completedAt: string | null;
+            } | null;
+            canStartNewAttempt: boolean;
+        };
+        ScormLaunchInput: {
+            itemId?: string;
+            newAttempt?: boolean;
+        };
+        ScormLaunch: {
+            /** Format: uuid */
+            launchId: string;
+            /** @description Read-only, for this launch's files and its messages. Never store or log it. */
+            token: string;
+            /** @description Path of the item's first page, for the player's sandboxed iframe. */
+            contentUrl: string;
+            /** @enum {string} */
+            mode: "normal" | "review" | "browse";
+            item: {
+                id: string;
+                title: string | null;
+            };
+            attemptNumber: number | null;
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description SCORM data model elements and their values at the start (what was saved before included). */
+            elements: {
+                [key: string]: string;
+            };
+        };
+        ScormSaveInput: {
+            values: {
+                element: string;
+                value: string;
+            }[];
+            /** @description The package ended its session (LMSFinish, Terminate or its window closed). */
+            finish: boolean;
+        };
+        ScormSaveResult: {
+            rejected: {
+                element: string;
+                /** @description The standard's own error code (such as 405 in SCORM 1.2 or 406 in 2004 for a wrong type). */
+                errorCode: string;
+            }[];
+            itemStatus: components["schemas"]["ScormStudentStatus"];
+            attemptStatus: components["schemas"]["ScormStudentStatus"];
+        };
+        ScormReportRow: {
+            student: {
+                /** Format: uuid */
+                id: string;
+                email: string;
+                givenName: string;
+                familyName: string;
+            };
+            /** @enum {string} */
+            status: "not_started" | "in_progress" | "completed" | "passed" | "failed";
+            scorePercent: number | null;
+            grade20: number | null;
+            /** @description Of every attempt, as the package reported it. */
+            totalSeconds: number;
+            /** @description Without the reset ones. */
+            attempts: number;
+            /** Format: date-time */
+            lastOpenedAt: string | null;
+        };
+        ScormReport: {
+            gradingMethod: components["schemas"]["ScormGradingMethod"];
+            items: components["schemas"]["ScormReportRow"][];
+            nextCursor: string | null;
+        };
+        ScormResetResult: {
+            /** Format: uuid */
+            userId: string;
+            attemptNumber: number;
+            /** Format: date-time */
+            resetAt: string;
+        };
         /**
          * @description One finding. `message` is English; clients may show their own text for `code`. `path` is a package-relative
          *     file path or manifest address and `line` a line in imsmanifest.xml; neither is ever a server path.
@@ -7485,9 +7892,9 @@ export interface components {
             value: string | null;
         };
         /**
-         * @description AP-033B structural inspection of a SCORM package. It does not promise runtime compatibility: SCORM playback
-         *     is not available in AcademiaPath yet (`runtime.playbackAvailable` is always false) and `imported` is always
-         *     false. Strings taken from the package are cleaned and shortened; lists are capped at 500 entries
+         * @description AP-033B structural inspection of a SCORM package. It does not promise that the package works;
+         *     `runtime.playbackAvailable` (AP-SCORM-02) says whether it can be added as an activity now: the package is
+         *     playable and SCORM is turned on. `imported` is always false. Strings taken from the package are cleaned and shortened; lists are capped at 500 entries
          *     (`listsTruncated`) and issues at 200 (`issuesTruncated`), while `counts` stay complete.
          */
         ScormInspectionReport: {
@@ -7567,8 +7974,7 @@ export interface components {
                 subManifests: boolean;
             };
             runtime: {
-                /** @enum {boolean} */
-                playbackAvailable: false;
+                playbackAvailable: boolean;
                 /** @enum {string} */
                 plannedSupport: "planned" | "planned_without_sequencing" | "not_supported";
             };
@@ -8391,6 +8797,10 @@ export interface components {
             /** @description Documents whose study pack is copied. */
             studyPacks: number;
             certificatePolicy: number;
+            /** @description AP-SCORM-02. The exam facts the course team typed, only into a certification course without its own. */
+            examFacts: number;
+            /** @description AP-SCORM-02. SCORM packages (each with its own copy of the stored file); 0 while SCORM is off. */
+            scormPackages: number;
             announcements: number;
             calendarEvents: number;
         };
@@ -9040,7 +9450,7 @@ export interface components {
          */
         Grade20: number;
         /** @enum {string} */
-        GradableType: "quiz" | "assignment";
+        GradableType: "quiz" | "assignment" | "scorm";
         AssignmentSubmissionCreate: {
             /** @description Plain text; rendered as text, never as HTML. */
             body: string;
@@ -10145,7 +10555,7 @@ export interface components {
             sectionTitle: string;
             title: string;
             /** @enum {string} */
-            type: "page" | "file" | "link" | "quiz" | "assignment";
+            type: "page" | "file" | "link" | "quiz" | "assignment" | "scorm";
             /** @enum {string|null} */
             sourceLanguage: "en" | "es" | "unknown" | null;
             matchesRequestedLanguage: boolean;
@@ -10310,7 +10720,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_exam_facts.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "meeting_account.connected" | "meeting_account.disconnected" | "meeting_account.revoked" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_exam_facts.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "meeting_account.connected" | "meeting_account.disconnected" | "meeting_account.revoked" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "scorm.attempt_reset" | "scorm.disabled" | "scorm.enabled" | "scorm.package_rejected" | "scorm.package_uploaded" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -11844,11 +12254,12 @@ export interface components {
          *     `IMPORT_ACKNOWLEDGEMENT_REQUIRED` or `IMPORT_DUE_DATE_REQUIRED`; or a refused
          *     document upload: `FILE_SIGNATURE_MISMATCH` (content does not match the extension),
          *     `DOCUMENT_ENCRYPTED`, `DOCUMENT_MALFORMED`, `DOCUMENT_LIMITS_EXCEEDED` (decompressed size,
-         *     processing time or memory) or `MALWARE_DETECTED`; or an account or enrollment rule:
+         *     processing time or memory) or `MALWARE_DETECTED`; or `SCORM_PACKAGE_INVALID` (a SCORM package that cannot be an
+         *     activity, with the inspection's issue codes in `errors`); or an account or enrollment rule:
          *     `COURSE_NOT_FOUND`, `DUPLICATE_COURSE`, `INVITATION_SYNTHETIC_ONLY`, `INVITATION_CONFIRMATION_REQUIRED`,
          *     `PASSWORD_TOO_WEAK`,
          *     `IMPORT_HAS_ERRORS`, `IMPORT_TOO_LARGE`, `IMPORT_HEADER_INVALID` or `INVALID_SECTION_ORDER`; or a progress rule:
-         *     `COMPLETION_AUTOMATIC` (quizzes and assignments complete on submission), `PREREQUISITE_SELF`,
+         *     `COMPLETION_AUTOMATIC` (quizzes, assignments and SCORM activities complete by themselves), `PREREQUISITE_SELF`,
          *     `PREREQUISITE_SECTION_NOT_FOUND` or `PREREQUISITE_CYCLE`; or a learning-resource rule:
          *     `RESOURCE_FOLDER_NOT_FOUND` or `RESOURCE_NOT_ORGANIZABLE`; or an assessment rule:
          *     `QUIZ_POOL_TOO_SMALL`, `QUIZ_POOL_POINTS_MIXED` or `QUIZ_SOURCE_INVALID`; or a question import from text:
@@ -16728,6 +17139,284 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    addScormPackage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                sectionId: components["parameters"]["SectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ScormActivityUpload"];
+            };
+        };
+        responses: {
+            /** @description The new activity (a draft). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["StorageUnavailable"];
+        };
+    };
+    replaceScormPackage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ScormPackageUpload"];
+            };
+        };
+        responses: {
+            /** @description The activity with its new working copy. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["StorageUnavailable"];
+        };
+    };
+    getScormOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The package and the progress. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScormOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    launchScormItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScormLaunchInput"];
+            };
+        };
+        responses: {
+            /** @description The launch. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScormLaunch"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    saveScormValues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+                launchId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScormSaveInput"];
+            };
+        };
+        responses: {
+            /** @description What was refused and the new state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScormSaveResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+        };
+    };
+    getScormReport: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque cursor from the previous page's `nextCursor`. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of students. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScormReport"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    resetScormAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The attempt that was reset. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScormResetResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getScormContent: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string;
+            };
+            path: {
+                launchToken: string;
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file (HTML with the runtime script added). */
+            200: {
+                headers: {
+                    "Content-Security-Policy"?: "sandbox allow-scripts allow-forms allow-popups";
+                    "X-Content-Type-Options"?: "nosniff";
+                    "Access-Control-Allow-Origin"?: "null";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description The requested part of the file. */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Not modified. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            /** @description The requested range is outside the file. */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     inspectCommonCartridge: {
         parameters: {
             query?: never;
@@ -18084,6 +18773,76 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getScormIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The switch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScormIntegration"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setScormIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScormSwitch"];
+            };
+        };
+        responses: {
+            /** @description The saved switch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScormIntegration"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getScormAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScormAvailability"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     getMicrosoftTeamsIntegration: {

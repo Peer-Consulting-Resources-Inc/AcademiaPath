@@ -30,6 +30,7 @@ import {
   calendarEventUnits,
   calendarEvents,
   courseCertificatePolicies,
+  courseExamFacts,
   courseCopies,
   courseCopyItems,
   courseDocuments,
@@ -100,6 +101,7 @@ const EMAILS = {
 type Person = keyof typeof EMAILS;
 type Copy = { id: string; status: 'running' | 'completed'; done: number; total: number; counts: Record<'lessons' | 'links' | 'documents' | 'quizzes' | 'assignments', number> & Record<string, number>; skipped: Array<{ title: string; reason: string }>; shiftDays: number };
 
+const EXAM_FACTS = { questionCount: 60, timeLimitMinutes: 75, passPercent: 70, answersPerQuestion: 4 };
 /** 2026-03-02 → 2026-08-17. */
 const SHIFT = 168;
 const SOURCE_DUE = '2026-03-20T15:00:00.000Z';
@@ -231,6 +233,9 @@ describe('AP-TERM-01 copy a course into a new term', { skip: !testServerUrl }, (
     await ok('reviewer', 'POST', `/courses/${ids.source}/activities/${ids.returned}/review`, { decision: 'return', comment: 'Add the timing.' });
     await ok('instructor', 'POST', `/courses/${ids.source}/rubric-templates`, { title: 'Essay rubric', criteria: [{ title: 'Content', description: 'Correct ideas', maxPoints: 10 }] }, 201);
     const policy = await ok('admin', 'GET', `/courses/${ids.source}/certificate-policy`);
+    const [editor] = await database.db.select({ id: users.id }).from(users).where(eq(users.email, EMAILS.instructor));
+    // AP-SCORM-02: exam facts typed before the document's mock exam was approved (which has its own settings).
+    await database.db.insert(courseExamFacts).values({ courseId: ids.source!, ...EXAM_FACTS, updatedByUserId: editor!.id });
     await ok('instructor', 'PUT', `/courses/${ids.source}/certificate-policy`, { expectedVersion: policy.version, enabled: true, requireCompletion: true, requireFinalGrade: false, minimumGradePercent: null, issuerName: 'Synthetic University' });
     const author = (await database.db.select({ id: users.id }).from(users).where(eq(users.email, EMAILS.instructor)))[0]!.id;
     await database.db.insert(announcements).values([
@@ -339,6 +344,8 @@ describe('AP-TERM-01 copy a course into a new term', { skip: !testServerUrl }, (
       rubricTemplates: 1,
       studyPacks: 1,
       certificatePolicy: 1,
+      examFacts: 1,
+      scormPackages: 0,
       announcements: 0,
       calendarEvents: 0,
     });
@@ -374,7 +381,7 @@ describe('AP-TERM-01 copy a course into a new term', { skip: !testServerUrl }, (
     const { copy } = await runToEnd('reviewer', started.id);
     ids.copy = copy.id;
     assert.deepEqual([copy.done, copy.total, copy.skipped], [10, 10, []]);
-    assert.deepEqual(copy.counts, { sections: 3, sectionsReused: 2, prerequisites: 1, folders: 1, lessons: 2, links: 1, documents: 1, quizzes: 1, questions: 2, assignments: 1, rubricTemplates: 1, studyPacks: 1, certificatePolicy: 1, announcements: 2, calendarEvents: 2 });
+    assert.deepEqual(copy.counts, { sections: 3, sectionsReused: 2, prerequisites: 1, folders: 1, lessons: 2, links: 1, documents: 1, quizzes: 1, questions: 2, assignments: 1, rubricTemplates: 1, studyPacks: 1, certificatePolicy: 1, examFacts: 1, scormPackages: 0, announcements: 2, calendarEvents: 2 });
     // Calling again for a completed copy changes nothing.
     assert.deepEqual(await ok('reviewer', 'POST', `${copyUrl()}/batches`, { copyId: copy.id }), copy);
 
@@ -454,6 +461,9 @@ describe('AP-TERM-01 copy a course into a new term', { skip: !testServerUrl }, (
     );
     const [policy] = await database.db.select().from(courseCertificatePolicies).where(eq(courseCertificatePolicies.courseId, ids.target!));
     assert.deepEqual([policy!.enabled, policy!.requireCompletion, policy!.issuerName, policy!.version], [true, true, 'Synthetic University', 1]);
+    // AP-SCORM-02: the certification course's exam facts, as the target course's own.
+    const [facts] = await database.db.select().from(courseExamFacts).where(eq(courseExamFacts.courseId, ids.target!));
+    assert.deepEqual({ questionCount: facts!.questionCount, timeLimitMinutes: facts!.timeLimitMinutes, passPercent: facts!.passPercent, answersPerQuestion: facts!.answersPerQuestion }, EXAM_FACTS);
     // Announcements (not the archived one) and events (not the cancelled one), dates moved.
     assert.deepEqual(
       (await database.db.select().from(announcements).where(eq(announcements.courseId, ids.target!)).orderBy(asc(announcements.title))).map((row) => [row.title, row.status, row.publishAt?.toISOString() ?? null]),
@@ -487,7 +497,7 @@ describe('AP-TERM-01 copy a course into a new term', { skip: !testServerUrl }, (
     assert.equal(origin('study_pack', packs[0]!.id), (await database.db.select({ id: studyPacks.id }).from(studyPacks).where(and(eq(studyPacks.activityId, ids.document!), eq(studyPacks.status, 'approved'))))[0]!.id);
     assert.deepEqual(
       [...new Set(items.map((item) => item.kind))].sort(),
-      ['activity', 'announcement', 'calendar_event', 'certificate_policy', 'document', 'folder', 'prerequisite', 'question', 'rubric_template', 'section', 'study_pack', 'summary'],
+      ['activity', 'announcement', 'calendar_event', 'certificate_policy', 'document', 'exam_facts', 'folder', 'prerequisite', 'question', 'rubric_template', 'section', 'study_pack', 'summary'],
     );
 
     // One audit record, with the counts.
@@ -555,6 +565,7 @@ describe('AP-TERM-01 copy a course into a new term', { skip: !testServerUrl }, (
     const { copy } = await runToEnd('reviewer', started.id);
     assert.deepEqual(copy.skipped, [{ title: before.find((row) => row.activity.type === 'file')!.activity.title, reason: 'FILE_MISSING' }]);
     assert.equal(copy.counts.documents, 0);
+    assert.equal(copy.counts.examFacts, 0, 'the course already has its own');
     assert.equal(copy.counts.lessons + copy.counts.links + copy.counts.quizzes + copy.counts.assignments, 5);
 
     // Appended: the target's sections are no longer empty, so the copy's sections come after them.

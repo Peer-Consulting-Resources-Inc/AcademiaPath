@@ -18,7 +18,7 @@ export type GuideAction = (typeof GUIDE_ACTIONS)[number];
 export type SuggestedAction = Exclude<GuideAction, 'start' | 'ask'>;
 
 export type Block = { kind: 'text' | 'quote' | 'list' | 'tip'; text: string | null; items: string[]; ref: number | null; sourceLanguage: SourceLanguage | null };
-export type ReferenceType = 'page' | 'file' | 'link' | 'quiz' | 'assignment';
+export type ReferenceType = 'page' | 'file' | 'link' | 'quiz' | 'assignment' | 'scorm';
 export type Reference = {
   ref: number;
   activityId: string;

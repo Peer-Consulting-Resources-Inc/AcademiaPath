@@ -147,7 +147,7 @@ function Content({ courseId, userId, user }: { courseId: string; userId: string;
                       <th scope="row" className="py-2 pr-4 font-normal">
                         <span className="block font-medium text-slate-900">{row.activity.title}</span>
                         <span className="block text-xs text-slate-500">
-                          {row.activity.type === 'quiz' ? b.quiz : b.assignment} · {b.pts(row.activity.maxPoints)}
+                          {b[row.activity.type]} · {b.pts(row.activity.maxPoints)}
                           {row.attemptsUsed !== null ? ` · ${d.attempts(row.attemptsUsed)}` : ''}
                         </span>
                         {row.passed !== null && row.passingScorePercent !== null ? (

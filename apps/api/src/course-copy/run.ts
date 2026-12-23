@@ -13,7 +13,7 @@
  * copied row is recorded in course_copy_items with the row it came from.
  */
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, max, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, max, ne, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
   activities,
@@ -25,11 +25,14 @@ import {
   courseCopies,
   courseCopyItems,
   courseDocuments,
+  courseExamFacts,
   courses,
   documentSummaries,
   quizQuestions,
   resourceFolders,
   rubricTemplates,
+  scormPackageFiles,
+  scormPackages,
   sectionPrerequisites,
   sections,
   studyPacks,
@@ -44,6 +47,7 @@ import type { DocumentStorage } from '../documents/storage.js';
 import { openStorageJournal, StorageJournalError, type StorageJournal } from '../documents/storage-journal.js';
 import { courseProgramType, issuesCertificates } from '../academics/program-type.js';
 import { hasCycle } from '../progress/model.js';
+import { readScormConfig } from '../scorm/activity.js';
 import { shiftAssignmentDates, shiftEvent, shiftInstant } from './dates.js';
 import { copiedAnnouncements, copiedEvents, matchSections, targetSections } from './preview.js';
 
@@ -155,23 +159,21 @@ async function mapped(tx: Tx, copyId: string, kind: CourseCopyItemKind, sourceId
 
 type SourceActivity = typeof activities.$inferSelect;
 type PreparedFile = { source: typeof courseDocuments.$inferSelect; newId: string; storageKey: string };
-type PreparedActivity = { activity: SourceActivity | null; files: PreparedFile[]; missingFile: boolean };
+type PreparedPackage = { source: typeof scormPackages.$inferSelect; newId: string; storageKey: string };
+type PreparedActivity = { activity: SourceActivity | null; files: PreparedFile[]; packages: PreparedPackage[]; missingFile: boolean };
 
-/** Reads the source activity and, for a document, writes new copies of its files (journaled) before the transaction. */
+/** Reads the source activity and, for a document or SCORM package, writes new copies of its files (journaled) before the transaction. */
 async function prepareActivity(deps: CopyRunDeps, copy: CopyRecord, step: Extract<CourseCopyStep, { kind: 'activity' }>, journal: StorageJournal, written: string[]): Promise<PreparedActivity> {
   const [row] = await deps.db.select({ activity: activities, courseId: sections.courseId }).from(activities).innerJoin(sections, eq(sections.id, activities.sectionId)).where(eq(activities.id, step.id));
-  if (!row || row.courseId !== copy.sourceCourseId) return { activity: null, files: [], missingFile: false };
+  if (!row || row.courseId !== copy.sourceCourseId) return { activity: null, files: [], packages: [], missingFile: false };
   const activity = row.activity;
-  if (activity.type !== 'file') return { activity, files: [], missingFile: false };
-  const wanted = [...new Set([readDocumentConfig(activity.config)?.documentId, readDocumentConfig(activity.approvedConfig)?.documentId].filter((id): id is string => Boolean(id)))];
-  const documents = wanted.length ? await deps.db.select().from(courseDocuments).where(and(inArray(courseDocuments.id, wanted), eq(courseDocuments.activityId, activity.id))) : [];
-  if (documents.length !== wanted.length) return { activity, files: [], missingFile: true };
-  const files: PreparedFile[] = [];
-  for (const document of documents) {
+  const missing: PreparedActivity = { activity, files: [], packages: [], missingFile: true };
+  /** A stored file under a new key, or null when the source file is gone. */
+  const copyFile = async (sourceKey: string): Promise<string | null> => {
     let bytes: Buffer;
     try {
-      if (!(await deps.storage.exists(document.storageKey))) return { activity, files: [], missingFile: true };
-      bytes = await deps.storage.read(document.storageKey);
+      if (!(await deps.storage.exists(sourceKey))) return null;
+      bytes = await deps.storage.read(sourceKey);
     } catch {
       throw new CopyStorageError('A document file could not be read');
     }
@@ -183,9 +185,31 @@ async function prepareActivity(deps: CopyRunDeps, copy: CopyRecord, step: Extrac
     } catch {
       throw new CopyStorageError('A document file could not be stored');
     }
-    files.push({ source: document, newId: randomUUID(), storageKey: key });
+    return key;
+  };
+  if (activity.type === 'scorm') {
+    const ids = [...new Set([readScormConfig(activity.config)?.packageId, readScormConfig(activity.approvedConfig)?.packageId].filter((id): id is string => Boolean(id)))];
+    const rows = ids.length ? await deps.db.select().from(scormPackages).where(and(inArray(scormPackages.id, ids), eq(scormPackages.activityId, activity.id))) : [];
+    if (rows.length !== ids.length) return missing;
+    const packages: PreparedPackage[] = [];
+    for (const source of rows) {
+      const storageKey = await copyFile(source.storageKey);
+      if (!storageKey) return missing;
+      packages.push({ source, newId: randomUUID(), storageKey });
+    }
+    return { activity, files: [], packages, missingFile: false };
   }
-  return { activity, files, missingFile: false };
+  if (activity.type !== 'file') return { activity, files: [], packages: [], missingFile: false };
+  const wanted = [...new Set([readDocumentConfig(activity.config)?.documentId, readDocumentConfig(activity.approvedConfig)?.documentId].filter((id): id is string => Boolean(id)))];
+  const documents = wanted.length ? await deps.db.select().from(courseDocuments).where(and(inArray(courseDocuments.id, wanted), eq(courseDocuments.activityId, activity.id))) : [];
+  if (documents.length !== wanted.length) return missing;
+  const files: PreparedFile[] = [];
+  for (const document of documents) {
+    const storageKey = await copyFile(document.storageKey);
+    if (!storageKey) return missing;
+    files.push({ source: document, newId: randomUUID(), storageKey });
+  }
+  return { activity, files, packages: [], missingFile: false };
 }
 
 async function applyStep(tx: Tx, deps: CopyRunDeps, copy: CopyRecord, step: CourseCopyStep, prepared: PreparedActivity | null): Promise<Outcome> {
@@ -203,7 +227,7 @@ async function applyStep(tx: Tx, deps: CopyRunDeps, copy: CopyRecord, step: Cour
   }
 }
 
-/** Sections (with summaries), prerequisites, resource folders, the course's rubric templates and the certificate policy. */
+/** Sections (with summaries), prerequisites, resource folders, the course's rubric templates, certificate policy and exam facts. */
 async function applyStructure(tx: Tx, deps: CopyRunDeps, copy: CopyRecord): Promise<Outcome> {
   const target = copy.targetCourseId;
   // Serialized with every other change to the target's sections (the same row lock as the section routes).
@@ -275,7 +299,8 @@ async function applyStructure(tx: Tx, deps: CopyRunDeps, copy: CopyRecord): Prom
   let certificatePolicy = 0;
   const [policy] = await tx.select().from(courseCertificatePolicies).where(eq(courseCertificatePolicies.courseId, copy.sourceCourseId));
   const [own] = await tx.select({ courseId: courseCertificatePolicies.courseId }).from(courseCertificatePolicies).where(eq(courseCertificatePolicies.courseId, target));
-  if (policy && !own && issuesCertificates(await courseProgramType(tx, target))) {
+  const certification = issuesCertificates(await courseProgramType(tx, target));
+  if (policy && !own && certification) {
     await tx.insert(courseCertificatePolicies).values({
       courseId: target,
       enabled: policy.enabled,
@@ -291,6 +316,16 @@ async function applyStructure(tx: Tx, deps: CopyRunDeps, copy: CopyRecord): Prom
     certificatePolicy = 1;
   }
 
+  // AP-SCORM-02: a certification course's exam facts, by the same rule.
+  let examFacts = 0;
+  const [facts] = await tx.select().from(courseExamFacts).where(eq(courseExamFacts.courseId, copy.sourceCourseId));
+  if (facts && certification) {
+    const { questionCount, timeLimitMinutes, passPercent, answersPerQuestion } = facts;
+    const inserted = await tx.insert(courseExamFacts).values({ courseId: target, questionCount, timeLimitMinutes, passPercent, answersPerQuestion, updatedByUserId: deps.actorUserId }).onConflictDoNothing().returning({ courseId: courseExamFacts.courseId });
+    examFacts = inserted.length;
+    if (examFacts) await record(tx, copy.id, 'exam_facts', [[copy.sourceCourseId, target]]);
+  }
+
   return {
     counts: {
       sections: sourceSections.length,
@@ -299,11 +334,12 @@ async function applyStructure(tx: Tx, deps: CopyRunDeps, copy: CopyRecord): Prom
       folders: folderPairs.length,
       rubricTemplates: templatePairs.length,
       certificatePolicy,
+      examFacts,
     },
   };
 }
 
-const TYPE_COUNT: Partial<Record<SourceActivity['type'], keyof CourseCopyCounts>> = { page: 'lessons', link: 'links', file: 'documents', quiz: 'quizzes', assignment: 'assignments' };
+const TYPE_COUNT: Partial<Record<SourceActivity['type'], keyof CourseCopyCounts>> = { page: 'lessons', link: 'links', file: 'documents', quiz: 'quizzes', assignment: 'assignments', scorm: 'scormPackages' };
 
 /** One activity: its working copy, its approved version, and its documents, questions and study pack revisions. */
 async function applyActivity(tx: Tx, deps: CopyRunDeps, copy: CopyRecord, step: Extract<CourseCopyStep, { kind: 'activity' }>, prepared: PreparedActivity): Promise<Outcome> {
@@ -325,6 +361,7 @@ async function applyActivity(tx: Tx, deps: CopyRunDeps, copy: CopyRecord, step: 
   }
 
   const documentIds = new Map(prepared.files.map((file) => [file.source.id, file.newId]));
+  const packageIds = new Map(prepared.packages.map((pkg) => [pkg.source.id, pkg.newId]));
   const summaryIds = new Map<string, string>();
   const wantedSummaries = [...new Set([readDocumentConfig(source.config)?.summaryId, readDocumentConfig(source.approvedConfig)?.summaryId].filter((id): id is string => Boolean(id)))];
   const summaries =
@@ -341,6 +378,7 @@ async function applyActivity(tx: Tx, deps: CopyRunDeps, copy: CopyRecord, step: 
       if (!pointer) return { ...config };
       return { ...config, documentId: documentIds.get(pointer.documentId) ?? randomUUID(), summaryId: summaryIds.get(pointer.summaryId) ?? randomUUID() };
     }
+    if (source.type === 'scorm') return { ...config, packageId: packageIds.get(String(config.packageId)) ?? randomUUID() };
     if (source.type === 'assignment') return shiftAssignmentDates(config, copy.shiftDays, deps.timeZone);
     if (source.type === 'quiz' && Array.isArray(config.questions)) {
       // The approved snapshot's questions take the new ids of the working questions they were published from.
@@ -405,6 +443,24 @@ async function applyActivity(tx: Tx, deps: CopyRunDeps, copy: CopyRecord, step: 
         correctAnswer: question.correctAnswer,
         points: question.points,
       })),
+    );
+  }
+  // AP-SCORM-02: the packages with the list of their files (the same bytes, so the same places in the new zip).
+  for (const { source: pkg, newId, storageKey } of prepared.packages) {
+    const { id: _id, createdAt: _createdAt, ...facts } = pkg;
+    await tx.insert(scormPackages).values({ ...facts, id: newId, activityId, storageKey });
+    await tx.insert(scormPackageFiles).select(
+      tx
+        .select({
+          packageId: sql<string>`${newId}::uuid`.as('package_id'),
+          pathKey: scormPackageFiles.pathKey,
+          dataOffset: scormPackageFiles.dataOffset,
+          compressedSize: scormPackageFiles.compressedSize,
+          size: scormPackageFiles.size,
+          method: scormPackageFiles.method,
+        })
+        .from(scormPackageFiles)
+        .where(eq(scormPackageFiles.packageId, pkg.id)),
     );
   }
   // The approved version is set after the documents exist (the tutor's document search index is filled from it).
@@ -473,6 +529,12 @@ async function applyActivity(tx: Tx, deps: CopyRunDeps, copy: CopyRecord, step: 
     questions.map((question) => [question.id, questionIds.get(question.id)!]),
   );
   await record(tx, copy.id, 'study_pack', packPairs);
+  await record(
+    tx,
+    copy.id,
+    'scorm_package',
+    prepared.packages.map((pkg) => [pkg.source.id, pkg.newId]),
+  );
 
   const counts: Partial<CourseCopyCounts> = {};
   const kind = TYPE_COUNT[source.type];

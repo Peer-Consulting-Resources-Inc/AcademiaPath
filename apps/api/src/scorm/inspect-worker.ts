@@ -1,5 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { failureReport, inspectPackage } from './inspect.js';
+import { failureReport, inspectForPlayback } from './inspect.js';
 
 /**
  * Worker thread entry: inspects one untrusted SCORM package in isolation from the request handlers. The host
@@ -11,5 +11,5 @@ globalThis.fetch = blocked as typeof fetch;
 
 const { bytes, fileName } = workerData as { bytes: ArrayBuffer; fileName: string | null };
 const input = Buffer.from(bytes);
-const report = await inspectPackage(input, { fileName }).catch(() => failureReport(input, fileName, 'SCORM_INSPECTION_FAILED'));
-parentPort?.postMessage(report);
+const result = await inspectForPlayback(input, { fileName }).catch(() => ({ report: failureReport(input, fileName, 'SCORM_INSPECTION_FAILED'), plan: null }));
+parentPort?.postMessage(result);

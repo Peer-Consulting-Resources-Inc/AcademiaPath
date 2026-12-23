@@ -24,9 +24,9 @@ export type CoursePermission =
    * never non-editing instructors or students. Contains no student data.
    */
   | 'content.export'
-  /** Take quizzes (students only). */
+  /** Take quizzes and play SCORM packages (students only). */
   | 'quiz.attempt'
-  /** See students' quiz attempts and server-computed results. */
+  /** See students' quiz and SCORM attempts and server-computed results. */
   | 'quiz.viewResults'
   /** Submit assignment work (students only; role-only check). */
   | 'assignment.submit'

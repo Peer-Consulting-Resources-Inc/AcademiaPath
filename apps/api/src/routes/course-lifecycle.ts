@@ -17,6 +17,7 @@ import {
   type CourseRole,
 } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
+import { offeredActivity } from '../scorm/switch.js';
 import {
   courseLifecycleSchema,
   courseTransitionSchema,
@@ -109,7 +110,7 @@ export const courseLifecycleRoutes: FastifyPluginAsync = async (app) => {
           awaitingReview: sql<number>`(count(${activities.id}) FILTER (WHERE ${activities.reviewStatus} = 'submitted'))::int`,
         })
         .from(sections)
-        .leftJoin(activities, eq(activities.sectionId, sections.id))
+        .leftJoin(activities, and(eq(activities.sectionId, sections.id), offeredActivity()))
         .where(eq(sections.courseId, course.id))
         .groupBy(sections.id)
         .orderBy(asc(sections.position), asc(sections.id));

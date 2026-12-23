@@ -12,6 +12,7 @@ import {
   enrollments,
   grades,
   quizAttempts,
+  scormAttempts,
   tutorUsage,
   courseCertificates,
   users,
@@ -135,7 +136,7 @@ export const enrollmentRoutes: FastifyPluginAsync = async (app) => {
 
         if (enrollment.role === 'student' && role !== 'student') {
           const hasWork = async () => {
-            for (const table of [quizAttempts, assignmentSubmissions, grades]) {
+            for (const table of [quizAttempts, scormAttempts, assignmentSubmissions, grades]) {
               const [found] = await tx.select({ one: sql`1` }).from(table).where(eq(table.enrollmentId, enrollment.id)).limit(1);
               if (found) return true;
             }
@@ -189,7 +190,7 @@ export const enrollmentRoutes: FastifyPluginAsync = async (app) => {
           .from(studentGroupMembers)
           .where(and(eq(studentGroupMembers.courseId, enrollment.courseId), eq(studentGroupMembers.userId, enrollment.userId)))
           .limit(1);
-        for (const table of [quizAttempts, assignmentSubmissions, grades, tutorUsage, courseCertificates]) {
+        for (const table of [quizAttempts, scormAttempts, assignmentSubmissions, grades, tutorUsage, courseCertificates]) {
           const [found] = membership ? [membership] : await tx.select({ one: sql`1` }).from(table).where(eq(table.enrollmentId, enrollment.id)).limit(1);
           if (found) {
             throw new ApiProblem(

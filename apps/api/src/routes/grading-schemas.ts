@@ -11,7 +11,7 @@ const grade20 = { type: 'number', minimum: 0, maximum: 20 } as const;
 const nullableGrade20 = { type: ['number', 'null'], minimum: 0, maximum: 20 } as const;
 const gradeStatus = { type: 'string', enum: ['not_submitted', 'needs_grading', 'unreleased', 'released', 'changed_since_release'] } as const;
 const studentGradeStatus = { type: 'string', enum: ['pending', 'released'] } as const;
-const gradableType = { type: 'string', enum: ['quiz', 'assignment'] } as const;
+const gradableType = { type: 'string', enum: ['quiz', 'assignment', 'scorm'] } as const;
 
 export const submissionParamsSchema = {
   type: 'object',

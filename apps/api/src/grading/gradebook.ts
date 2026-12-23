@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import { readAssignment, rubricTotal, scoreView } from '../assignments/model.js';
 import { recordAudit } from '../audit.js';
@@ -10,22 +10,26 @@ import {
   courses,
   grades,
   quizAttempts,
+  scormAttempts,
   sections,
   type ReleasedGradeDetail,
 } from '../db/schema/index.js';
 import { readSettings, readSnapshotQuestions } from '../quizzes/model.js';
+import { readScormConfig, SCORM_MAX_POINTS } from '../scorm/activity.js';
+import { offeredActivity } from '../scorm/switch.js';
 import { notifyUsers } from '../messaging/notify.js';
 import type { GradeRecord } from './grades.js';
 import { computeCourseGrade, computeCourseGradeExact, type CountedColumn, type CourseGrade, type PolicyCategory } from './policy.js';
 
 type Executor = Pick<Database, 'select' | 'insert' | 'update'>;
 type Reader = Pick<Database, 'select'>;
-export type GradableType = 'quiz' | 'assignment';
-export const GRADABLE: GradableType[] = ['quiz', 'assignment'];
+export type GradableType = 'quiz' | 'assignment' | 'scorm';
+export const GRADABLE: GradableType[] = ['quiz', 'assignment', 'scorm'];
 
-/** Points available in the approved version of a quiz or assignment. */
+/** Points available in the approved version of a quiz, assignment or SCORM package (a whole percentage). */
 export function approvedMaxPoints(activity: Pick<typeof activities.$inferSelect, 'type' | 'approvedConfig'>): number {
   if (activity.type === 'assignment') return rubricTotal(readAssignment(activity.approvedConfig).rubric);
+  if (activity.type === 'scorm') return SCORM_MAX_POINTS;
   const questions = readSnapshotQuestions(activity.approvedConfig);
   const drawn = readSettings(activity.approvedConfig).questionsPerAttempt;
   // Pooled quizzes draw N questions of equal points (enforced on approval), so every attempt is worth N × points.
@@ -45,7 +49,7 @@ export type GradebookColumn = {
   sectionId: string;
 };
 
-/** The gradebook columns: approved quizzes and assignments of the course, in course order. */
+/** The gradebook columns: approved quizzes, assignments and graded SCORM packages of the course, in course order. */
 export async function loadGradebookColumns(executor: Reader, courseId: string, categories: PolicyCategory[] | null): Promise<GradebookColumn[]> {
   const rows = await executor
     .select({
@@ -59,11 +63,13 @@ export async function loadGradebookColumns(executor: Reader, courseId: string, c
     })
     .from(activities)
     .innerJoin(sections, eq(sections.id, activities.sectionId))
-    .where(and(eq(sections.courseId, courseId), inArray(activities.type, GRADABLE), isNotNull(activities.approvedConfig)))
+    .where(and(eq(sections.courseId, courseId), inArray(activities.type, GRADABLE), isNotNull(activities.approvedConfig), offeredActivity()))
     .orderBy(asc(sections.position), asc(activities.position), asc(activities.id));
   const categoryOf = new Map<string, string>();
   for (const category of categories ?? []) for (const activityId of category.activityIds) categoryOf.set(activityId, category.id);
-  return rows.map((row) => ({
+  // AP-SCORM-02: a package set as "not graded" has no column.
+  const graded = rows.filter((row) => row.type !== 'scorm' || readScormConfig(row.approvedConfig)?.gradingMethod !== 'none');
+  return graded.map((row) => ({
     activityId: row.id,
     title: row.title ?? '',
     type: row.type as GradableType,
@@ -79,7 +85,7 @@ export type StudentWork = { grade: GradeRecord | null; submitted: boolean; inPro
 export const workKey = (activityId: string, userId: string) => `${activityId}|${userId}`;
 
 /**
- * Grades, assignment submissions and quiz attempts of some students for the given activities. With
+ * Grades, assignment submissions, quiz and SCORM attempts of some students for the given activities. With
  * `grades: false` (student-facing routes) grade rows are not loaded at all.
  */
 export async function loadStudentWork(
@@ -91,7 +97,7 @@ export async function loadStudentWork(
 ): Promise<Map<string, StudentWork>> {
   const work = new Map<string, StudentWork>();
   if (!activityIds.length || !userIds.length) return work;
-  const [gradeRows, submissionRows, attemptRows] = await Promise.all([
+  const [gradeRows, submissionRows, attemptRows, scormRows] = await Promise.all([
     options.grades === false
       ? Promise.resolve([] as GradeRecord[])
       : executor
@@ -113,6 +119,18 @@ export async function loadStudentWork(
       .from(quizAttempts)
       .where(and(eq(quizAttempts.courseId, courseId), inArray(quizAttempts.userId, userIds), inArray(quizAttempts.activityId, activityIds)))
       .groupBy(quizAttempts.activityId, quizAttempts.userId),
+    // AP-SCORM-02: a complete attempt is submitted work; attempts that were reset no longer count.
+    executor
+      .select({
+        activityId: scormAttempts.activityId,
+        userId: scormAttempts.userId,
+        inProgress: sql<boolean>`bool_or(${scormAttempts.completedAt} IS NULL)`,
+        submitted: sql<boolean>`bool_or(${scormAttempts.completedAt} IS NOT NULL)`,
+        lastSubmittedAt: sql<string | null>`max(${scormAttempts.completedAt})`,
+      })
+      .from(scormAttempts)
+      .where(and(eq(scormAttempts.courseId, courseId), inArray(scormAttempts.userId, userIds), inArray(scormAttempts.activityId, activityIds), isNull(scormAttempts.resetAt)))
+      .groupBy(scormAttempts.activityId, scormAttempts.userId),
   ]);
   const entry = (key: string) => {
     let value = work.get(key);
@@ -124,7 +142,7 @@ export async function loadStudentWork(
   };
   for (const grade of gradeRows) entry(workKey(grade.activityId, grade.userId)).grade = grade;
   for (const row of submissionRows) Object.assign(entry(workKey(row.activityId, row.userId)), { submitted: true, submittedAt: row.submittedAt, isLate: row.isLate });
-  for (const row of attemptRows) {
+  for (const row of [...attemptRows, ...scormRows]) {
     const value = entry(workKey(row.activityId, row.userId));
     value.inProgress = row.inProgress;
     value.submitted = value.submitted || row.submitted;

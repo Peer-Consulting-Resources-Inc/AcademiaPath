@@ -32,7 +32,7 @@ export const courseCopySourceListSchema = {
 
 const countsSchema = {
   type: 'object',
-  required: ['sections', 'sectionsReused', 'prerequisites', 'folders', 'lessons', 'links', 'documents', 'quizzes', 'questions', 'assignments', 'rubricTemplates', 'studyPacks', 'certificatePolicy', 'announcements', 'calendarEvents'],
+  required: ['sections', 'sectionsReused', 'prerequisites', 'folders', 'lessons', 'links', 'documents', 'quizzes', 'questions', 'assignments', 'rubricTemplates', 'studyPacks', 'certificatePolicy', 'examFacts', 'scormPackages', 'announcements', 'calendarEvents'],
   additionalProperties: false,
   properties: {
     sections: count,
@@ -48,6 +48,8 @@ const countsSchema = {
     rubricTemplates: count,
     studyPacks: count,
     certificatePolicy: { type: 'integer', minimum: 0, maximum: 1 },
+    examFacts: { type: 'integer', minimum: 0, maximum: 1 },
+    scormPackages: count,
     announcements: count,
     calendarEvents: count,
   },

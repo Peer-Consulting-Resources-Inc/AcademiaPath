@@ -142,6 +142,23 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
     };
   }, [canReview, courseId, handleUnauthorized]);
 
+  // AP-SCORM-02: packages can be added only while an administrator has them turned on.
+  const [scormAvailable, setScormAvailable] = useState(false);
+  const canEdit = state.status === 'ready' && contentAbilities(user, state.course.viewerRole).edit;
+  useEffect(() => {
+    if (!canEdit) return;
+    let active = true;
+    api.scormAvailability().then(
+      ({ available }) => active && setScormAvailable(available),
+      (error: unknown) => {
+        if (isApiError(error, 401)) handleUnauthorized();
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [canEdit, handleUnauthorized]);
+
   const backLink = (
     <Link href="/dashboard" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
       {t.courses.backToDashboard}
@@ -298,7 +315,7 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
       {/* AP-029: authors and reviewers check the course's working copies; the API enforces the same rule. */}
       {abilities.edit || abilities.review ? <QualityCheck courseId={course.id} version={activities} /> : null}
 
-      <DocumentLibrary courseId={course.id} sections={sections} activities={activities} abilities={abilities} onUploaded={refreshActivities} />
+      <DocumentLibrary courseId={course.id} sections={sections} activities={activities} abilities={abilities} scormAvailable={scormAvailable} onUploaded={refreshActivities} />
 
       <section aria-labelledby="sections-heading">
         <h2 id="sections-heading" className="text-xl font-semibold tracking-tight text-brand-600">
@@ -343,6 +360,7 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
                   items={activities[section.id] ?? []}
                   folders={folders[section.id] ?? []}
                   abilities={abilities}
+                  scormAvailable={scormAvailable}
                   onChanged={refreshActivities}
                 />
               </Card>

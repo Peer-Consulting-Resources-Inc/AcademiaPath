@@ -185,7 +185,7 @@ function StaffGradebook({ courseId, canRelease }: { courseId: string; canRelease
                     {column.title}
                   </Link>
                   <span className="block text-xs font-normal">
-                    {column.type === 'quiz' ? b.quiz : b.assignment} · {b.pts(column.maxPoints)}
+                    {b[column.type]} · {b.pts(column.maxPoints)}
                   </span>
                   {book.policy.method === 'weighted' ? (
                     <span className="block text-xs font-normal text-slate-500">
@@ -299,7 +299,7 @@ function StudentGradesList({ courseId }: { courseId: string }) {
                     <Link href={`/courses/${courseId}/activities/${item.activityId}`} className="text-brand-700 hover:underline">
                       {item.title}
                     </Link>
-                    <span className="ml-2 text-xs font-normal text-slate-500">{item.type === 'quiz' ? b.quiz : b.assignment}</span>
+                    <span className="ml-2 text-xs font-normal text-slate-500">{b[item.type]}</span>
                     {item.categoryId && categoryName.get(item.categoryId) ? (
                       <span className="ml-2 text-xs font-normal text-slate-500">· {categoryName.get(item.categoryId)!.name}</span>
                     ) : null}

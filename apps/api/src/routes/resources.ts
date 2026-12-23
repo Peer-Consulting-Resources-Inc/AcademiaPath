@@ -7,6 +7,7 @@ import type { Database } from '../db/client.js';
 import { activities, resourceFolders, sections } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
 import { assertSectionOpen, READING_TYPES } from '../progress/model.js';
+import { offeredActivity } from '../scorm/switch.js';
 import { findActivity } from './activities.js';
 import { courseActivityParamsSchema, courseSectionParamsSchema } from './activity-schemas.js';
 import {
@@ -234,20 +235,24 @@ export const resourceRoutes: FastifyPluginAsync = async (app) => {
       return db.transaction(async (tx) => {
         const section = await lockSection(tx, access, request.params.sectionId);
         const current = await tx
-          .select({ id: activities.id })
+          .select({ id: activities.id, offered: sql<boolean>`${offeredActivity()}` })
           .from(activities)
           .where(eq(activities.sectionId, section.id))
           .orderBy(asc(activities.position), asc(activities.id));
         const { activityIds } = request.body;
-        if (activityIds.length !== current.length || !current.every((activity) => activityIds.includes(activity.id))) throw stale();
-        for (const [position, id] of activityIds.entries()) {
+        const offered = current.filter((activity) => activity.offered);
+        if (activityIds.length !== offered.length || !offered.every((activity) => activityIds.includes(activity.id))) throw stale();
+        // AP-SCORM-02: SCORM activities the caller cannot see (SCORM is off) keep their place.
+        const next = [...activityIds];
+        const ordered = current.map((activity) => (activity.offered ? next.shift()! : activity.id));
+        for (const [position, id] of ordered.entries()) {
           await tx.update(activities).set({ position }).where(and(eq(activities.id, id), eq(activities.sectionId, section.id)));
         }
         await recordAudit(tx, request, {
           action: 'activity.reordered',
           entityType: 'section',
           entityId: section.id,
-          before: { activityIds: current.map((activity) => activity.id) },
+          before: { activityIds: offered.map((activity) => activity.id) },
           after: { activityIds },
         });
         return { activityIds };

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
 
 const STORAGE_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -18,6 +19,14 @@ export interface DocumentStorage {
   remove(key: string): Promise<void>;
   /** Whether the stored file is present (AP-038A export reports missing files without reading them). */
   exists(key: string): Promise<boolean>;
+  /** AP-SCORM-02: `length` bytes from `start`, without reading the rest of the file. Fails before the first byte when the file is missing. */
+  openRange?(key: string, start: number, length: number): Promise<Readable>;
+}
+
+/** Part of a stored file (`length` of at least 1), also for a storage that can only read whole files. */
+export async function openStoredRange(storage: DocumentStorage, key: string, start: number, length: number): Promise<Readable> {
+  if (storage.openRange) return storage.openRange(key, start, length);
+  return Readable.from([(await storage.read(key)).subarray(start, start + length)]);
 }
 
 /**
@@ -61,6 +70,12 @@ export class LocalDocumentStorage implements DocumentStorage {
 
   async read(key: string): Promise<Buffer> {
     return readFile(this.pathFor(key));
+  }
+
+  async openRange(key: string, start: number, length: number): Promise<Readable> {
+    const file = await open(this.pathFor(key), 'r');
+    // The stream closes the file when it ends or is destroyed.
+    return file.createReadStream({ start, end: start + length - 1 });
   }
 
   async remove(key: string): Promise<void> {

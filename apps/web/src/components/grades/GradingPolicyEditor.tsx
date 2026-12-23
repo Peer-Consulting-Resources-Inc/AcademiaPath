@@ -191,7 +191,7 @@ function Content({ courseId, user }: { courseId: string; user: CurrentUser }) {
                           <span>
                             {column.title}{' '}
                             <span className="text-xs text-slate-500">
-                              ({column.type === 'quiz' ? b.quiz : b.assignment} · {b.pts(column.maxPoints)})
+                              ({b[column.type]} · {b.pts(column.maxPoints)})
                             </span>
                             {elsewhere ? <span className="block text-xs text-slate-500">{owner.name || e.categoryN(categories.indexOf(owner) + 1)}</span> : null}
                           </span>

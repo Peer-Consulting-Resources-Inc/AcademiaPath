@@ -219,7 +219,52 @@ type ResourceInfo = {
 export type ManifestAnalysis = Pick<
   ScormInspectionReport,
   'standard' | 'title' | 'manifestIdentifier' | 'counts' | 'organizations' | 'launchable' | 'resources' | 'features' | 'listsTruncated'
-> & { supported: boolean };
+> & {
+  supported: boolean;
+  /** AP-SCORM-02: the default organization's visible items as a player needs them (not part of the report). */
+  playable: PlayableItem[];
+};
+
+/** One item (SCO or asset) a student can open. */
+export type PlayableItem = {
+  id: string;
+  title: string | null;
+  scormType: 'sco' | 'asset';
+  /** The launch file's exact path in the package. */
+  path: string;
+  /** Query and fragment for the launch address, from the resource's href and the item's parameters. */
+  query: string;
+  fragment: string;
+  /** SCORM 1.2 `adlcp:masteryscore` (0 to 100) and the item's launch data (1.2 `datafromlms`, 2004 `dataFromLMS`). */
+  masteryScore: number | null;
+  launchData: string | null;
+};
+
+/** An ADL content packaging element of an item (names differ in case between SCORM 1.2 and 2004). */
+const adlValue = (item: XmlNode, name: string) => textOf(item.children.find((node) => ADLCP.has(node.uri) && node.local.toLowerCase() === name))?.trim() || null;
+
+/** Longest launch data kept (SCORM 2004 allows 4000 characters). */
+const LAUNCH_DATA_MAX = 4096;
+
+function playableItem(item: XmlNode, id: string, scormType: 'sco' | 'asset', launch: Extract<HrefResult, { kind: 'local' }>): PlayableItem {
+  // Item parameters are "?name=value", "&name=value" or "name=value", optionally with a "#fragment" (SCORM CAM 3.4.1.9).
+  const parameters = (attr(item, 'parameters') ?? '').trim().slice(0, 1000);
+  const hash = parameters.indexOf('#');
+  const query = (hash === -1 ? parameters : parameters.slice(0, hash)).replace(/^[?&]+/, '');
+  const own = launch.query.replace(/^\?/, '');
+  const joined = [own, query].filter(Boolean).join('&');
+  const mastery = Number(adlValue(item, 'masteryscore') ?? Number.NaN);
+  return {
+    id,
+    title: clean(textOf(firstChild(item, 'title'))),
+    scormType,
+    path: launch.path,
+    query: joined ? `?${joined}` : '',
+    fragment: hash === -1 ? launch.fragment : parameters.slice(hash),
+    masteryScore: Number.isFinite(mastery) && mastery >= 0 && mastery <= 100 ? mastery : null,
+    launchData: adlValue(item, 'datafromlms')?.slice(0, LAUNCH_DATA_MAX) ?? null,
+  };
+}
 
 const isHtml = (path: string) => /\.(html?|xhtml?|xht)$/i.test(path);
 
@@ -235,6 +280,7 @@ export function analyzeManifest(root: XmlNode, archive: ArchiveScan, issues: Iss
     features: { sequencing: false, subManifests: false },
     listsTruncated: false,
     supported: false,
+    playable: [],
   };
   if (root.local !== 'manifest') {
     issues.error('SCORM_MANIFEST_NOT_A_MANIFEST', { line: root.line });
@@ -347,6 +393,7 @@ export function analyzeManifest(root: XmlNode, archive: ArchiveScan, issues: Iss
 
   const referencedResources = new Map<string, number>();
   const launchable: ManifestAnalysis['launchable'] = [];
+  const playable: PlayableItem[] = [];
   const ordered = organizations.map((node, index) => ({ node, index })).sort((a, b) => Number(b.index === defaultIndex) - Number(a.index === defaultIndex));
   const listedOrganizations: ManifestAnalysis['organizations'] = [];
 
@@ -377,6 +424,7 @@ export function analyzeManifest(root: XmlNode, archive: ArchiveScan, issues: Iss
                 parameters: clean(attr(item, 'parameters'), 300),
                 visible,
               });
+              if (visible && index === defaultIndex) playable.push(playableItem(item, itemId, resource.scormType, resource.launch));
             }
           }
         } else if (!children.length) {
@@ -421,6 +469,7 @@ export function analyzeManifest(root: XmlNode, archive: ArchiveScan, issues: Iss
   analysis.listsTruncated = listedOrganizations.length > max || launchable.length > max || resources.size > max;
   analysis.organizations = listedOrganizations.slice(0, max);
   analysis.launchable = launchable.slice(0, max);
+  analysis.playable = playable;
   analysis.resources = [...resources.values()].slice(0, max).map((resource) => ({
     identifier: clean(resource.identifier, 200) ?? '',
     scormType: resource.scormType,

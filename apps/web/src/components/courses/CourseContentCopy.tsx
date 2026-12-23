@@ -15,7 +15,7 @@ import { formatDate, formatDateTime } from '@/lib/i18n/messages';
 
 type Run = { status: 'idle' } | { status: 'running' | 'stopped' | 'error' | 'finished'; copy: CourseCopy };
 type Preview = { status: 'idle' } | { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; value: CourseCopyPreview };
-const COUNT_KEYS = ['sections', 'prerequisites', 'folders', 'lessons', 'links', 'documents', 'quizzes', 'questions', 'assignments', 'rubricTemplates', 'studyPacks', 'certificatePolicy', 'announcements', 'calendarEvents'] as const;
+const COUNT_KEYS = ['sections', 'prerequisites', 'folders', 'lessons', 'links', 'documents', 'quizzes', 'questions', 'assignments', 'scormPackages', 'rubricTemplates', 'studyPacks', 'examFacts', 'certificatePolicy', 'announcements', 'calendarEvents'] as const;
 
 /**
  * AP-TERM-01 "Copy content from another offering", for administrators and the course's design team (the API enforces
