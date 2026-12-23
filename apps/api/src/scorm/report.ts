@@ -151,7 +151,8 @@ export type ScormInspectionReport = {
   features: { sequencing: boolean; subManifests: boolean };
   runtime: {
     /** SCORM playback does not exist in AcademiaPath yet. */
-    playbackAvailable: false;
+    /** Whether the package can be added as an activity: set by the API while SCORM is on (AP-SCORM-02). */
+    playbackAvailable: boolean;
     /** What later milestones are expected to support for this package. */
     plannedSupport: 'planned' | 'planned_without_sequencing' | 'not_supported';
   };

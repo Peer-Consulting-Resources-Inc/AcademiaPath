@@ -59,7 +59,9 @@ type IssueCode =
   | 'SCORM_SEQUENCING_IGNORED'
   | 'SCORM_SUBMANIFEST_UNSUPPORTED'
   | 'SCORM_INSPECTION_LIMIT'
-  | 'SCORM_INSPECTION_FAILED';
+  | 'SCORM_INSPECTION_FAILED'
+  // AP-SCORM-02: refused when a package is added, not by the inspection itself
+  | 'SCORM_HTML_TOO_LARGE';
 
 const en = {
   title: 'Inspect a SCORM package',
@@ -70,6 +72,7 @@ const en = {
   intro:
     'Check the structure of a SCORM 1.2 or SCORM 2004 package (.zip). The package is only inspected: it is not imported, stored or published, and its content is never run.',
   playbackNotice: 'SCORM playback is not available in AcademiaPath yet, so packages cannot be added to a course for now.',
+  addNotice: 'To add a package to the course, choose “Add SCORM package” in the section it belongs to.',
   formHeading: 'Choose a package',
   fileLabel: 'SCORM package (.zip)',
   fileHint: 'A .zip file of at most 25 MB with imsmanifest.xml at its root.',
@@ -122,6 +125,11 @@ const en = {
     planned_without_sequencing: 'Not available yet; planned for a later version, without SCORM 2004 sequencing rules.',
     not_supported: 'Not possible for this package as inspected.',
   },
+  playbackNow: {
+    planned: 'Available: it can be added to a section.',
+    planned_without_sequencing: 'Available: it can be added to a section. Its SCORM 2004 sequencing rules are not applied.',
+    not_supported: 'Not possible for this package as inspected.',
+  },
   commonCartridgeHint:
     'Canvas course exports are IMS Common Cartridge files, not SCORM packages. Importing Common Cartridge courses is planned separately.',
   launchableHeading: 'Launchable content',
@@ -155,6 +163,7 @@ const en = {
   listsTruncated: 'Long lists show only their first 500 entries; the counts include everything.',
   libraryLink: 'Inspect a SCORM package',
   libraryHint: 'Check a SCORM .zip package before it can be used. SCORM packages cannot be added to courses yet.',
+  libraryHintNow: 'Check a SCORM .zip package before you add it to a section.',
   issues: {
     SCORM_PACKAGE_TOO_LARGE: 'The package is larger than the inspection limit.',
     SCORM_ARCHIVE_INVALID: 'The file is not a readable ZIP archive.',
@@ -215,6 +224,7 @@ const en = {
     SCORM_SUBMANIFEST_UNSUPPORTED: 'The package contains nested (sub-)manifests, which are not supported.',
     SCORM_INSPECTION_LIMIT: 'Inspecting the package took too long or needed too much memory.',
     SCORM_INSPECTION_FAILED: 'The package could not be inspected.',
+    SCORM_HTML_TOO_LARGE: 'An HTML page of the package is too large to be played.',
   } satisfies Record<IssueCode, string>,
 };
 
@@ -229,6 +239,7 @@ const es: ScormMessages = {
   intro:
     'Revisa la estructura de un paquete SCORM 1.2 o SCORM 2004 (.zip). El paquete solo se revisa: no se importa, no se guarda ni se publica, y su contenido nunca se ejecuta.',
   playbackNotice: 'La reproducción de SCORM aún no está disponible en AcademiaPath, así que por ahora los paquetes no se pueden agregar a un curso.',
+  addNotice: 'Para agregar un paquete al curso, elige «Agregar paquete SCORM» en la sección que corresponda.',
   formHeading: 'Elige un paquete',
   fileLabel: 'Paquete SCORM (.zip)',
   fileHint: 'Un archivo .zip de 25 MB como máximo con imsmanifest.xml en su raíz.',
@@ -281,6 +292,11 @@ const es: ScormMessages = {
     planned_without_sequencing: 'Aún no disponible; prevista para una versión posterior, sin las reglas de secuenciación de SCORM 2004.',
     not_supported: 'No es posible para este paquete tal como se revisó.',
   },
+  playbackNow: {
+    planned: 'Disponible: se puede agregar a una sección.',
+    planned_without_sequencing: 'Disponible: se puede agregar a una sección. Sus reglas de secuenciación de SCORM 2004 no se aplican.',
+    not_supported: 'No es posible para este paquete tal como se revisó.',
+  },
   commonCartridgeHint:
     'Las exportaciones de cursos de Canvas son archivos IMS Common Cartridge, no paquetes SCORM. La importación de cursos Common Cartridge se planifica por separado.',
   launchableHeading: 'Contenido que se puede abrir',
@@ -318,6 +334,7 @@ const es: ScormMessages = {
   listsTruncated: 'Las listas largas muestran solo sus primeras 500 entradas; los totales incluyen todo.',
   libraryLink: 'Revisar un paquete SCORM',
   libraryHint: 'Revisa un paquete SCORM .zip antes de poder usarlo. Los paquetes SCORM aún no se pueden agregar a los cursos.',
+  libraryHintNow: 'Revisa un paquete SCORM .zip antes de agregarlo a una sección.',
   issues: {
     SCORM_PACKAGE_TOO_LARGE: 'El paquete supera el límite de revisión.',
     SCORM_ARCHIVE_INVALID: 'El archivo no es un ZIP legible.',
@@ -378,6 +395,7 @@ const es: ScormMessages = {
     SCORM_SUBMANIFEST_UNSUPPORTED: 'El paquete contiene manifiestos anidados (submanifiestos), que no se admiten.',
     SCORM_INSPECTION_LIMIT: 'La revisión del paquete tardó demasiado o necesitó demasiada memoria.',
     SCORM_INSPECTION_FAILED: 'No se pudo revisar el paquete.',
+    SCORM_HTML_TOO_LARGE: 'Una página HTML del paquete es demasiado grande para reproducirla.',
   },
 };
 

@@ -3,7 +3,7 @@
 
 const uuid = { type: 'string', format: 'uuid' } as const;
 const nullableDateTime = { type: ['string', 'null'], format: 'date-time' } as const;
-const trackedType = { type: 'string', enum: ['page', 'link', 'file', 'quiz', 'assignment'] } as const;
+const trackedType = { type: 'string', enum: ['page', 'link', 'file', 'quiz', 'assignment', 'scorm'] } as const;
 
 const summaryProperties = {
   completedCount: { type: 'integer', minimum: 0 },

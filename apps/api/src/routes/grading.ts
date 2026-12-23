@@ -37,6 +37,7 @@ import { decodeCursor, paginationQuerySchema, toPage, type PaginationQuery } fro
 import { passed } from '../quizzes/model.js';
 import { assertSectionOpen, lockedSectionsFor } from '../progress/model.js';
 import { closeExpiredAttempts } from '../quizzes/attempts.js';
+import { offeredActivity } from '../scorm/switch.js';
 import { courseActivityParamsSchema } from './activity-schemas.js';
 import {
   courseParamsSchema,
@@ -176,13 +177,13 @@ export const gradingRoutes: FastifyPluginAsync = async (app) => {
     if (!canAsCourseRole(access, permission)) throw forbidden(detail);
   }
 
-  /** A quiz or assignment of this course. Students only reach approved, visible ones in visible sections. */
+  /** A graded activity of this course. Students only reach approved, visible ones in visible sections. */
   async function loadActivity(executor: Pick<Database, 'select'>, access: CourseAccess, activityId: string, types: GradableType[], label: string) {
     const [row] = await executor
       .select({ activity: activities, sectionVisible: sections.isVisible })
       .from(activities)
       .innerJoin(sections, eq(sections.id, activities.sectionId))
-      .where(and(eq(activities.id, activityId), eq(sections.courseId, access.course.id), inArray(activities.type, types)))
+      .where(and(eq(activities.id, activityId), eq(sections.courseId, access.course.id), inArray(activities.type, types), offeredActivity()))
       .limit(1);
     if (!row) throw notFound(label);
     if (!canInCourse(access, 'content.viewUnapproved')) {

@@ -167,7 +167,7 @@ const reference = {
     sectionId: uuid,
     sectionTitle: { type: 'string' },
     title: { type: 'string' },
-    type: { type: 'string', enum: ['page', 'file', 'link', 'quiz', 'assignment'] },
+    type: { type: 'string', enum: ['page', 'file', 'link', 'quiz', 'assignment', 'scorm'] },
     sourceLanguage,
     matchesRequestedLanguage: { type: 'boolean' },
     location,

@@ -9,6 +9,7 @@ import { describe, it } from 'node:test';
 import { defaultTermName, localizeTermName, MESSAGES } from '../apps/web/src/lib/i18n/messages.ts';
 import { QUALITY_CODES } from '../apps/api/src/quality/rules.ts';
 import { ISSUE_CODES as SCORM_ISSUE_CODES } from '../apps/api/src/scorm/report.ts';
+import { HTML_TOO_LARGE } from '../apps/api/src/scorm/playback.ts';
 import { CARTRIDGE_ISSUE_CODES, CLASSIFICATIONS, RESOURCE_KINDS } from '../apps/api/src/cartridge/report.ts';
 import { ARCHIVE_ISSUE_CODES } from '../apps/api/src/portability/archive-validation.ts';
 import { REJECTION_STATUS } from '../apps/api/src/documents/formats.ts';
@@ -163,11 +164,11 @@ describe('content quality findings (AP-029)', () => {
 });
 
 describe('SCORM inspection issues (AP-033B)', () => {
-  it('every issue code the inspector can report has its own English and Spanish message', () => {
+  it('every issue code the inspector or the upload (AP-SCORM-02) can report has its own English and Spanish message', () => {
     for (const locale of ['en', 'es'] as const) {
-      assert.deepEqual(Object.keys(MESSAGES[locale].scorm.issues).sort(), [...SCORM_ISSUE_CODES].sort(), `${locale}: catalog codes match the API`);
+      assert.deepEqual(Object.keys(MESSAGES[locale].scorm.issues).sort(), [...SCORM_ISSUE_CODES, HTML_TOO_LARGE].sort(), `${locale}: catalog codes match the API`);
     }
-    for (const code of SCORM_ISSUE_CODES) assert.notEqual(MESSAGES.en.scorm.issues[code], MESSAGES.es.scorm.issues[code], code);
+    for (const code of [...SCORM_ISSUE_CODES, HTML_TOO_LARGE] as const) assert.notEqual(MESSAGES.en.scorm.issues[code], MESSAGES.es.scorm.issues[code], code);
   });
 });
 

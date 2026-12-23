@@ -175,7 +175,7 @@ export const progressRoutes: FastifyPluginAsync = async (app) => {
       .for('share', { of: [activities, sections] });
     if (!row) throw notFound('Activity');
     if (!isReadingType(row.type)) {
-      throw new ApiProblem(422, 'COMPLETION_AUTOMATIC', 'Quizzes and assignments are completed automatically when you submit them.');
+      throw new ApiProblem(422, 'COMPLETION_AUTOMATIC', 'This activity is completed automatically when you finish it.');
     }
     await assertSectionOpen(tx, access, row.sectionId);
     return { enrollmentId: enrollment.id, activity: row };

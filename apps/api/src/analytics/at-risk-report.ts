@@ -3,7 +3,7 @@
  * aggregate queries (never one per student), then applies the rules (analytics/at-risk.ts) in memory.
  *
  * Course activity of a student (the latest one counts): assignment submissions; quiz attempts started, and submitted
- * by the student (not the server's closing of a time-limited attempt); completion marks; forum topics and replies
+ * by the student (not the server's closing of a time-limited attempt); SCORM packages opened; completion marks; forum topics and replies
  * written or edited; messages sent in the course's conversations and conversations read; course announcements read;
  * guided-tutor requests. Timestamps after "now" never count.
  */
@@ -90,6 +90,7 @@ async function lastActivityByUser(executor: Reader, courseId: string, now: Date)
       SELECT user_id, submitted_at AS at FROM assignment_submissions WHERE course_id = ${courseId}
       UNION ALL SELECT user_id, started_at FROM quiz_attempts WHERE course_id = ${courseId}
       UNION ALL SELECT user_id, submitted_at FROM quiz_attempts WHERE course_id = ${courseId} AND submitted_at IS NOT NULL AND NOT closed_by_time_limit
+      UNION ALL SELECT user_id, last_opened_at FROM scorm_attempts WHERE course_id = ${courseId}
       UNION ALL SELECT user_id, completed_at FROM activity_completions WHERE course_id = ${courseId}
       UNION ALL SELECT author_user_id, created_at FROM forum_topics WHERE course_id = ${courseId}
       UNION ALL SELECT author_user_id, edited_at FROM forum_topics WHERE course_id = ${courseId} AND edited_at IS NOT NULL

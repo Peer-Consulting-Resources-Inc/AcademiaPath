@@ -16,6 +16,7 @@ import { ApiProblem } from '../http/errors.js';
 import { clientAddress } from '../http/client-address.js';
 import { activityCount, EMPTY_COUNTS, loadCopyCourse, planSteps, previewCopy, sourceActivities, daysBetween, type CopyCourse } from '../course-copy/preview.js';
 import { CopyStorageError, runCopyBatch, type CopyRecord } from '../course-copy/run.js';
+import { offeredActivity } from '../scorm/switch.js';
 import { courseIdParamsSchema } from './course-schemas.js';
 import { courseCopyBatchSchema, courseCopyPreviewQuerySchema, courseCopyPreviewSchema, courseCopySchema, courseCopySourceListSchema, courseCopyStartSchema, courseCopyStateSchema } from './course-copy-schemas.js';
 
@@ -100,7 +101,7 @@ export const courseCopyRoutes: FastifyPluginAsync<CourseCopyRouteOptions> = asyn
       const activityTotal = db
         .select({ courseId: sections.courseId, n: count(activities.id).as('n') })
         .from(sections)
-        .leftJoin(activities, eq(activities.sectionId, sections.id))
+        .leftJoin(activities, and(eq(activities.sectionId, sections.id), offeredActivity()))
         .groupBy(sections.courseId)
         .as('activity_total');
       const sameSubject = course.templateId ? sql<boolean>`${courses.templateId} IS NOT DISTINCT FROM ${course.templateId}::uuid` : sql<boolean>`false`;

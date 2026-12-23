@@ -25,6 +25,7 @@ import type {
   LivePlatform,
   MicrosoftTeamsIntegration,
 } from '@/lib/api/types';
+import { ScormSwitchCard } from './ScormSwitchCard';
 
 type Load = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: GoogleMeetIntegration };
 type CallbackResult = keyof ReturnType<typeof useLocale>['t']['integrations']['meet']['results'];
@@ -41,7 +42,7 @@ const PLATFORMS: readonly LivePlatform[] = ['google_meet', 'microsoft_teams', 'z
  * the account and its tokens is decided by the API; this page shows what the API says. AP-MAIL-01 adds the email
  * notifications card (sent from the same account once it granted gmail.send and an administrator turned email on).
  * AP-MEET-03 adds the live-class platform setting and the Microsoft Teams connection (`?microsoftTeams=<result>`).
- * AP-MEET-04 lists the accounts people connected for their own classes.
+ * AP-MEET-04 lists the accounts people connected for their own classes. AP-SCORM-02 adds the SCORM packages switch.
  */
 export function IntegrationsView() {
   return <RequireAuth role="administrator">{() => <Content />}</RequireAuth>;
@@ -152,6 +153,7 @@ function Content() {
       />
       <PersonalAccountsCard />
       <EmailCard version={emailVersion} />
+      <ScormSwitchCard />
     </div>
   );
 }

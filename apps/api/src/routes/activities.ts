@@ -27,6 +27,9 @@ import { rubricTemplateApplySchema } from './rubric-template-schemas.js';
 import { presentDocumentContent } from '../documents/model.js';
 import { assertSectionOpen } from '../progress/model.js';
 import { blockingFindings } from '../quality/report.js';
+import { presentScormContent, readScormConfig, type GradingMethod } from '../scorm/activity.js';
+import { syncScormGrades } from '../scorm/grades.js';
+import { offeredActivity } from '../scorm/switch.js';
 
 type SectionParams = { id: string; sectionId: string };
 type ActivityParams = { id: string; activityId: string };
@@ -37,7 +40,8 @@ type CreateBody =
   | ({ type: 'link'; folderId?: string } & LinkInput)
   | ({ type: 'quiz' } & QuizSettingsInput)
   | ({ type: 'assignment' } & AssignmentInput);
-type UpdateBody = PageInput | LinkInput | QuizSettingsInput | AssignmentInput;
+type ScormInput = { title: string; gradingMethod: GradingMethod };
+type UpdateBody = PageInput | LinkInput | QuizSettingsInput | AssignmentInput | ScormInput;
 type QuizStats = { questionCount: number; totalPoints: number };
 type ReviewBody = { decision: 'approve' | 'return'; comment?: string };
 
@@ -62,13 +66,15 @@ async function assertNoBlockingFindings(executor: Executor, access: CourseAccess
 const forbidden = () => new ApiProblem(403, 'FORBIDDEN', 'You do not have permission to perform this action.');
 
 /** Validated, type-specific content stored in `config`. Lesson text is stored as plain text. */
-function buildContent(type: ContentType, input: UpdateBody): ActivityConfig {
-  const kind: ContentType = 'body' in input ? 'page' : 'url' in input ? 'link' : 'rubric' in input ? 'assignment' : 'quiz';
+function buildContent(type: ContentType, input: UpdateBody, current: ActivityConfig | null = null): ActivityConfig {
+  const kind: ContentType = 'body' in input ? 'page' : 'url' in input ? 'link' : 'rubric' in input ? 'assignment' : 'gradingMethod' in input ? 'scorm' : 'quiz';
   if (kind !== type) {
     throw new ApiProblem(422, 'CONTENT_TYPE_MISMATCH', `The request body does not match this ${type} activity.`);
   }
   if ('body' in input) return pageContent(input.body, input.format ?? 'plain');
   if ('rubric' in input) return assignmentFromInput(input);
+  // AP-SCORM-02: the settings change; the package stays.
+  if ('gradingMethod' in input) return { ...current, gradingMethod: input.gradingMethod };
   if (!('url' in input)) return settingsFromInput(input);
   // AP-021: new and edited resources must use https on a registered domain (stored links stay readable).
   const url = normalizeResourceUrl(input.url);
@@ -92,6 +98,7 @@ const snapshotStats = (config: ActivityConfig | null): QuizStats => {
  */
 function presentContent(type: ActivityRecord['type'], config: ActivityConfig | null, stats: QuizStats): ActivityConfig | null {
   if (type === 'file') return presentDocumentContent(config);
+  if (type === 'scorm') return presentScormContent(config);
   if (type === 'assignment') {
     const assignment = readAssignment(config);
     return { ...assignment, rubric: assignment.rubric.map(criterionView), totalPoints: rubricTotal(assignment.rubric) };
@@ -126,7 +133,7 @@ const NO_QUESTIONS: QuizStats = { questionCount: 0, totalPoints: 0 };
  * Staff see the working copy plus review metadata and the live (approved) version.
  * Students only ever see the approved live version, without review metadata.
  */
-function toResponse(row: ActivityRecord, courseId: string, staffView: boolean, working: QuizStats = NO_QUESTIONS) {
+export function toResponse(row: ActivityRecord, courseId: string, staffView: boolean, working: QuizStats = NO_QUESTIONS) {
   const base = {
     id: row.id,
     courseId,
@@ -172,7 +179,7 @@ function toResponse(row: ActivityRecord, courseId: string, staffView: boolean, w
 /** An approved activity exactly as students receive it (AP-PROG-02: the course home uses the same view). */
 export const studentActivity = (row: ActivityRecord, courseId: string) => toResponse(row, courseId, false);
 
-const snapshot = (row: ActivityRecord) => ({ title: row.title, content: row.config, reviewStatus: row.reviewStatus });
+export const snapshot = (row: ActivityRecord) => ({ title: row.title, content: row.config, reviewStatus: row.reviewStatus });
 
 /**
  * Approved version for the audit log. A quiz snapshot contains answer keys, which are never written to the
@@ -198,7 +205,7 @@ export async function findActivity(executor: Executor, access: CourseAccess, act
     .select({ activity: activities, sectionVisible: sections.isVisible })
     .from(activities)
     .innerJoin(sections, eq(sections.id, activities.sectionId))
-    .where(and(eq(activities.id, activityId), eq(sections.courseId, access.course.id), inArray(activities.type, CONTENT_TYPES)))
+    .where(and(eq(activities.id, activityId), eq(sections.courseId, access.course.id), inArray(activities.type, CONTENT_TYPES), offeredActivity()))
     .limit(1);
   const [row] = lock ? await query.for('update', { of: activities }) : await query;
   if (!row) throw notFound('Activity');
@@ -261,6 +268,7 @@ export const activityRoutes: FastifyPluginAsync = async (app) => {
           and(
             eq(activities.sectionId, section.id),
             inArray(activities.type, CONTENT_TYPES),
+            offeredActivity(),
             staffView ? undefined : and(isNotNull(activities.approvedConfig), eq(activities.isVisible, true)),
             after ? sql`(${activities.position}, ${activities.id}) > (${after.key}::int, ${after.id}::uuid)` : undefined,
           ),
@@ -347,7 +355,7 @@ export const activityRoutes: FastifyPluginAsync = async (app) => {
         if (current.reviewStatus === 'submitted') {
           throw new ApiProblem(409, 'ACTIVITY_UNDER_REVIEW', 'Content that is waiting for review cannot be edited.');
         }
-        const config = buildContent(current.type as ContentType, request.body);
+        const config = buildContent(current.type as ContentType, request.body, current.config);
         // Editing approved content starts a new draft revision; the approved live version is untouched.
         const reviewStatus = current.reviewStatus === 'returned' ? 'returned' : 'draft';
         const [row] = await tx
@@ -505,6 +513,10 @@ export const activityRoutes: FastifyPluginAsync = async (app) => {
           .where(eq(activities.id, current.id))
           .returning();
         if (!row) throw new Error('Review was not recorded');
+        // AP-SCORM-02: another choice of attempt (best or last) applies to the grades already recorded.
+        if (row.type === 'scorm' && decision === 'approve' && readScormConfig(current.approvedConfig)?.gradingMethod !== readScormConfig(row.approvedConfig)?.gradingMethod) {
+          await syncScormGrades(tx, request, row.id);
+        }
         await recordAudit(tx, request, {
           action: decision === 'approve' ? 'activity.approved' : 'activity.returned',
           entityType: 'activity',

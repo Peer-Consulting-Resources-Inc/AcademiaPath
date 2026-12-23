@@ -1,7 +1,7 @@
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 import { recordAuditAs } from '../audit.js';
 import type { Database } from '../db/client.js';
-import { courseDocuments, documentStorageIntents } from '../db/schema/index.js';
+import { courseDocuments, documentStorageIntents, scormPackages } from '../db/schema/index.js';
 import type { DocumentStorage } from './storage.js';
 
 /**
@@ -135,7 +135,8 @@ async function listJournal(db: Pick<Database, 'select'>, limit: number): Promise
       lastAttemptAt: t.lastAttemptAt,
       expired: sql<boolean>`${t.leaseExpiresAt} <= now()`,
       // Qualified by hand: Drizzle renders both columns as a bare "storage_key" inside a subquery.
-      referenced: sql<boolean>`exists (select 1 from course_documents d where d.storage_key = document_storage_intents.storage_key)`,
+      referenced: sql<boolean>`(exists (select 1 from course_documents d where d.storage_key = document_storage_intents.storage_key)
+        or exists (select 1 from scorm_packages p where p.storage_key = document_storage_intents.storage_key))`,
     })
     .from(t)
     .orderBy(asc(t.createdAt), asc(t.id))
@@ -214,7 +215,10 @@ export async function recoverAbandonedStorageWrites(deps: Deps, options: Recover
           .for('update', { skipLocked: true });
         if (!row) return entryOf(listed, 'skipped_concurrent');
         const before = { operation: row.operation, operationId: row.operationId, journaledAt: row.createdAt.toISOString(), leaseExpiresAt: row.leaseExpiresAt.toISOString(), attempts: row.attempts };
-        const [reference] = await tx.select({ id: courseDocuments.id }).from(courseDocuments).where(eq(courseDocuments.storageKey, row.storageKey)).limit(1);
+        const [reference] = [
+          ...(await tx.select({ id: courseDocuments.id }).from(courseDocuments).where(eq(courseDocuments.storageKey, row.storageKey)).limit(1)),
+          ...(await tx.select({ id: scormPackages.id }).from(scormPackages).where(eq(scormPackages.storageKey, row.storageKey)).limit(1)),
+        ];
         if (reference) {
           await tx.delete(t).where(eq(t.id, row.id));
           await recordAuditAs(tx, SYSTEM, { action: 'storage.write_recovered', entityType: 'document_storage_intent', entityId: row.id, before, after: { outcome: 'file_kept_referenced' } });

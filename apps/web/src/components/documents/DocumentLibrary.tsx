@@ -28,12 +28,14 @@ export function DocumentLibrary({
   sections,
   activities,
   abilities,
+  scormAvailable,
   onUploaded,
 }: {
   courseId: string;
   sections: Section[];
   activities: Record<string, Activity[]>;
   abilities: ContentAbilities;
+  scormAvailable: boolean;
   onUploaded: () => Promise<void>;
 }) {
   const { t } = useLocale();
@@ -90,13 +92,13 @@ export function DocumentLibrary({
           onUploaded={onUploaded}
         />
       ) : null}
-      {/* AP-033B: SCORM packages can be inspected (dry run) by the same content editors; they cannot be added yet. */}
+      {/* AP-033B: SCORM packages can be inspected (dry run) by the same content editors, and added to a section while they are on (AP-SCORM-02). */}
       {abilities.edit ? (
         <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4">
           <Link href={`/courses/${courseId}/scorm-inspection`} className={buttonClasses({ variant: 'secondary', size: 'sm' })} data-scorm-inspection-link>
             {t.scorm.libraryLink}
           </Link>
-          <p className="text-xs text-slate-500">{t.scorm.libraryHint}</p>
+          <p className="text-xs text-slate-500">{scormAvailable ? t.scorm.libraryHintNow : t.scorm.libraryHint}</p>
         </div>
       ) : null}
       {/* AP-038D: Common Cartridge (.imscc) exports can be inspected (dry run) by the same content editors. */}

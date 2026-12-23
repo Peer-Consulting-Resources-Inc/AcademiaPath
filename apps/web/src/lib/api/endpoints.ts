@@ -159,7 +159,17 @@ import type {
   RubricTemplate,
   RubricTemplateInput,
   RubricTemplateList,
+  ScormAvailability,
+  ScormGradingMethod,
   ScormInspectionReport,
+  ScormIntegration,
+  ScormLaunch,
+  ScormLaunchInput,
+  ScormOverview,
+  ScormReport,
+  ScormResetResult,
+  ScormSaveInput,
+  ScormSaveResult,
   Section,
   SectionCreate,
   SectionList,
@@ -736,6 +746,32 @@ export const api = {
     form.append('file', file);
     return apiUpload<ScormInspectionReport>(`${course(courseId)}/scorm-inspections`, form, csrfToken);
   },
+  // AP-SCORM-02: SCORM packages as activities. Everything below answers 404 while an administrator has it turned off.
+  scormIntegration: () => apiRequest<ScormIntegration>('GET', '/integrations/scorm'),
+  setScormIntegration: (enabled: boolean, csrfToken: string) => apiRequest<ScormIntegration>('PUT', '/integrations/scorm', { body: { enabled }, csrfToken }),
+  scormAvailability: () => apiRequest<ScormAvailability>('GET', '/integrations/scorm/availability'),
+  addScormPackage: (courseId: string, sectionId: string, file: File, options: { title: string; gradingMethod: ScormGradingMethod }, csrfToken: string) => {
+    const form = new FormData();
+    // The settings must precede the file part.
+    if (options.title.trim()) form.append('title', options.title.trim());
+    form.append('gradingMethod', options.gradingMethod);
+    form.append('file', file);
+    return apiUpload<Activity>(`${course(courseId)}/sections/${encodeURIComponent(sectionId)}/scorm-packages`, form, csrfToken);
+  },
+  replaceScormPackage: (courseId: string, activityId: string, file: File, csrfToken: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiUpload<Activity>(`${activity(courseId, activityId)}/scorm-package`, form, csrfToken, 'PUT');
+  },
+  scormOverview: (courseId: string, activityId: string) => apiRequest<ScormOverview>('GET', `${activity(courseId, activityId)}/scorm`),
+  launchScorm: (courseId: string, activityId: string, body: ScormLaunchInput, csrfToken: string) =>
+    apiRequest<ScormLaunch>('POST', `${activity(courseId, activityId)}/scorm/launches`, { body, csrfToken }),
+  saveScormValues: (courseId: string, activityId: string, launchId: string, body: ScormSaveInput, csrfToken: string, keepalive = false) =>
+    apiRequest<ScormSaveResult>('PUT', `${activity(courseId, activityId)}/scorm/launches/${encodeURIComponent(launchId)}`, { body, csrfToken, keepalive }),
+  scormReport: (courseId: string, activityId: string, page?: PageRequest) =>
+    apiRequest<ScormReport>('GET', withPage(`${activity(courseId, activityId)}/scorm/report`, page)),
+  resetScormAttempt: (courseId: string, activityId: string, userId: string, csrfToken: string) =>
+    apiRequest<ScormResetResult>('POST', `${activity(courseId, activityId)}/scorm/report/${encodeURIComponent(userId)}/reset`, { csrfToken }),
   // AP-038D: dry-run Common Cartridge (.imscc) inspection; nothing is imported or stored.
   inspectCommonCartridge: (courseId: string, file: File, csrfToken: string) => {
     const form = new FormData();

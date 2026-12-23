@@ -39,8 +39,11 @@ export const quizQuestionTypeEnum = pgEnum('quiz_question_type', ['single_choice
 
 export const quizAttemptStatusEnum = pgEnum('quiz_attempt_status', ['in_progress', 'submitted']);
 
-/** Where a gradebook entry comes from: the best quiz attempt or a graded assignment submission. */
-export const gradeSourceEnum = pgEnum('grade_source', ['quiz', 'assignment']);
+/**
+ * Where a gradebook entry comes from: the best quiz attempt, a graded assignment submission or (AP-SCORM-02) the
+ * counted attempt of a SCORM activity.
+ */
+export const gradeSourceEnum = pgEnum('grade_source', ['quiz', 'assignment', 'scorm']);
 /** A course grading policy (AP-023): a draft never affects grades; a published one weights categories. */
 export const gradingPolicyStatusEnum = pgEnum('grading_policy_status', ['draft', 'published']);
 /** A course completion certificate (AP-024): issued, or revoked by authorized staff (never deleted). */

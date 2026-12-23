@@ -100,7 +100,7 @@ jobs:
           e2e/.tools/node_modules/.bin/playwright install --with-deps chromium
 
       - name: Browser regression suite (production build, fresh database, synthetic demo seed)
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           E2E_PG_ADMIN_URL: postgresql://postgres@127.0.0.1:5432/postgres
           PLAYWRIGHT_NODE_MODULES: ${{ github.workspace }}/e2e/.tools/node_modules

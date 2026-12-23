@@ -414,6 +414,13 @@
       "when": 1797954797197,
       "tag": "0058_prog_02_exam_facts",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797962648487,
+      "tag": "0059_scorm_02_playback",
+      "breakpoints": true
     }
   ]
 }

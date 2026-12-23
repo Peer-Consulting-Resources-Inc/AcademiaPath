@@ -8,7 +8,7 @@ export function auditGroupOf(action: AuditAction): AuditGroup {
   const prefix = action.split('.')[0]!;
   if (['account', 'auth', 'user'].includes(prefix)) return 'accounts';
   if (['program', 'program_manager', 'term', 'course', 'course_template', 'course_exam_facts', 'section', 'sections', 'syllabus', 'enrollment', 'enrollments', 'group'].includes(prefix)) return 'academics';
-  if (['activity', 'quiz', 'resource_folder', 'rubric_template', 'document', 'storage', 'study_pack'].includes(prefix)) return 'content';
+  if (['activity', 'quiz', 'resource_folder', 'rubric_template', 'document', 'storage', 'study_pack', 'scorm'].includes(prefix)) return 'content';
   if (['assignment', 'grade', 'grades', 'gradebook', 'grading_policy', 'certificate', 'certificate_policy', 'course_risk', 'course_risk_thresholds'].includes(prefix)) return 'assessment';
   if (prefix === 'audit_log') return 'audit';
   return 'communication';
@@ -125,6 +125,11 @@ const actionsEn: Record<AuditAction, string> = {
   'rubric_template.created': 'Shared rubric created',
   'rubric_template.deleted': 'Shared rubric deleted',
   'rubric_template.updated': 'Shared rubric updated',
+  'scorm.attempt_reset': 'SCORM attempt reset',
+  'scorm.disabled': 'SCORM packages turned off',
+  'scorm.enabled': 'SCORM packages turned on',
+  'scorm.package_rejected': 'SCORM package rejected',
+  'scorm.package_uploaded': 'SCORM package uploaded',
   'section.created': 'Section created',
   'section.prerequisites_updated': 'Section prerequisites updated',
   'section.updated': 'Section updated',
@@ -259,6 +264,11 @@ const actionsEs: Record<AuditAction, string> = {
   'rubric_template.created': 'Rúbrica compartida creada',
   'rubric_template.deleted': 'Rúbrica compartida eliminada',
   'rubric_template.updated': 'Rúbrica compartida actualizada',
+  'scorm.attempt_reset': 'Intento SCORM reiniciado',
+  'scorm.disabled': 'Paquetes SCORM desactivados',
+  'scorm.enabled': 'Paquetes SCORM activados',
+  'scorm.package_rejected': 'Paquete SCORM rechazado',
+  'scorm.package_uploaded': 'Paquete SCORM cargado',
   'section.created': 'Sección creada',
   'section.prerequisites_updated': 'Requisitos de la sección actualizados',
   'section.updated': 'Sección actualizada',
@@ -362,6 +372,7 @@ const en = {
     quiz_attempt: 'Quiz attempt',
     resource_folder: 'Resource folder',
     rubric_template: 'Shared rubric',
+    scorm_attempt: 'SCORM attempt',
     section: 'Section',
     session_recording: 'Class recording',
     student_group: 'Student group',
@@ -452,6 +463,7 @@ export const auditLog: { en: typeof en; es: typeof en } = {
       quiz_attempt: 'Intento de cuestionario',
       resource_folder: 'Carpeta de recursos',
       rubric_template: 'Rúbrica compartida',
+      scorm_attempt: 'Intento SCORM',
       section: 'Sección',
       session_recording: 'Grabación de clase',
       student_group: 'Grupo de estudiantes',

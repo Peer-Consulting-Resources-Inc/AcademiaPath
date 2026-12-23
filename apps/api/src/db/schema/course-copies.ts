@@ -27,6 +27,9 @@ export type CourseCopyCounts = {
   rubricTemplates: number;
   studyPacks: number;
   certificatePolicy: number;
+  /** AP-SCORM-02 (absent in copies made before it). */
+  examFacts?: number;
+  scormPackages?: number;
   announcements: number;
   calendarEvents: number;
 };
@@ -45,6 +48,8 @@ export const COURSE_COPY_ITEM_KINDS = [
   'study_pack',
   'rubric_template',
   'certificate_policy',
+  'exam_facts',
+  'scorm_package',
   'announcement',
   'calendar_event',
 ] as const;
@@ -119,7 +124,7 @@ export const courseCopyItems = pgTable(
     index('course_copy_items_target_idx').on(t.kind, t.targetId),
     check(
       'course_copy_items_kind_check',
-      sql`${t.kind} IN ('section', 'prerequisite', 'folder', 'activity', 'document', 'summary', 'question', 'study_pack', 'rubric_template', 'certificate_policy', 'announcement', 'calendar_event')`,
+      sql`${t.kind} IN ('section', 'prerequisite', 'folder', 'activity', 'document', 'summary', 'question', 'study_pack', 'rubric_template', 'certificate_policy', 'exam_facts', 'scorm_package', 'announcement', 'calendar_event')`,
     ),
   ],
 );

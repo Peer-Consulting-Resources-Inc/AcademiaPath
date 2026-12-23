@@ -15,7 +15,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Breadcrumbs } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { Activity, ActivityCreate, ActivityPosition, ActivityProgress, Course, CurrentUser } from '@/lib/api/types';
+import type { Activity, ActivityCreate, ActivityPosition, ActivityProgress, ActivityUpdate, Course, CurrentUser } from '@/lib/api/types';
 import { AssignmentGradingPanel } from '@/components/assignments/AssignmentGradingPanel';
 import { AssignmentStudentPanel } from '@/components/assignments/AssignmentStudentPanel';
 import { AssignmentSummary } from '@/components/assignments/assignmentDisplay';
@@ -25,6 +25,9 @@ import { QuizStudentPanel } from '@/components/quizzes/QuizStudentPanel';
 import { DocumentPanel } from '@/components/documents/DocumentPanel';
 import { CompletionControl } from '@/components/progress/ProgressDisplay';
 import { QualityCheck } from '@/components/quality/QualityCheck';
+import { ScormReplacePanel, ScormSettingsForm } from '@/components/scorm/ScormPackageForm';
+import { ScormDetails, ScormPanel } from '@/components/scorm/ScormPanel';
+import { ScormReportPanel } from '@/components/scorm/ScormReportPanel';
 import { ActivityForm } from './ActivityForm';
 import { contentAbilities, ReviewStatusBadge, safeHttpUrl, type ContentAbilities } from './contentDisplay';
 import { LessonMarkdown } from './LessonMarkdown';
@@ -55,6 +58,8 @@ function ContentBody({ activity }: { activity: Activity }) {
   const content = activity.content;
   if ('attemptLimit' in content) return <QuizSummary content={content} />;
   if ('rubric' in content) return <AssignmentSummary content={content} />;
+  // The package itself opens in ScormPanel.
+  if ('gradingMethod' in content) return <ScormDetails content={content} />;
   // Documents are rendered by DocumentPanel.
   if ('documentId' in content) return null;
   if ('body' in content) {
@@ -90,6 +95,8 @@ function LessonContent({ courseId, activityId, user, studentView }: { courseId: 
   const [qualitySignal, setQualitySignal] = useState(0);
   // Counts changes to a quiz's questions, so the review card drops a message about the previous questions (AP-QA-02).
   const [questionsVersion, setQuestionsVersion] = useState(0);
+  // Counts the times a package was played, which can complete the activity (AP-SCORM-02).
+  const [played, setPlayed] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -159,6 +166,7 @@ function LessonContent({ courseId, activityId, user, studentView }: { courseId: 
     return <EmptyState titleAs="h1" title={v.notAvailableTitle} description={t.courseHome.previewHidden} action={backLink} />;
   }
   const isQuiz = activity.type === 'quiz';
+  const isScorm = activity.type === 'scorm';
   const home = `/courses/${course.id}${preview ? '?view=student' : ''}`;
   // A preview never offers the newer file of a document as if students had it.
   const newerFile = preview && 'documentId' in activity.content && 'documentId' in state.activity.content && activity.content.documentId !== state.activity.content.documentId;
@@ -217,13 +225,28 @@ function LessonContent({ courseId, activityId, user, studentView }: { courseId: 
       ) : activity.type === 'file' ? (
         <DocumentPanel courseId={courseId} activity={activity} onChanged={() => void load()} />
       ) : (
-        <Card as="article" padding="lg" aria-label={isQuiz ? v.quizDetails : v.lessonContent}>
+        <Card as="article" padding="lg" aria-label={isQuiz ? v.quizDetails : isScorm ? t.scormPlayback.details.label : v.lessonContent}>
           <ContentBody activity={activity} />
         </Card>
       )}
-      {preview && (isQuiz || activity.type === 'assignment') ? (
-        <p className="text-sm text-slate-600">{isQuiz ? t.courseHome.previewQuiz : t.courseHome.previewAssignment}</p>
+      {preview && (isQuiz || isScorm || activity.type === 'assignment') ? (
+        <p className="text-sm text-slate-600">{isQuiz ? t.courseHome.previewQuiz : isScorm ? t.scormPlayback.play.studentViewNote : t.courseHome.previewAssignment}</p>
       ) : null}
+
+      {isScorm && !preview ? (
+        <ScormPanel
+          courseId={courseId}
+          activity={activity}
+          onProgress={() => {
+            setPlayed((n) => n + 1);
+            void loadPosition();
+          }}
+        />
+      ) : null}
+      {isScorm && !preview && abilities.edit && activity.review && activity.review.status !== 'submitted' ? (
+        <ScormReplacePanel courseId={courseId} activityId={activity.id} onReplaced={(updated) => setState({ status: 'ready', course, activity: updated })} />
+      ) : null}
+      {isScorm && !preview && abilities.viewResults ? <ScormReportPanel courseId={courseId} activityId={activity.id} canRelease={abilities.release} /> : null}
 
       {isQuiz && activity.review && abilities.viewUnapproved ? (
         <QuizQuestionsPanel
@@ -243,7 +266,7 @@ function LessonContent({ courseId, activityId, user, studentView }: { courseId: 
         <AssignmentGradingPanel courseId={courseId} assignmentId={activity.id} canGrade={abilities.grade} canRelease={abilities.release} />
       ) : null}
       {activity.type === 'assignment' && abilities.attempt ? <AssignmentStudentPanel courseId={courseId} assignmentId={activity.id} /> : null}
-      {abilities.trackProgress ? <LessonCompletion courseId={courseId} activity={activity} onChanged={loadPosition} /> : null}
+      {abilities.trackProgress ? <LessonCompletion key={played} courseId={courseId} activity={activity} onChanged={loadPosition} /> : null}
       <ReadingSteps courseId={courseId} position={position} studentView={preview} />
     </div>
   );
@@ -280,6 +303,7 @@ function LessonCompletion({ courseId, activity, onChanged }: { courseId: string;
         title={activity.title}
         completion={state.completion}
         completed={state.completed}
+        automaticHint={activity.type === 'scorm' ? t.scormPlayback.play.completesOnFinish : undefined}
         onChanged={async () => {
           await Promise.all([load(), onChanged()]);
         }}
@@ -327,8 +351,7 @@ function StaffPanel({
   const canReview = abilities.review && status === 'submitted';
   const ownSubmission = review.submittedByUserId === user.id;
 
-  const save = async (value: ActivityCreate) => {
-    const { type: _type, ...content } = value;
+  const save = async (content: ActivityUpdate) => {
     const updated = await run(
       (csrf) => api.updateActivity(courseId, activity.id, content, csrf),
       (saved) => (saved.liveVersion ? r.revisionSaved : r.changesSaved),
@@ -386,14 +409,23 @@ function StaffPanel({
       {status === 'approved' ? <p className="text-sm text-slate-600">{r.liveNow}</p> : null}
       {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
 
-      {editing ? (
+      {editing && 'gradingMethod' in activity.content ? (
+        <ScormSettingsForm
+          activity={activity}
+          gradingMethod={activity.content.gradingMethod}
+          submitLabel={status === 'approved' ? r.saveRevision : r.saveChanges}
+          pending={pending}
+          onSave={save}
+          onCancel={() => setEditing(false)}
+        />
+      ) : editing ? (
         <ActivityForm
           idPrefix="edit"
           initial={activity}
           fixedType={activity.type}
           submitLabel={status === 'approved' ? r.saveRevision : r.saveChanges}
           pending={pending}
-          onSubmit={save}
+          onSubmit={({ type: _type, ...content }: ActivityCreate) => save(content)}
           onCancel={() => setEditing(false)}
           onRubricApplied={onChanged}
         />

@@ -39,6 +39,7 @@ import { readDocumentConfig } from '../documents/model.js';
 import type { DocumentStorage } from '../documents/storage.js';
 import { ApiProblem } from '../http/errors.js';
 import { readSettings, readSnapshotQuestions } from '../quizzes/model.js';
+import { offeredActivity } from '../scorm/switch.js';
 
 export const PACKAGE_FORMAT = 'academiapath.course-package';
 /** Bumped only for changes an older reader could misread; additive fields keep the version. */
@@ -190,7 +191,7 @@ export async function buildCoursePackageWithSources(
     .select({ total: count() })
     .from(activities)
     .innerJoin(sections, eq(sections.id, activities.sectionId))
-    .where(eq(sections.courseId, courseId));
+    .where(and(eq(sections.courseId, courseId), offeredActivity()));
   if (total > EXPORT_ACTIVITY_LIMIT) {
     throw exportTooLarge(`This course has more than ${EXPORT_ACTIVITY_LIMIT} activities, too many for one course package.`);
   }
@@ -203,7 +204,7 @@ export async function buildCoursePackageWithSources(
       .select({ activity: activities })
       .from(activities)
       .innerJoin(sections, eq(sections.id, activities.sectionId))
-      .where(eq(sections.courseId, courseId))
+      .where(and(eq(sections.courseId, courseId), offeredActivity()))
       .orderBy(asc(sections.position), asc(sections.id), asc(activities.position), asc(activities.id))
   ).map((row) => row.activity);
   const activityIds = activityRows.map((row) => row.id);

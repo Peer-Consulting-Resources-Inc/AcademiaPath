@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.65.0
+  version: 0.66.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -11,7 +11,9 @@ info:
 
     State-changing requests made with the session cookie must also send the session's CSRF token in
     the `X-CSRF-Token` header. Browser requests to state-changing endpoints must come from an allowed
-    `Origin`.
+    `Origin`. AP-SCORM-02: a page without an origin (`Origin: null`, such as a SCORM package's sandboxed window) and
+    requests another site embeds in its pages (images, scripts, frames) are refused everywhere (`403
+    ORIGIN_NOT_ALLOWED`), reads included; only `GET /api/v1/scorm-content/…` answers them.
 
     Errors are RFC 9457 Problem Details (`application/problem+json`) with an application-specific
     `code` member.
@@ -305,7 +307,7 @@ tags:
   - name: Study packs
     description: Study packs built from course documents by fixed rules (no generative AI), with staff review
   - name: SCORM
-    description: SCORM package inspection (dry run; SCORM import and playback are not available yet)
+    description: SCORM packages as activities (off until an administrator turns them on) and their inspection (dry run)
   - name: Common Cartridge
     description: IMS Common Cartridge (.imscc) inspection, e.g. Canvas course exports (dry run; import is not available yet)
   - name: Progress
@@ -5751,7 +5753,7 @@ paths:
       operationId: getMyGrades
       summary: The signed-in student's released grades in a course
       description: |
-        Students only (`grades.viewOwn`). Lists the course's quizzes and assignments. Released items
+        Students only (`grades.viewOwn`). Lists the course's quizzes, assignments and graded SCORM activities. Released items
         include points, the 0–20 grade, for assignments feedback and rubric scores, and for quizzes whether
         the released result passed (by the threshold saved with the released attempt); everything else is
         `pending` without numbers. `workStatus` tells apart work not submitted, in progress, submitted and
@@ -5811,8 +5813,8 @@ paths:
         Replaces every category at once. `expectedVersion` is the version the edit was based on (0 when the
         course has no policy); a different current version returns `409 GRADING_POLICY_CONFLICT`. Weights are
         integers from 1 to 100; names are unique per course (`422 GRADE_CATEGORY_DUPLICATE`); an activity may
-        be in at most one category (`422 GRADE_CATEGORY_ACTIVITY_DUPLICATE`) and must be a quiz or assignment
-        of this course (`422 GRADE_CATEGORY_ACTIVITY_INVALID`). A `published` policy needs at least one
+        be in at most one category (`422 GRADE_CATEGORY_ACTIVITY_DUPLICATE`) and must be a quiz, assignment
+        or graded SCORM activity of this course (`422 GRADE_CATEGORY_ACTIVITY_INVALID`). A `published` policy needs at least one
         category and weights totalling exactly 100 (`422 GRADE_WEIGHTS_INVALID`); a `draft` may total
         anything and never affects grades. Grades, attempts and submissions are never changed. Audited as
         `grading_policy.updated` with the previous and new policy.
@@ -6337,6 +6339,371 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/sections/{sectionId}/scorm-packages:
+    post:
+      operationId: addScormPackage
+      summary: Add a SCORM package to a section as an activity
+      description: |
+        AP-SCORM-02. Requires `content.edit` (design team, instructor) or the administrator role. Send
+        `multipart/form-data` with the optional fields `title` (the package's own title without it) and `gradingMethod`
+        (`best` without it), then exactly one `file` part: a `.zip` of at most 25 MB.
+
+        The package goes through the same inspection as `inspectScormPackage`, with the same limits (at most 10,000
+        entries and 250 MB decompressed; absolute paths, "..", symbolic links and special files are refused). A package
+        with an error, without a launchable item, of an unknown standard, or with an HTML file above 10 MB
+        (`SCORM_HTML_TOO_LARGE`) is refused with `422 SCORM_PACKAGE_INVALID` and its problems in `errors`, audited as
+        `scorm.package_rejected`; nothing is stored. Malware scanning works as for documents.
+
+        The `.zip` is stored once, as it is; nothing is extracted. The new `scorm` activity is a `draft` and follows the
+        normal review. Audited as `activity.created` and `scorm.package_uploaded`. `404` while SCORM is off.
+      tags: [SCORM]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/SectionId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ScormActivityUpload"
+            encoding:
+              file:
+                contentType: application/zip, application/x-zip-compressed, application/octet-stream
+      responses:
+        "201":
+          description: The new activity (a draft).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Activity"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
+  /api/v1/courses/{id}/activities/{activityId}/scorm-package:
+    put:
+      operationId: replaceScormPackage
+      summary: Upload a new version of a SCORM activity's package
+      description: |
+        AP-SCORM-02. As `addScormPackage` (without fields), for an existing `scorm` activity: the working copy uses the
+        new package, and students keep the approved one until this version is approved. Attempts made with the earlier
+        package stay and still count for the grade; the next opening starts a new attempt.
+        `409 ACTIVITY_UNDER_REVIEW` while the activity waits for review.
+      tags: [SCORM]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ScormPackageUpload"
+            encoding:
+              file:
+                contentType: application/zip, application/x-zip-compressed, application/octet-stream
+      responses:
+        "200":
+          description: The activity with its new working copy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Activity"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
+  /api/v1/courses/{id}/activities/{activityId}/scorm:
+    get:
+      operationId: getScormOverview
+      summary: A SCORM activity's items and the caller's own progress
+      description: |
+        AP-SCORM-02. Students see the approved package, their open or latest attempt and the state of each item. Pass,
+        fail and scores are never shown here: they follow the gradebook's release rules. Staff see the working copy,
+        without progress. `403 SECTION_LOCKED` while a prerequisite locks the section.
+      tags: [SCORM]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200":
+          description: The package and the progress.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScormOverview"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/scorm/launches:
+    post:
+      operationId: launchScormItem
+      summary: Open an item of a SCORM activity
+      description: |
+        AP-SCORM-02. Returns a launch token for one person, activity, item and attempt, and the values the package starts
+        with. Without `itemId`: the next unfinished item. The token only reads the package's files
+        (`getScormContent`), expires after 4 hours, is stored only as a hash and is never logged.
+
+        Students (mode `normal`) continue their open attempt where they left off; `newAttempt: true` starts another one
+        once the last is completed (`409 SCORM_ATTEMPT_OPEN` before). A finished item opens for `review`, and staff
+        `browse` the working copy: both save nothing. Opening an item again stops the earlier window from saving.
+      tags: [SCORM]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScormLaunchInput"
+      responses:
+        "201":
+          description: The launch.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScormLaunch"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/courses/{id}/activities/{activityId}/scorm/launches/{launchId}:
+    put:
+      operationId: saveScormValues
+      summary: Save what a package reported
+      description: |
+        AP-SCORM-02. The student's own `normal` launch only. The player sends the values the package set, in order. The API
+        applies the SCORM data model again: known elements, types, ranges and sizes; the values refused are listed in
+        `rejected` with their SCORM error codes and the others are saved (`suspend_data`: 4,096 characters in SCORM 1.2,
+        64,000 in 2004; interactions and objectives in a record of limited size). `finish: true` ends the session: its
+        time is added, and an item without a status of its own is completed.
+
+        When every item of the attempt is finished the attempt is completed: it counts for the course progress and,
+        unless `gradingMethod` is `none`, its score (the mean of the items that have one) becomes the activity's grade,
+        unreleased. `409 SCORM_SESSION_REPLACED` when the item was opened again elsewhere, `409 SCORM_SESSION_EXPIRED`
+        after the launch expired.
+      tags: [SCORM]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - name: launchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScormSaveInput"
+      responses:
+        "200":
+          description: What was refused and the new state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScormSaveResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /api/v1/courses/{id}/activities/{activityId}/scorm/report:
+    get:
+      operationId: getScormReport
+      summary: Every student's result in a SCORM activity
+      description: |
+        AP-SCORM-02. Requires `quiz.viewResults` (instructors and non-editing instructors) or the administrator role;
+        never the design team or students. One row per active student, by email address: the counted attempt's score, the status
+        of the latest attempt, total time as the package reported it, attempts and when it was last opened.
+      tags: [SCORM]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of students.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScormReport"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/scorm/report/{userId}/reset:
+    post:
+      operationId: resetScormAttempt
+      summary: Reset a student's latest attempt
+      description: |
+        AP-SCORM-02. Course instructors only (`grades.release` through their course role; never administrators, as for
+        every change to a student's work). The student's latest attempt stops counting: open windows stop working, the
+        grade is worked out again from the attempts left (removed, with its release, when none is left), and the next
+        opening starts a new attempt. `409 SCORM_NO_ATTEMPT` without an attempt. Audited as `scorm.attempt_reset`.
+      tags: [SCORM]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: The attempt that was reset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScormResetResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/scorm-content/{launchToken}/{path}:
+    get:
+      operationId: getScormContent
+      summary: One file of a launched SCORM package
+      description: |
+        AP-SCORM-02. Untrusted content, for the player's sandboxed iframe. No session cookie is read: the launch token in
+        the address is the only permission, and on every request its person's access, the course, the section, the activity
+        and the SCORM switch are checked again. `path` is the file's path inside the package (any letter case) and may
+        contain slashes; `~academiapath/runtime.js` is the SCORM API script added to every HTML file.
+
+        Every response, errors included, carries `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups`
+        (an opaque origin: no cookies, no storage, no access to AcademiaPath) and `X-Content-Type-Options: nosniff`, and
+        allows cross-origin reads only from that origin (`Access-Control-Allow-Origin: null`, never with credentials).
+        Files are cached by the browser under this address (`private, max-age=31536000, immutable`, with an `ETag`).
+        Every refusal is the same `404`. `HEAD` and single byte ranges are supported.
+      tags: [SCORM]
+      security: []
+      parameters:
+        - name: launchToken
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Range
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The file (HTML with the runtime script added).
+          headers:
+            Content-Security-Policy:
+              schema:
+                type: string
+                const: sandbox allow-scripts allow-forms allow-popups
+            X-Content-Type-Options:
+              schema:
+                type: string
+                const: nosniff
+            Access-Control-Allow-Origin:
+              schema:
+                type: string
+                const: "null"
+          content:
+            "*/*":
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: The requested part of the file.
+          content:
+            "*/*":
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: Not modified.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "416":
+          description: The requested range is outside the file.
   /api/v1/courses/{id}/cartridge-inspections:
     post:
       operationId: inspectCommonCartridge
@@ -7971,6 +8338,72 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/scorm:
+    get:
+      operationId: getScormIntegration
+      summary: Whether SCORM packages can be used as activities (administrators)
+      description: AP-SCORM-02. Administrators only. Off until an administrator turns it on.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The switch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScormIntegration"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setScormIntegration
+      summary: Turn SCORM packages on or off (administrators)
+      description: |
+        AP-SCORM-02. Administrators only. Turning SCORM off hides every SCORM activity (lists, gradebook, progress,
+        calendar, reports) and stops playback at once; packages, attempts and grades are kept and come back when it is
+        turned on again. A change is audited as `scorm.enabled` or `scorm.disabled`.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScormSwitch"
+      responses:
+        "200":
+          description: The saved switch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScormIntegration"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/integrations/scorm/availability:
+    get:
+      operationId: getScormAvailability
+      summary: Whether SCORM packages can be used as activities
+      description: AP-SCORM-02. Any signed-in person.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScormAvailability"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/v1/integrations/microsoft-teams:
     get:
       operationId: getMicrosoftTeamsIntegration
@@ -8796,7 +9229,8 @@ paths:
       description: |
         Students only (`progress.own`). Lists the section's eligible activities with their completion
         state. `completion` is `manual` for lessons, links and documents (the student marks them) and
-        `automatic` for quizzes and assignments (completed by a submitted attempt or a submission). A
+        `automatic` for quizzes, assignments and SCORM activities (completed by a submitted attempt, a submission or a
+        completed SCORM attempt). A
         section that is locked by a prerequisite reports its counts only and an empty `activities`
         list. Hidden sections respond `404`.
       tags: [Progress]
@@ -8828,8 +9262,8 @@ paths:
       description: |
         Students only (`progress.own`), for their own progress. Send no request body. The activity must
         be an approved, visible reading activity (`page`, `link` or `file`) in a visible section of this
-        course; otherwise `404`. Quizzes and assignments respond `422 COMPLETION_AUTOMATIC`: they are
-        completed by submitting them. A section locked by a prerequisite responds `403 SECTION_LOCKED`.
+        course; otherwise `404`. Quizzes, assignments and SCORM activities respond `422 COMPLETION_AUTOMATIC`: they
+        are completed by submitting them, or when the package's items are completed. A section locked by a prerequisite responds `403 SECTION_LOCKED`.
         Idempotent: repeated or concurrent calls keep one record with the first completion time.
         Audited as `activity.completion_marked` (first mark only).
       tags: [Progress]
@@ -8859,7 +9293,7 @@ paths:
       summary: Mark a lesson, link or document incomplete again
       description: |
         Students only (`progress.own`). Same checks as marking. Idempotent. Audited as
-        `activity.completion_unmarked` when a mark was removed. Quiz and assignment completion cannot be
+        `activity.completion_unmarked` when a mark was removed. Quiz, assignment and SCORM completion cannot be
         removed (`422 COMPLETION_AUTOMATIC`).
       tags: [Progress]
       security:
@@ -11050,11 +11484,12 @@ components:
         `IMPORT_ACKNOWLEDGEMENT_REQUIRED` or `IMPORT_DUE_DATE_REQUIRED`; or a refused
         document upload: `FILE_SIGNATURE_MISMATCH` (content does not match the extension),
         `DOCUMENT_ENCRYPTED`, `DOCUMENT_MALFORMED`, `DOCUMENT_LIMITS_EXCEEDED` (decompressed size,
-        processing time or memory) or `MALWARE_DETECTED`; or an account or enrollment rule:
+        processing time or memory) or `MALWARE_DETECTED`; or `SCORM_PACKAGE_INVALID` (a SCORM package that cannot be an
+        activity, with the inspection's issue codes in `errors`); or an account or enrollment rule:
         `COURSE_NOT_FOUND`, `DUPLICATE_COURSE`, `INVITATION_SYNTHETIC_ONLY`, `INVITATION_CONFIRMATION_REQUIRED`,
         `PASSWORD_TOO_WEAK`,
         `IMPORT_HAS_ERRORS`, `IMPORT_TOO_LARGE`, `IMPORT_HEADER_INVALID` or `INVALID_SECTION_ORDER`; or a progress rule:
-        `COMPLETION_AUTOMATIC` (quizzes and assignments complete on submission), `PREREQUISITE_SELF`,
+        `COMPLETION_AUTOMATIC` (quizzes, assignments and SCORM activities complete by themselves), `PREREQUISITE_SELF`,
         `PREREQUISITE_SECTION_NOT_FOUND` or `PREREQUISITE_CYCLE`; or a learning-resource rule:
         `RESOURCE_FOLDER_NOT_FOUND` or `RESOURCE_NOT_ORGANIZABLE`; or an assessment rule:
         `QUIZ_POOL_TOO_SMALL`, `QUIZ_POOL_POINTS_MIXED` or `QUIZ_SOURCE_INVALID`; or a question import from text:
@@ -11485,6 +11920,11 @@ components:
             - GRADE_CATEGORY_ACTIVITY_INVALID
             - GRADE_WEIGHTS_INVALID
             - GRADE_RELEASE_DUPLICATE
+            - SCORM_PACKAGE_INVALID
+            - SCORM_SESSION_REPLACED
+            - SCORM_SESSION_EXPIRED
+            - SCORM_ATTEMPT_OPEN
+            - SCORM_NO_ATTEMPT
             - GRADING_POLICY_CONFLICT
             - CERTIFICATE_POLICY_INVALID
             - CERTIFICATE_POLICY_CONFLICT
@@ -11595,7 +12035,7 @@ components:
       enum: [no_activities, not_started, in_progress, completed]
     TrackedActivityType:
       type: string
-      enum: [page, link, file, quiz, assignment]
+      enum: [page, link, file, quiz, assignment, scorm]
     ContinueAt:
       type: [object, "null"]
       description: The first incomplete eligible activity in an open section, in course order; `null` when there is none.
@@ -12974,8 +13414,11 @@ components:
           type: [string, "null"]
     ActivityType:
       type: string
-      description: Content types supported by the content API. `file` activities are documents, created only by uploading.
-      enum: [page, link, quiz, assignment, file]
+      description: |
+        Content types supported by the content API. `file` activities are documents and `scorm` activities SCORM packages
+        (AP-SCORM-02), both created only by uploading. `scorm` activities are offered only while an administrator has
+        SCORM turned on; while it is off they appear in no response and answer `404`.
+      enum: [page, link, quiz, assignment, file, scorm]
     ReviewStatus:
       type: string
       enum: [draft, submitted, approved, returned]
@@ -13213,8 +13656,50 @@ components:
         summaryRevision:
           type: integer
           minimum: 1
+    ScormGradingMethod:
+      type: string
+      enum: [best, last, none]
+      description: |
+        AP-SCORM-02. Which completed attempt gives the activity's grade: the `best` score (the default) or the `last`
+        one. `none`: the activity has no grade and no gradebook column, for packages without a score; its completion
+        still counts.
+    ScormStandard:
+      type: string
+      enum: [scorm_1_2, scorm_2004]
+    ScormContent:
+      type: object
+      description: AP-SCORM-02. SCORM package (activity type `scorm`).
+      required: [fileName, standard, itemCount, sequencing, gradingMethod]
+      additionalProperties: false
+      properties:
+        fileName:
+          type: string
+        standard:
+          $ref: "#/components/schemas/ScormStandard"
+        itemCount:
+          type: integer
+          minimum: 1
+          description: Items a student can open (SCOs and assets).
+        sequencing:
+          type: boolean
+          description: The package has SCORM 2004 sequencing or navigation rules. They are not applied.
+        gradingMethod:
+          $ref: "#/components/schemas/ScormGradingMethod"
+    ScormSettingsInput:
+      type: object
+      required: [title, gradingMethod]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: "\\S"
+        gradingMethod:
+          $ref: "#/components/schemas/ScormGradingMethod"
     ActivityContent:
       oneOf:
+        - $ref: "#/components/schemas/ScormContent"
         - $ref: "#/components/schemas/PageContent"
         - $ref: "#/components/schemas/LinkContent"
         - $ref: "#/components/schemas/QuizContent"
@@ -13416,6 +13901,7 @@ components:
         - $ref: "#/components/schemas/LinkContentInput"
         - $ref: "#/components/schemas/QuizSettingsInput"
         - $ref: "#/components/schemas/AssignmentInput"
+        - $ref: "#/components/schemas/ScormSettingsInput"
     ActivityReviewDecision:
       type: object
       required: [decision]
@@ -13589,7 +14075,7 @@ components:
               sectionId: { type: string, format: uuid }
               type:
                 type: string
-                enum: [page, link, quiz, assignment, file]
+                enum: [page, link, quiz, assignment, file, scorm]
               title: { type: string }
               reviewStatus:
                 type: string
@@ -14247,6 +14733,269 @@ components:
           type: string
           contentMediaType: application/zip
           description: One SCORM package as a .zip file (at most 25 MB).
+    ScormActivityUpload:
+      type: object
+      required: [file]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Without it, the title in the package's manifest.
+        gradingMethod:
+          $ref: "#/components/schemas/ScormGradingMethod"
+        file:
+          type: string
+          contentMediaType: application/zip
+          description: One SCORM 1.2 or 2004 package as a .zip file (at most 25 MB), after the other fields.
+    ScormIntegration:
+      type: object
+      required: [enabled, updatedAt]
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        updatedAt:
+          type: [string, "null"]
+          format: date-time
+          description: The last change; null when SCORM was never turned on.
+    ScormSwitch:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+    ScormAvailability:
+      type: object
+      required: [available]
+      additionalProperties: false
+      properties:
+        available:
+          type: boolean
+    ScormStudentStatus:
+      type: string
+      enum: [not_started, in_progress, completed]
+      description: Pass or fail is not shown before the grade is released.
+    ScormOverview:
+      type: object
+      required: [activityId, courseId, standard, sequencing, gradingMethod, viewer, items, attempt, canStartNewAttempt]
+      additionalProperties: false
+      properties:
+        activityId:
+          type: string
+          format: uuid
+        courseId:
+          type: string
+          format: uuid
+        standard:
+          $ref: "#/components/schemas/ScormStandard"
+        sequencing:
+          type: boolean
+          description: The package has SCORM 2004 sequencing or navigation rules. They are not applied.
+        gradingMethod:
+          $ref: "#/components/schemas/ScormGradingMethod"
+        viewer:
+          type: string
+          enum: [student, staff]
+        items:
+          type: array
+          description: The items that can be opened, in the package's order.
+          items:
+            type: object
+            required: [id, title, status]
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+              title:
+                type: [string, "null"]
+              status:
+                description: The student's own; null for staff.
+                oneOf:
+                  - $ref: "#/components/schemas/ScormStudentStatus"
+                  - type: "null"
+        attempt:
+          description: The student's latest attempt with this package; null before the first and for staff.
+          oneOf:
+            - type: object
+              required: [number, status, startedAt, lastOpenedAt, completedAt]
+              additionalProperties: false
+              properties:
+                number:
+                  type: integer
+                  minimum: 1
+                status:
+                  $ref: "#/components/schemas/ScormStudentStatus"
+                startedAt:
+                  type: string
+                  format: date-time
+                lastOpenedAt:
+                  type: string
+                  format: date-time
+                completedAt:
+                  type: [string, "null"]
+                  format: date-time
+            - type: "null"
+        canStartNewAttempt:
+          type: boolean
+    ScormLaunchInput:
+      type: object
+      additionalProperties: false
+      properties:
+        itemId:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        newAttempt:
+          type: boolean
+    ScormLaunch:
+      type: object
+      required: [launchId, token, contentUrl, mode, item, attemptNumber, expiresAt, elements]
+      additionalProperties: false
+      properties:
+        launchId:
+          type: string
+          format: uuid
+        token:
+          type: string
+          description: Read-only, for this launch's files and its messages. Never store or log it.
+        contentUrl:
+          type: string
+          description: Path of the item's first page, for the player's sandboxed iframe.
+        mode:
+          type: string
+          enum: [normal, review, browse]
+        item:
+          type: object
+          required: [id, title]
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+            title:
+              type: [string, "null"]
+        attemptNumber:
+          type: [integer, "null"]
+        expiresAt:
+          type: string
+          format: date-time
+        elements:
+          type: object
+          description: SCORM data model elements and their values at the start (what was saved before included).
+          additionalProperties:
+            type: string
+    ScormSaveInput:
+      type: object
+      required: [values, finish]
+      additionalProperties: false
+      properties:
+        values:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            required: [element, value]
+            additionalProperties: false
+            properties:
+              element:
+                type: string
+                minLength: 1
+                maxLength: 255
+              value:
+                type: string
+                maxLength: 64000
+        finish:
+          type: boolean
+          description: The package ended its session (LMSFinish, Terminate or its window closed).
+    ScormSaveResult:
+      type: object
+      required: [rejected, itemStatus, attemptStatus]
+      additionalProperties: false
+      properties:
+        rejected:
+          type: array
+          items:
+            type: object
+            required: [element, errorCode]
+            additionalProperties: false
+            properties:
+              element:
+                type: string
+              errorCode:
+                type: string
+                description: The standard's own error code (such as 405 in SCORM 1.2 or 406 in 2004 for a wrong type).
+        itemStatus:
+          $ref: "#/components/schemas/ScormStudentStatus"
+        attemptStatus:
+          $ref: "#/components/schemas/ScormStudentStatus"
+    ScormReportRow:
+      type: object
+      required: [student, status, scorePercent, grade20, totalSeconds, attempts, lastOpenedAt]
+      additionalProperties: false
+      properties:
+        student:
+          type: object
+          required: [id, email, givenName, familyName]
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              format: uuid
+            email:
+              type: string
+            givenName:
+              type: string
+            familyName:
+              type: string
+        status:
+          type: string
+          enum: [not_started, in_progress, completed, passed, failed]
+        scorePercent:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 100
+        grade20:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 20
+        totalSeconds:
+          type: integer
+          minimum: 0
+          description: Of every attempt, as the package reported it.
+        attempts:
+          type: integer
+          minimum: 0
+          description: Without the reset ones.
+        lastOpenedAt:
+          type: [string, "null"]
+          format: date-time
+    ScormReport:
+      type: object
+      required: [gradingMethod, items, nextCursor]
+      additionalProperties: false
+      properties:
+        gradingMethod:
+          $ref: "#/components/schemas/ScormGradingMethod"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScormReportRow"
+        nextCursor:
+          type: [string, "null"]
+    ScormResetResult:
+      type: object
+      required: [userId, attemptNumber, resetAt]
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          format: uuid
+        attemptNumber:
+          type: integer
+        resetAt:
+          type: string
+          format: date-time
     ScormInspectionIssue:
       type: object
       description: |
@@ -14335,9 +15084,9 @@ components:
     ScormInspectionReport:
       type: object
       description: |
-        AP-033B structural inspection of a SCORM package. It does not promise runtime compatibility: SCORM playback
-        is not available in AcademiaPath yet (`runtime.playbackAvailable` is always false) and `imported` is always
-        false. Strings taken from the package are cleaned and shortened; lists are capped at 500 entries
+        AP-033B structural inspection of a SCORM package. It does not promise that the package works;
+        `runtime.playbackAvailable` (AP-SCORM-02) says whether it can be added as an activity now: the package is
+        playable and SCORM is turned on. `imported` is always false. Strings taken from the package are cleaned and shortened; lists are capped at 500 entries
         (`listsTruncated`) and issues at 200 (`issuesTruncated`), while `counts` stay complete.
       required: [reportVersion, status, imported, package, standard, title, manifestIdentifier, counts, organizations, launchable, resources, features, runtime, issues, issuesTruncated, listsTruncated]
       additionalProperties: false
@@ -14471,7 +15220,6 @@ components:
           properties:
             playbackAvailable:
               type: boolean
-              enum: [false]
             plannedSupport:
               type: string
               enum: [planned, planned_without_sequencing, not_supported]
@@ -16190,7 +16938,7 @@ components:
       type: object
       description: AP-TERM-01. Items per type (planned in a preview; copied so far in a copy).
       required:
-        [sections, sectionsReused, prerequisites, folders, lessons, links, documents, quizzes, questions, assignments, rubricTemplates, studyPacks, certificatePolicy, announcements, calendarEvents]
+        [sections, sectionsReused, prerequisites, folders, lessons, links, documents, quizzes, questions, assignments, rubricTemplates, studyPacks, certificatePolicy, examFacts, scormPackages, announcements, calendarEvents]
       additionalProperties: false
       properties:
         sections:
@@ -16236,6 +16984,15 @@ components:
           type: integer
           minimum: 0
           maximum: 1
+        examFacts:
+          type: integer
+          minimum: 0
+          maximum: 1
+          description: AP-SCORM-02. The exam facts the course team typed, only into a certification course without its own.
+        scormPackages:
+          type: integer
+          minimum: 0
+          description: AP-SCORM-02. SCORM packages (each with its own copy of the stored file); 0 while SCORM is off.
         announcements:
           type: integer
           minimum: 0
@@ -17561,7 +18318,7 @@ components:
         (for example 15.55 → 15.6). Always calculated by the server.
     GradableType:
       type: string
-      enum: [quiz, assignment]
+      enum: [quiz, assignment, scorm]
     AssignmentSubmissionCreate:
       type: object
       required: [body]
@@ -19767,7 +20524,7 @@ components:
           type: string
         type:
           type: string
-          enum: [page, file, link, quiz, assignment]
+          enum: [page, file, link, quiz, assignment, scorm]
         sourceLanguage:
           type: ["string", "null"]
           enum: [en, es, unknown, null]
@@ -20208,6 +20965,11 @@ components:
         - rubric_template.created
         - rubric_template.deleted
         - rubric_template.updated
+        - scorm.attempt_reset
+        - scorm.disabled
+        - scorm.enabled
+        - scorm.package_rejected
+        - scorm.package_uploaded
         - section.created
         - section.prerequisites_updated
         - section.updated

@@ -24,6 +24,7 @@ import { ApiProblem } from '../http/errors.js';
 import { learnerProgress, lockedSectionsFor } from '../progress/model.js';
 import { closeExpiredAttempts } from '../quizzes/attempts.js';
 import { packSummaries, readableCoursePacks, type CoursePack } from '../study-packs/course-packs.js';
+import { offeredActivity } from '../scorm/switch.js';
 import { findActivity, studentActivity } from './activities.js';
 import { CONTENT_TYPES, courseActivityParamsSchema } from './activity-schemas.js';
 import { calendarEventView } from './calendar.js';
@@ -43,7 +44,7 @@ const fromMockExam = () => new ApiProblem(409, 'EXAM_FACTS_FROM_MOCK_EXAM', 'The
 
 /** What students may see of a class: visible units, published links and recordings. Its linked activity is not shown here. */
 const studentClasses = (lockedSections: Set<string>): SessionViewer => ({ hiddenUnits: false, unapprovedActivities: false, lockedSections, anyJoinUrl: false, anyRecordings: false });
-const studentReadable = and(eq(activities.isVisible, true), isNotNull(activities.approvedConfig), inArray(activities.type, CONTENT_TYPES));
+const studentReadable = and(eq(activities.isVisible, true), isNotNull(activities.approvedConfig), inArray(activities.type, CONTENT_TYPES), offeredActivity());
 
 export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
   const { db } = app;
@@ -262,7 +263,7 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
           .from(activities)
           .innerJoin(sections, eq(sections.id, activities.sectionId))
           .leftJoin(resourceFolders, eq(resourceFolders.id, activities.folderId))
-          .where(and(eq(sections.courseId, access.course.id), staffView ? inArray(activities.type, CONTENT_TYPES) : and(eq(sections.isVisible, true), studentReadable)))
+          .where(and(eq(sections.courseId, access.course.id), staffView ? and(inArray(activities.type, CONTENT_TYPES), offeredActivity()) : and(eq(sections.isVisible, true), studentReadable)))
           .orderBy(asc(sections.position), asc(sections.id), sql`${resourceFolders.position} ASC NULLS FIRST`, sql`${resourceFolders.id} ASC NULLS FIRST`, asc(activities.position), asc(activities.id))
       ).filter((row) => !locked.has(row.sectionId));
       const index = rows.findIndex((row) => row.activityId === activity.id);

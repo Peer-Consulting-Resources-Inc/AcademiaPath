@@ -170,8 +170,9 @@ describe('AP-PROG-01 program type: certificates only for certification courses',
     await ok('admin', 'PUT', `/programs/${ids.certification}/type`, { type: 'certification' });
   });
 
-  it('a course copy brings the certificate policy only into a certification course', async () => {
+  it('a course copy brings the certificate policy and the exam facts only into a certification course', async () => {
     // The certification course (source) has an enabled policy; copy it into a new academic and a new certification offering.
+    await ok('admin', 'PUT', `/courses/${ids.certCourse}/exam-facts`, { questionCount: 40, timeLimitMinutes: 60, passPercent: 65, answersPerQuestion: 4 });
     for (const [programId, code, expected] of [
       [ids.academic!, 'PT-ACAD-2', 0],
       [ids.certification!, 'PT-CERT-2', 1],
@@ -179,10 +180,10 @@ describe('AP-PROG-01 program type: certificates only for certification courses',
       const template = (await ok('admin', 'POST', '/course-templates', { code: `${code}-T`, programId, title: `Subject ${code}`, sections: [{ title: 'Unit 1' }] }, 201)).templateId;
       const target = (await ok('admin', 'POST', '/courses', { programId, termId: ids.term, templateId: template, code, status: 'draft' }, 201)).id as string;
       const preview = await ok('admin', 'GET', `/courses/${target}/content-copy/preview?sourceCourseId=${ids.certCourse}`);
-      assert.equal(preview.counts.certificatePolicy, expected, code);
+      assert.deepEqual([preview.counts.certificatePolicy, preview.counts.examFacts], [expected, expected], code);
       let copy = await ok('admin', 'POST', `/courses/${target}/content-copy`, { sourceCourseId: ids.certCourse }, 201);
       while (copy.status === 'running') copy = await ok('admin', 'POST', `/courses/${target}/content-copy/batches`, { copyId: copy.id });
-      assert.equal(copy.counts.certificatePolicy, expected, code);
+      assert.deepEqual([copy.counts.certificatePolicy, copy.counts.examFacts], [expected, expected], code);
       assert.equal((await database.db.select().from(courseCertificatePolicies).where(eq(courseCertificatePolicies.courseId, target))).length, expected, code);
     }
   });

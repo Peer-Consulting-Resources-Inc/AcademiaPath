@@ -37,7 +37,7 @@ describe('AP-PROG-02 upgrade from 0057 (PostgreSQL)', { skip: testServerUrl ? fa
   });
 
   it('adds one empty table and changes nothing else', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 59);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 60);
     assert.deepEqual(await raw('SELECT * FROM courses'), courses);
     assert.deepEqual(await raw('SELECT * FROM course_exam_facts'), []);
   });

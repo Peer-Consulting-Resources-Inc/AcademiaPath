@@ -10,6 +10,7 @@ import {
   calendarEvents,
   courseCertificatePolicies,
   courseDocuments,
+  courseExamFacts,
   courses,
   quizQuestions,
   resourceFolders,
@@ -25,9 +26,10 @@ import {
 } from '../db/schema/index.js';
 import { courseProgramType, issuesCertificates } from '../academics/program-type.js';
 import { readDocumentConfig } from '../documents/model.js';
+import { offeredActivity } from '../scorm/switch.js';
 import { shiftAssignmentDates, shiftEvent, shiftInstant } from './dates.js';
 
-export const EMPTY_COUNTS: CourseCopyCounts = {
+export const EMPTY_COUNTS: Required<CourseCopyCounts> = {
   sections: 0,
   sectionsReused: 0,
   prerequisites: 0,
@@ -41,6 +43,8 @@ export const EMPTY_COUNTS: CourseCopyCounts = {
   rubricTemplates: 0,
   studyPacks: 0,
   certificatePolicy: 0,
+  examFacts: 0,
+  scormPackages: 0,
   announcements: 0,
   calendarEvents: 0,
 };
@@ -104,7 +108,7 @@ export async function targetSections(db: Pick<Database, 'select' | 'selectDistin
 }
 
 export async function activityCount(db: Pick<Database, 'select'>, courseId: string): Promise<number> {
-  const [row] = await db.select({ n: count() }).from(activities).innerJoin(sections, eq(sections.id, activities.sectionId)).where(eq(sections.courseId, courseId));
+  const [row] = await db.select({ n: count() }).from(activities).innerJoin(sections, eq(sections.id, activities.sectionId)).where(and(eq(sections.courseId, courseId), offeredActivity()));
   return row?.n ?? 0;
 }
 
@@ -123,7 +127,7 @@ export async function sourceActivities(db: Pick<Database, 'select'>, courseId: s
     })
     .from(activities)
     .innerJoin(sections, eq(sections.id, activities.sectionId))
-    .where(eq(sections.courseId, courseId))
+    .where(and(eq(sections.courseId, courseId), offeredActivity()))
     .orderBy(asc(sections.position), asc(sections.id), asc(activities.position), asc(activities.id));
 }
 
@@ -158,7 +162,7 @@ export const copiedEvents = (db: Pick<Database, 'select'>, courseId: string) =>
 
 export async function previewCopy(db: Pick<Database, 'select' | 'selectDistinct'>, source: CopyCourse, target: CopyCourse, options: CopyOptions, timeZone: string) {
   const shiftDays = daysBetween(source.term.startsOn, target.term.startsOn);
-  const counts: CourseCopyCounts = { ...EMPTY_COUNTS };
+  const counts = { ...EMPTY_COUNTS };
 
   const sourceSectionRows = await db.select({ id: sections.id, title: sections.title }).from(sections).where(eq(sections.courseId, source.id)).orderBy(asc(sections.position), asc(sections.id));
   const reused = matchSections(sourceSectionRows, await targetSections(db, target.id));
@@ -170,7 +174,10 @@ export async function previewCopy(db: Pick<Database, 'select' | 'selectDistinct'
   const [sourcePolicy] = await db.select({ courseId: courseCertificatePolicies.courseId }).from(courseCertificatePolicies).where(eq(courseCertificatePolicies.courseId, source.id));
   const [targetPolicy] = await db.select({ courseId: courseCertificatePolicies.courseId }).from(courseCertificatePolicies).where(eq(courseCertificatePolicies.courseId, target.id));
   // AP-PROG-01: a policy is only copied into a certification course.
-  counts.certificatePolicy = sourcePolicy && !targetPolicy && issuesCertificates(await courseProgramType(db, target.id)) ? 1 : 0;
+  const certification = issuesCertificates(await courseProgramType(db, target.id));
+  counts.certificatePolicy = sourcePolicy && !targetPolicy && certification ? 1 : 0;
+  const factsOf = await db.select({ courseId: courseExamFacts.courseId }).from(courseExamFacts).where(inArray(courseExamFacts.courseId, [source.id, target.id]));
+  counts.examFacts = certification && factsOf.length === 1 && factsOf[0]!.courseId === source.id ? 1 : 0;
 
   const rows = await sourceActivities(db, source.id);
   const quizIds = rows.filter((row) => row.type === 'quiz').map((row) => row.id);
@@ -193,6 +200,7 @@ export async function previewCopy(db: Pick<Database, 'select' | 'selectDistinct'
   for (const row of rows) {
     if (row.type === 'page') counts.lessons += 1;
     else if (row.type === 'link') counts.links += 1;
+    else if (row.type === 'scorm') counts.scormPackages += 1;
     else if (row.type === 'quiz') {
       counts.quizzes += 1;
       counts.questions += questionCounts.get(row.id) ?? 0;

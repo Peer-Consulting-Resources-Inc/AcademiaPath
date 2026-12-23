@@ -4,8 +4,10 @@ import { canInCourse, getCourseAccess } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
 import { ApiProblem } from '../http/errors.js';
 import { readUploadedFile } from '../http/uploads.js';
-import { inspectInWorker } from '../scorm/inspection.js';
+import { inspectForPlaybackInWorker } from '../scorm/inspection.js';
 import { SCORM_LIMITS } from '../scorm/limits.js';
+import { hasTooLargeHtml } from '../scorm/playback.js';
+import { scormEnabled } from '../scorm/switch.js';
 import { courseIdParamsSchema } from './course-schemas.js';
 import { scormInspectionReportSchema } from './scorm-schemas.js';
 
@@ -57,7 +59,9 @@ export const scormRoutes: FastifyPluginAsync = async (app) => {
       // A package cut off at the limit is refused, never inspected as if it were complete (AP-SEC-02).
       const bytes = await readUploadedFile(part, () => new ApiProblem(413, 'PAYLOAD_TOO_LARGE', `The package exceeds the ${SCORM_LIMITS.maxPackageBytes / (1024 * 1024)} MB inspection limit.`));
 
-      const report = await inspectInWorker(bytes, { fileName: part.filename });
+      const { report, plan } = await inspectForPlaybackInWorker(bytes, { fileName: part.filename });
+      // AP-SCORM-02: whether this package could be added as an activity.
+      report.runtime.playbackAvailable = plan !== null && !hasTooLargeHtml(plan) && (await scormEnabled(db));
       // Diagnostics only: no file name, title or package content.
       request.log.info(
         {

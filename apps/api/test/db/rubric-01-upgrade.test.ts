@@ -28,7 +28,8 @@ describe('AP-RUBRIC-01 upgrade from 0040 (PostgreSQL)', { skip: testServerUrl ? 
   const snapshot = async () => ({
     scores: await raw('SELECT id, submission_id, criterion_id, points, max_points, created_at, updated_at FROM assignment_criterion_scores ORDER BY id'),
     submissions: await raw('SELECT * FROM assignment_submissions ORDER BY id'),
-    grades: await raw('SELECT * FROM grades ORDER BY id'),
+    // 0059 (AP-SCORM-02) added an empty column to grades.
+    grades: (await raw('SELECT * FROM grades ORDER BY id')).map(({ scorm_attempt_id: _attempt, ...row }) => row),
   });
   const score = (criterionId: string, points: number, maxPoints: number, levelId: string | null = null, comment: string | null = null, submissionId = ids.levelled) =>
     raw('INSERT INTO assignment_criterion_scores (submission_id, criterion_id, points, max_points, level_id, comment) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id', [
@@ -103,7 +104,7 @@ describe('AP-RUBRIC-01 upgrade from 0040 (PostgreSQL)', { skip: testServerUrl ? 
   });
 
   it('applies 0041 on top of existing data, which stays unchanged and valid', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 59, 'migrations 0000–0058');
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 60, 'migrations 0000–0059');
     const now = await snapshot();
     assert.deepEqual({ ...now, submissions: now.submissions.filter((s) => (s as { id: string }).id !== ids.levelled) }, before0041, 'existing rows unchanged');
     assert.deepEqual(await raw('SELECT level_id, comment FROM assignment_criterion_scores WHERE submission_id = $1', [ids.oldSubmission]), [
@@ -147,7 +148,7 @@ describe('AP-RUBRIC-01 upgrade from 0040 (PostgreSQL)', { skip: testServerUrl ? 
     const shape = { columns: await columns(), constraints: await constraints(), triggers: await triggers(), fn: await fn() };
     const rows = await raw('SELECT * FROM assignment_criterion_scores ORDER BY id');
     await migrate(database.db, { migrationsFolder });
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 59);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 60);
     const statements = (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint');
     for (const statement of statements) await raw(statement);
     assert.deepEqual({ columns: await columns(), constraints: await constraints(), triggers: await triggers(), fn: await fn() }, shape);

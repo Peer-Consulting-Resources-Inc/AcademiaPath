@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { MANIFEST_PATH, scanArchive, type ArchiveIssueSink, type ArchiveProblem, type ArchiveScan } from './archive.js';
 import { SCORM_LIMITS } from './limits.js';
 import { analyzeManifest, decodeManifest, ManifestFailure, parseManifestXml, type ManifestAnalysis } from './manifest.js';
+import { playbackPlan, type PlaybackPlan } from './playback.js';
 import { clean, ISSUE_MESSAGES, IssueList, type ScormInspectionReport, type ScormIssueCode } from './report.js';
 
 /** Every archive problem has its SCORM issue code (checked by the compiler). */
@@ -15,6 +16,23 @@ const archiveIssues = (issues: IssueList): ArchiveIssueSink => ({
  * written, stored, executed or fetched. Used by the dry-run API (in a worker) and by `pnpm scorm:inspect`.
  */
 export async function inspectPackage(bytes: Buffer, options: { fileName?: string | null } = {}): Promise<ScormInspectionReport> {
+  return (await inspectForPlayback(bytes, options)).report;
+}
+
+/**
+ * AP-SCORM-02: the same inspection, plus what playing the package needs: its items and where each file's bytes are in
+ * the archive. `plan` is null unless the package is valid SCORM 1.2 or 2004.
+ */
+export async function inspectForPlayback(bytes: Buffer, options: { fileName?: string | null } = {}): Promise<{ report: ScormInspectionReport; plan: PlaybackPlan | null }> {
+  let found: { archive: ArchiveScan; analysis: ManifestAnalysis } | null = null;
+  const report = await inspect(bytes, options, (archive, analysis) => (found = { archive, analysis }));
+  // The cast undoes control-flow narrowing: the callback assigns it.
+  const facts = found as { archive: ArchiveScan; analysis: ManifestAnalysis } | null;
+  const playable = facts !== null && report.status !== 'invalid' && facts.analysis.supported && facts.analysis.playable.length > 0;
+  return { report, plan: playable ? playbackPlan(bytes, facts.archive, facts.analysis.playable) : null };
+}
+
+async function inspect(bytes: Buffer, options: { fileName?: string | null }, onAnalysis: (archive: ArchiveScan, analysis: ManifestAnalysis) => void): Promise<ScormInspectionReport> {
   const issues = new IssueList();
   if (bytes.length > SCORM_LIMITS.maxPackageBytes) {
     issues.error('SCORM_PACKAGE_TOO_LARGE', { limit: SCORM_LIMITS.maxPackageBytes });
@@ -41,6 +59,7 @@ export async function inspectPackage(bytes: Buffer, options: { fileName?: string
   let analysis: ManifestAnalysis | null = null;
   try {
     analysis = analyzeManifest(parseManifestXml(xml), archive, issues);
+    onAnalysis(archive, analysis);
   } catch (error) {
     if (!(error instanceof ManifestFailure)) throw error;
     issues.error(error.code, { line: error.line, limit: error.limit });

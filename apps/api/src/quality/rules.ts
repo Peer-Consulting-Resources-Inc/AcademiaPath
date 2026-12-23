@@ -111,7 +111,7 @@ export type SectionInput = { id: string; title: string; summary: string | null; 
 export type ActivityInput = {
   id: string;
   sectionId: string;
-  type: 'page' | 'link' | 'quiz' | 'assignment' | 'file';
+  type: 'page' | 'link' | 'quiz' | 'assignment' | 'file' | 'scorm';
   title: string;
   position: number;
   isVisible: boolean;
@@ -237,6 +237,9 @@ export function checkActivity(activity: ActivityInput, context: ActivityContext)
       break;
     case 'file':
       checkDocument(activity, context, emit);
+      break;
+    case 'scorm':
+      // AP-SCORM-02: the package was inspected when it was added and cannot change; only the title is written here.
       break;
   }
   return findings;

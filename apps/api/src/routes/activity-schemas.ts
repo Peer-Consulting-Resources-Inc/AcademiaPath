@@ -1,11 +1,15 @@
 import { LESSON_FORMATS } from '../content/lesson.js';
 import { RESOURCE_KINDS } from '../content/urls.js';
 import { activityReviewStatusEnum } from '../db/schema/index.js';
+import { GRADING_METHODS } from '../scorm/activity.js';
 
 // JSON schemas mirroring the content endpoints in packages/contract/openapi.yaml.
 
-/** `file` activities are documents: created only by the upload endpoint (routes/documents.ts). */
-export const CONTENT_TYPES = ['page', 'link', 'quiz', 'assignment', 'file'] as const;
+/**
+ * `file` activities are documents: created only by the upload endpoint (routes/documents.ts). `scorm` activities are
+ * SCORM packages: created only by theirs (routes/scorm-activities.ts), and offered only while SCORM is on (scorm/switch.ts).
+ */
+export const CONTENT_TYPES = ['page', 'link', 'quiz', 'assignment', 'file', 'scorm'] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
 
 const uuid = { type: 'string', format: 'uuid' } as const;
@@ -121,6 +125,8 @@ export const activityUpdateSchema = {
     { type: 'object', required: ['title', 'url'], additionalProperties: false, properties: linkFields },
     { type: 'object', required: ['title', 'attemptLimit'], additionalProperties: false, properties: quizSettingsFields },
     { type: 'object', required: ['title', 'instructions', 'dueAt', 'rubric'], additionalProperties: false, properties: assignmentFields },
+    // AP-SCORM-02: a SCORM activity's settings; its package is replaced by uploading a new one.
+    { type: 'object', required: ['title', 'gradingMethod'], additionalProperties: false, properties: { title: text(200), gradingMethod: { type: 'string', enum: GRADING_METHODS } } },
   ],
 } as const;
 
@@ -182,6 +188,11 @@ const contentSchema = {
     dueAt: dateTime,
     lateUntil: nullableDateTime,
     rubric: { type: 'array', items: rubricCriterionView },
+    // AP-SCORM-02 (with fileName).
+    standard: { type: 'string', enum: ['scorm_1_2', 'scorm_2004'] },
+    itemCount: { type: 'integer' },
+    sequencing: { type: 'boolean' },
+    gradingMethod: { type: 'string', enum: GRADING_METHODS },
   },
 } as const;
 

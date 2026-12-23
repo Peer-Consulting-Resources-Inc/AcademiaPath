@@ -3,15 +3,17 @@ import { canInCourse, type CourseAccess } from '../auth/authorization.js';
 import type { Database } from '../db/client.js';
 import { activities, activityCompletions, sectionPrerequisites, sections } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
+import { offeredActivity } from '../scorm/switch.js';
 
 type Executor = Pick<Database, 'select'>;
 
 /**
  * Activities that count towards progress. Reading activities are completed by the student's own mark;
- * quizzes and assignments are completed by the server-written records of a submission.
+ * quizzes and assignments are completed by the server-written records of a submission, and SCORM packages by an attempt
+ * that finished every item (AP-SCORM-02).
  */
 export const READING_TYPES = ['page', 'link', 'file'] as const;
-export const TRACKED_TYPES = [...READING_TYPES, 'quiz', 'assignment'] as const;
+export const TRACKED_TYPES = [...READING_TYPES, 'quiz', 'assignment', 'scorm'] as const;
 export type TrackedType = (typeof TRACKED_TYPES)[number];
 
 export const isReadingType = (type: string): boolean => (READING_TYPES as readonly string[]).includes(type);
@@ -19,8 +21,8 @@ export const isReadingType = (type: string): boolean => (READING_TYPES as readon
 /**
  * Eligibility (the denominator), shared by every progress figure: approved activities of a tracked type
  * that students can see: visible, in a visible section of this course. Draft-only content, hidden
- * activities, hidden sections and unsupported types (SCORM, LTI) never count. Activities in sections that
- * are locked by a prerequisite still count, so a course total does not change as sections unlock.
+ * activities, hidden sections and unsupported types (LTI) never count, nor SCORM packages while SCORM is off.
+ * Activities in sections that are locked by a prerequisite still count, so a course total does not change as sections unlock.
  */
 export const eligibleActivity = (courseId: string) =>
   and(
@@ -29,17 +31,19 @@ export const eligibleActivity = (courseId: string) =>
     eq(activities.isVisible, true),
     isNotNull(activities.approvedConfig),
     inArray(activities.type, [...TRACKED_TYPES]),
+    offeredActivity(),
   );
 
 /**
  * When the student completed an activity, or null. Correlated subqueries name the outer table
  * explicitly. Quiz: the first submitted attempt (passing is not required; scores are never read).
- * Assignment: the final submission. Reading: the student's own mark.
+ * Assignment: the final submission. SCORM: the first complete attempt that was not reset. Reading: the student's own mark.
  */
 export const completedAtSql = (userIdColumn: ReturnType<typeof sql>) =>
   sql`CASE "activities"."type"
     WHEN 'quiz' THEN (SELECT min(qa.submitted_at) FROM quiz_attempts qa WHERE qa.activity_id = "activities"."id" AND qa.user_id = ${userIdColumn} AND qa.status = 'submitted')
     WHEN 'assignment' THEN (SELECT sub.submitted_at FROM assignment_submissions sub WHERE sub.activity_id = "activities"."id" AND sub.user_id = ${userIdColumn})
+    WHEN 'scorm' THEN (SELECT min(sa.completed_at) FROM scorm_attempts sa WHERE sa.activity_id = "activities"."id" AND sa.user_id = ${userIdColumn} AND sa.reset_at IS NULL)
     WHEN 'page' THEN (SELECT ac.completed_at FROM activity_completions ac WHERE ac.activity_id = "activities"."id" AND ac.user_id = ${userIdColumn})
     WHEN 'link' THEN (SELECT ac.completed_at FROM activity_completions ac WHERE ac.activity_id = "activities"."id" AND ac.user_id = ${userIdColumn})
     WHEN 'file' THEN (SELECT ac.completed_at FROM activity_completions ac WHERE ac.activity_id = "activities"."id" AND ac.user_id = ${userIdColumn})

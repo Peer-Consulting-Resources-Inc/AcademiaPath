@@ -5,6 +5,7 @@ import { activities, courseDocuments, documentSummaries, quizQuestions, sectionP
 import { readDocumentConfig } from '../documents/model.js';
 import { ApiProblem } from '../http/errors.js';
 import { CONTENT_TYPES } from '../routes/activity-schemas.js';
+import { offeredActivity } from '../scorm/switch.js';
 import {
   checkActivity,
   checkStructure,
@@ -75,6 +76,7 @@ export async function buildQualityReport(executor: Executor, access: CourseAcces
       and(
         eq(sections.courseId, courseId),
         inArray(activities.type, CONTENT_TYPES),
+        offeredActivity(),
         scopedToActivity ? eq(activities.id, activityId) : undefined,
       ),
     )
@@ -145,7 +147,7 @@ export async function buildQualityReport(executor: Executor, access: CourseAcces
           .select({ id: activities.id })
           .from(activities)
           .innerJoin(sections, eq(sections.id, activities.sectionId))
-          .where(and(eq(sections.courseId, courseId), inArray(activities.id, mentioned)))
+          .where(and(eq(sections.courseId, courseId), inArray(activities.id, mentioned), offeredActivity()))
       : [];
     courseActivityIds = new Set(found.map((row) => row.id));
   }
