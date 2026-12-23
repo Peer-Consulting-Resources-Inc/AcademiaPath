@@ -399,7 +399,8 @@ describe('SCORM activities (AP-SCORM-02)', { skip: testServerUrl ? false : 'TEST
     assert.equal(await completed(), true);
     assert.equal(await play('50', { newAttempt: true }), 2);
     assert.deepEqual(await gradeOf('student', activity), { points: 90, max_points: 100, revision: 1, released_points: null }, 'the best attempt');
-    assert.ok(!JSON.stringify(await mine('student', activity)).includes('90'), 'not released yet');
+    const { activityId: _id, ...unreleased } = (await mine('student', activity))!;
+    assert.deepEqual(unreleased, { title: 'Graded lesson', type: 'scorm', categoryId: null, status: 'pending', workStatus: 'submitted', grade: null, passed: null }, 'not released yet');
     await w.ok('instructor', 'POST', `${w.activityUrl('A', activity)}/grades/release`, 200);
     const released = JSON.stringify(await mine('student', activity));
     assert.ok(released.includes('"grade20":18'), released);
