@@ -32,7 +32,7 @@ import {
   type AccountRef,
   type PersonalAccount,
 } from '../live-class/accounts.js';
-import { exchangeCode, hasScope, MicrosoftRequestError, PERSONAL_SCOPES, readIdToken, refreshAccessToken, REQUESTED_SCOPES, SCOPE_FILES, SCOPE_MAIL_SEND, SCOPE_MEETINGS, SCOPE_RECORDINGS } from './graph.js';
+import { exchangeCode, hasScope, MicrosoftRequestError, PERSONAL_SCOPES, readAccount, readIdToken, refreshAccessToken, REQUESTED_SCOPES, SCOPE_FILES, SCOPE_MAIL_SEND, SCOPE_MEETINGS, SCOPE_RECORDINGS } from './graph.js';
 
 export type TeamsContext = Pick<FastifyInstance, 'config' | 'db' | 'now' | 'log'>;
 export type TeamsConnectionRow = typeof microsoftTeamsConnection.$inferSelect;
@@ -143,18 +143,34 @@ async function redeem(ctx: TeamsContext, who: { userId: string; sessionId: strin
       personal ? PERSONAL_SCOPES : REQUESTED_SCOPES,
     );
   } catch (error) {
-    logTeamsFailure(ctx, 'authorization code exchange', error);
+    logTeamsFailure(ctx, 'exchange', error);
     return { result: 'failed' };
   }
-  const identity = readIdToken(grant.idToken, teams, ctx.now());
-  if (identity === 'wrong_tenant') return { result: 'wrong_tenant' };
-  if (!grant.refreshToken || !identity) {
-    ctx.log.warn({ microsoftTeams: { step: 'authorization', refreshToken: Boolean(grant.refreshToken), identity: Boolean(identity) } }, 'Microsoft Teams: the authorization did not return what is needed');
+  const claims = readIdToken(grant.idToken, teams, ctx.now());
+  if (claims === 'wrong_tenant') return { result: 'wrong_tenant' };
+  if (typeof claims === 'string') {
+    ctx.log.warn({ microsoftTeams: { step: 'id_token', reason: claims } }, 'Microsoft Teams: id_token failed');
+    return { result: 'failed' };
+  }
+  if (!grant.refreshToken) {
+    ctx.log.warn({ microsoftTeams: { step: 'refresh_token', reason: 'missing' } }, 'Microsoft Teams: refresh_token failed');
     return { result: 'failed' };
   }
   const scopes = grant.scopes ?? [];
   if (!hasScope(scopes, SCOPE_MEETINGS)) return { result: 'scopes_missing' };
-  return { result: 'granted', ...identity, scopes, refreshToken: grant.refreshToken, accessToken: grant.accessToken, expiresInSeconds: grant.expiresInSeconds };
+  // AP-MEET-05: what the ID token leaves out without the `profile` scope comes from Graph.
+  let { objectId, email } = claims;
+  if (!objectId || !email) {
+    try {
+      const account = await readAccount(teams, grant.accessToken);
+      objectId ??= account.objectId;
+      email ??= account.email;
+    } catch (error) {
+      logTeamsFailure(ctx, 'identity', error);
+      return { result: 'failed' };
+    }
+  }
+  return { result: 'granted', email, objectId, tenantId: claims.tenantId, scopes, refreshToken: grant.refreshToken, accessToken: grant.accessToken, expiresInSeconds: grant.expiresInSeconds };
 }
 
 const sealedTokens = (teams: MicrosoftTeamsConfig, granted: { refreshToken: string; accessToken: string; expiresInSeconds: number }, now: Date) => ({

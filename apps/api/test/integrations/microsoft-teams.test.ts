@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import { loadConfig } from '../../src/config.js';
+import { readIdToken } from '../../src/integrations/microsoft-teams/graph.js';
 import { matchRecordingFile } from '../../src/integrations/microsoft-teams/recordings.js';
 import { createWorld, expectProblem, expectStatus, WEB_ORIGIN, type World } from '../helpers/authz.js';
 import { testServerUrl } from '../helpers/database.js';
@@ -54,6 +55,35 @@ describe('Live-class platform settings (AP-MEET-03, no database)', () => {
     assert.equal(matchRecordingFile([file('Clase 4-x.mp4', 5)], recording, 'Clase 3'), null, 'another title');
     assert.equal(matchRecordingFile([file('Clase 3-a.mp4', 5), file('Clase 3-b.mp4', 6)], recording, 'Clase 3'), null, 'ambiguous');
     assert.equal(matchRecordingFile([file('Clase 3-notes.docx', 5, false)], recording, 'Clase 3'), null, 'not a video');
+  });
+});
+
+describe('The ID token of a Microsoft account (AP-MEET-05, no database)', () => {
+  const config = { clientId: randomUUID(), tenantId: randomUUID() };
+  const now = new Date('2026-12-01T12:00:00Z');
+  const oid = randomUUID();
+  // What Microsoft sends without the `profile` scope.
+  const minimal = { aud: config.clientId, iss: `https://login.microsoftonline.com/${config.tenantId}/v2.0`, tid: config.tenantId, exp: now.getTime() / 1000 + 3600, sub: 'pairwise', ver: '2.0' };
+  const read = (claims: Record<string, unknown>) => readIdToken(`e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`, config, now);
+
+  it('is accepted without oid, email, preferred_username or tid; the details it has are read', () => {
+    assert.deepEqual(read(minimal), { tenantId: config.tenantId, objectId: null, email: null });
+    assert.deepEqual(read({ ...minimal, tid: undefined }), { tenantId: config.tenantId, objectId: null, email: null });
+    assert.deepEqual(read({ ...minimal, email: 'IT@academiapath.example' }), { tenantId: config.tenantId, objectId: null, email: 'it@academiapath.example' });
+    assert.deepEqual(read({ ...minimal, oid, preferred_username: 'it@academiapath.example' }), { tenantId: config.tenantId, objectId: oid, email: 'it@academiapath.example' });
+  });
+
+  it('is still refused for another tenant, issuer or audience, when expired, and when it cannot be read', () => {
+    const other = randomUUID();
+    assert.equal(read({ ...minimal, tid: other, iss: `https://login.microsoftonline.com/${other}/v2.0` }), 'wrong_tenant');
+    assert.equal(read({ ...minimal, tid: undefined, iss: `https://login.microsoftonline.com/${other}/v2.0` }), 'wrong_tenant');
+    assert.equal(read({ ...minimal, tid: other }), 'issuer', 'tid and iss disagree');
+    assert.equal(read({ ...minimal, tid: null }), 'issuer');
+    for (const iss of [undefined, `https://evil.example/${config.tenantId}/v2.0`, `https://login.microsoftonline.com/${config.tenantId}/v2.0/x`]) assert.equal(read({ ...minimal, iss }), 'issuer');
+    assert.equal(read({ ...minimal, aud: other }), 'audience');
+    for (const exp of [undefined, now.getTime() / 1000]) assert.equal(read({ ...minimal, exp }), 'expired');
+    assert.equal(readIdToken(null, config, now), 'missing');
+    assert.equal(readIdToken('a.b.c', config, now), 'malformed');
   });
 });
 
@@ -143,6 +173,54 @@ describe('Microsoft Teams and the live-class platform (AP-MEET-03)', { skip: tes
     assert.equal(teamsResult(await visitAs(w, 'admin', reused)), 'connected');
     assert.equal(teamsResult(await visitAs(w, 'admin', reused)), 'invalid_state', 'single use');
     assert.equal((await raw('SELECT 1 FROM microsoft_teams_connection')).length, 1);
+  });
+
+  it('AP-MEET-05: who the account is comes from the ID token, or else from Graph /me; a failure names its step, never a token', async () => {
+    const saved = async () => (await raw<{ account_email: string; account_object_id: string }>('SELECT account_email, account_object_id FROM microsoft_teams_connection'))[0]!;
+    const steps = () => w.logs.map((line) => (JSON.parse(line) as { microsoftTeams?: { step: string; reason?: string; kind?: string } }).microsoftTeams).filter((entry) => entry !== undefined);
+    const { email, oid } = w.ms.consent;
+    // The token AcademiaPath gets has no object id: Graph gives it.
+    let asked = w.ms.count('me');
+    assert.equal(await connectTeams(w), 'connected');
+    assert.equal(w.ms.count('me'), asked + 1);
+    assert.deepEqual(await saved(), { account_email: email, account_object_id: oid });
+    // No mailbox, so no address in the token either: the sign-in name.
+    w.ms.consent.mailbox = false;
+    assert.equal(await connectTeams(w), 'connected');
+    assert.deepEqual(await saved(), { account_email: email, account_object_id: oid });
+    w.ms.reset();
+    // A token with everything: Graph is not asked.
+    w.ms.consent.grantedScopes = ['openid', 'profile', 'email', 'offline_access', ...Object.values(MS_SCOPES)];
+    asked = w.ms.count('me');
+    assert.equal(await connectTeams(w), 'connected');
+    assert.equal(w.ms.count('me'), asked);
+    assert.deepEqual(await saved(), { account_email: email, account_object_id: oid });
+
+    // Each step that can fail, and that a failure changes nothing.
+    w.ms.reset();
+    w.logs.length = 0;
+    w.ms.failNext('token', { status: 500 });
+    assert.equal(await connectTeams(w), 'failed');
+    w.ms.failNext('token', { status: 200, body: { token_type: 'Bearer', access_token: 'fake-access-token', refresh_token: 'fake-refresh-token', expires_in: 3600, scope: MS_SCOPES.meetings } });
+    assert.equal(await connectTeams(w), 'failed');
+    w.ms.consent.grantedScopes = ['openid', 'email', ...Object.values(MS_SCOPES)];
+    assert.equal(await connectTeams(w), 'failed');
+    w.ms.reset();
+    for (const failure of [{ status: 503 }, { status: 200, body: { id: oid } }, 'hang'] as const) {
+      w.ms.failNext('me', failure);
+      assert.equal(await connectTeams(w), 'failed');
+    }
+    assert.deepEqual(steps().map(({ step, reason, kind }) => [step, reason ?? kind]), [
+      ['exchange', 'rejected'],
+      ['id_token', 'missing'],
+      ['refresh_token', 'missing'],
+      ['identity', 'rejected'],
+      ['identity', 'malformed'],
+      ['identity', 'timeout'],
+    ]);
+    const logs = w.logs.join('\n');
+    for (const secret of [...w.ms.secrets, 'fake-access-token', 'fake-refresh-token', email]) assert.ok(!logs.includes(secret), 'no token or address is logged');
+    assert.deepEqual(await saved(), { account_email: email, account_object_id: oid });
   });
 
   it('connected: shows the account (never a token), seals the refresh token and audits; the platform can then be Teams', async () => {
