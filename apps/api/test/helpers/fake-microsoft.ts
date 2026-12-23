@@ -4,9 +4,10 @@
  *
  * - Microsoft identity platform v2.0, per tenant (`/{tenant}/oauth2/v2.0/authorize` and `/token`): a consent page with
  *   Allow and Deny; authorization codes (single use, PKCE S256 checked, redirect URI must match a registered one); a
- *   refresh token only with `offline_access`, rotated on refresh; an unsigned JWT-shaped ID token with Microsoft's
- *   claims (iss, aud, tid, oid, email, preferred_username, exp). Granted scopes are reported with Graph's prefix.
- * - Microsoft Graph v1.0 as the signed-in account: onlineMeetings create, update, delete; the meeting's recordings
+ *   refresh token only with `offline_access`, rotated on refresh; an unsigned JWT-shaped ID token with the claims
+ *   Microsoft gives for the granted scopes: `oid`, `preferred_username` and `name` only with `profile`, `email` only
+ *   with `email` and for an account that has a mailbox (AP-MEET-05). Granted scopes are reported with Graph's prefix.
+ * - Microsoft Graph v1.0 as the signed-in account: GET /me (User.Read); onlineMeetings create, update, delete; the meeting's recordings
  *   (list, get, content: a redirect to a pre-authenticated address, or the bytes, per recording); the account's
  *   OneDrive "Recordings" folder and a file's content (a redirect). Calls need a valid bearer token with the scope.
  * - Graph sendMail (AP-MAIL-02): needs Mail.Send (403 ErrorAccessDenied otherwise), sends as the signed-in account and
@@ -27,6 +28,7 @@ export const MEDIA_ORIGIN = 'https://media.fake-microsoft.invalid';
 export type FakeMsEndpoint =
   | 'token'
   | 'refresh'
+  | 'me'
   | 'meetings.create'
   | 'meetings.update'
   | 'meetings.delete'
@@ -39,7 +41,7 @@ export type FakeMsEndpoint =
 /** A message sendMail accepted, as the fake recorded it (never delivered). */
 export type FakeMsEmail = { from: string; to: string[]; bcc: string[]; cc: string[]; subject: string; contentType: string; content: string; saveToSentItems: unknown };
 export type FakeMsFailure = { status: number; body?: unknown } | 'hang';
-type Grant = { redirectUri: string; challenge: string; requested: string[]; scopes: string[]; email: string; oid: string; tid: string; used: boolean };
+type Grant = { redirectUri: string; challenge: string; requested: string[]; scopes: string[]; email: string; mailbox: boolean; oid: string; tid: string; used: boolean };
 type Meeting = { id: string; owner: string; subject: string; startDateTime: string; endDateTime: string; joinWebUrl: string; deleted: boolean };
 type Recording = { id: string; meetingId: string; createdDateTime: string; endDateTime: string; content: 'redirect' | 'bytes' };
 type DriveFile = { id: string; owner: string; name: string; createdDateTime: string; mimeType: string };
@@ -73,14 +75,19 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
   const recordings: Recording[] = [];
   const files: DriveFile[] = [];
   const emails: FakeMsEmail[] = [];
-  /** Each signed-in account's address, by object id (sendMail sends as it). */
+  /** Each signed-in account's sign-in name, by object id (sendMail sends as it), and whether it has a mailbox. */
   const accounts = new Map<string, string>();
+  const mailboxes = new Set<string>();
   const failures = new Map<FakeMsEndpoint, FakeMsFailure[]>();
   const calls: Array<{ method: string; path: string; endpoint: FakeMsEndpoint | 'authorize' | 'control' | 'other' }> = [];
   const secrets = new Set<string>();
-  /** What the consent page grants; tests change it (another account, another tenant, unticked scopes). */
-  const consent: { email: string; oid: string; tenantId: string; grantedScopes: string[] | null } = {
+  /**
+   * What the consent page grants; tests change it (another account, another tenant, unticked scopes, an account without
+   * a mailbox: no `email` claim, no `mail` in Graph).
+   */
+  const consent: { email: string; mailbox: boolean; oid: string; tenantId: string; grantedScopes: string[] | null } = {
     email: 'teams.organizer@academiapath.example',
+    mailbox: true,
     oid: randomUUID(),
     tenantId: options.tenantId,
     grantedScopes: null,
@@ -129,9 +136,20 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
   /** The token endpoint gives only what the consent page asked for: anything else was never consented to. */
   const consented = (form: URLSearchParams, requested: string[]) => (form.get('scope') ?? '').split(' ').every((scope) => !scope || requested.includes(scope));
   const NOT_CONSENTED = { error: 'invalid_grant', error_description: 'AADSTS65001: The user or administrator has not consented to use the application.' };
-  const idToken = (grant: Pick<Grant, 'email' | 'oid' | 'tid'>) => {
+  const idToken = (grant: Pick<Grant, 'email' | 'mailbox' | 'oid' | 'scopes' | 'tid'>) => {
     const iat = Math.floor(now().getTime() / 1000);
-    const payload = { aud: options.clientId, iss: `https://login.microsoftonline.com/${grant.tid}/v2.0`, iat, nbf: iat, exp: iat + 3600, tid: grant.tid, oid: grant.oid, email: grant.email, preferred_username: grant.email, ver: '2.0' };
+    const payload = {
+      aud: options.clientId,
+      iss: `https://login.microsoftonline.com/${grant.tid}/v2.0`,
+      iat,
+      nbf: iat,
+      exp: iat + 3600,
+      sub: createHash('sha256').update(`${options.clientId}:${grant.oid}`).digest('base64url'),
+      tid: grant.tid,
+      ver: '2.0',
+      ...(grant.scopes.includes('email') && grant.mailbox ? { email: grant.email } : {}),
+      ...(grant.scopes.includes('profile') ? { oid: grant.oid, preferred_username: grant.email, name: 'Teams Organizer' } : {}),
+    };
     const token = `${b64url(JSON.stringify({ alg: 'RS256', kid: 'fake', typ: 'JWT' }))}.${b64url(JSON.stringify(payload))}.${b64url('fake-signature')}`;
     secrets.add(token);
     return token;
@@ -158,8 +176,10 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     const code = `0.fake-code-${random(30)}`;
     secrets.add(code);
     const scopes = consent.grantedScopes ?? requested;
-    grants.set(code, { redirectUri, challenge, requested, scopes, email: consent.email, oid: consent.oid, tid: consent.tenantId, used: false });
+    grants.set(code, { redirectUri, challenge, requested, scopes, email: consent.email, mailbox: consent.mailbox, oid: consent.oid, tid: consent.tenantId, used: false });
     accounts.set(consent.oid, consent.email);
+    if (consent.mailbox) mailboxes.add(consent.oid);
+    else mailboxes.delete(consent.oid);
     const allow = new URL(redirectUri);
     allow.searchParams.set('code', code);
     allow.searchParams.set('state', state);
@@ -235,6 +255,15 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
   async function graph(method: string, segments: string[], url: URL, request: IncomingMessage, response: ServerResponse, entry: (typeof calls)[number]) {
     const who = bearer(request, response);
     if (!who) return;
+    if (segments.length === 1 && segments[0] === 'me' && method === 'GET') {
+      entry.endpoint = 'me';
+      if (injected('me', response)) return;
+      if (!requireScope(who.scopes, MS_SCOPES.user, response)) return;
+      const userPrincipalName = accounts.get(who.oid) ?? null;
+      const user: Record<string, unknown> = { id: who.oid, displayName: 'Teams Organizer', mail: mailboxes.has(who.oid) ? userPrincipalName : null, userPrincipalName };
+      const select = url.searchParams.get('$select')?.split(',') ?? Object.keys(user);
+      return json(response, 200, { '@odata.context': `${GRAPH}v1.0/$metadata#users/$entity`, ...Object.fromEntries(select.map((name) => [name, user[name] ?? null])) });
+    }
     // /me/onlineMeetings[/{id}[/recordings[/{rid}[/content]]]]
     if (segments[0] === 'me' && segments[1] === 'onlineMeetings') {
       const id = segments[2] ? decodeURIComponent(segments[2]) : null;
@@ -435,6 +464,7 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
       failures.clear();
       consent.grantedScopes = null;
       consent.tenantId = options.tenantId;
+      consent.mailbox = true;
     },
     close: () =>
       new Promise<void>((resolve) => {

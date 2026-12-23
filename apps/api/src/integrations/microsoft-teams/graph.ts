@@ -4,7 +4,8 @@
  * - Microsoft identity platform v2.0 (learn.microsoft.com/entra/identity-platform/v2-oauth2-auth-code-flow): the token
  *   endpoint of the configured tenant (authorization code with the PKCE verifier; refresh token, which Microsoft may
  *   rotate). There is no endpoint that revokes one refresh token: disconnecting deletes it here.
- * - Microsoft Graph v1.0, as the connected account (delegated): onlineMeetings create, update and delete
+ * - Microsoft Graph v1.0, as the connected account (delegated): its own id and address (User.Read, when the ID token
+ *   lacks them), onlineMeetings create, update and delete
  *   (OnlineMeetings.ReadWrite), the meeting's recordings (OnlineMeetingRecording.Read.All) and, to find a recording's
  *   file when its content does not redirect, the account's OneDrive "Recordings" folder (Files.Read). Recording content
  *   is never downloaded: only the short-lived pre-authenticated address Microsoft redirects to is read.
@@ -141,29 +142,52 @@ export async function refreshAccessToken(config: MicrosoftTeamsConfig, refreshTo
   return readGrant(status, body);
 }
 
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
+const GUID = /^[0-9a-fA-F-]{36}$/;
+const ISSUER = /^https:\/\/login\.microsoftonline\.com\/([0-9a-fA-F-]{36})\/v2\.0$/;
+
+/** Why an ID token was not accepted (safe to log: no claim value). */
+export type IdTokenProblem = 'missing' | 'malformed' | 'issuer' | 'audience' | 'expired' | 'wrong_tenant';
+export type IdTokenIdentity = { tenantId: string; objectId: string | null; email: string | null };
+
 /**
- * The identity in the ID token from the token endpoint. It came straight from Microsoft over HTTPS in exchange for the
- * client secret, so its signature is not re-checked (OpenID Connect, as for Google); its issuer, audience, expiry and
- * tenant are. `wrongTenant`: a valid token of another tenant than the configured one.
+ * The ID token from the token endpoint. It came straight from Microsoft over HTTPS in exchange for the client secret, so
+ * its signature is not re-checked (OpenID Connect, as for Google); its issuer, audience, expiry and tenant are.
+ * `wrong_tenant`: a valid token of another tenant than the configured one.
+ *
+ * AP-MEET-05: AcademiaPath does not ask for the `profile` scope, so Microsoft leaves out `oid` and `preferred_username`
+ * (its access token reference says the same of `tid`): the tenant is read from the issuer, which always names it, and `tid`
+ * must agree when present; an account detail that is missing here is null and comes from Graph (`readAccount`).
  */
-export function readIdToken(idToken: string | null, config: Pick<MicrosoftTeamsConfig, 'clientId' | 'tenantId'>, now: Date): { email: string; objectId: string; tenantId: string } | 'wrong_tenant' | null {
-  if (!idToken) return null;
+export function readIdToken(idToken: string | null, config: Pick<MicrosoftTeamsConfig, 'clientId' | 'tenantId'>, now: Date): IdTokenIdentity | IdTokenProblem {
+  if (!idToken) return 'missing';
   let claims: unknown;
   try {
     claims = JSON.parse(Buffer.from(idToken.split('.')[1] ?? '', 'base64url').toString('utf8'));
   } catch {
-    return null;
+    return 'malformed';
   }
-  if (!isObject(claims)) return null;
-  const tenantId = text(claims.tid, /^[0-9a-fA-F-]{36}$/)?.toLowerCase();
-  if (!tenantId || claims.iss !== `https://login.microsoftonline.com/${tenantId}/v2.0`) return null;
-  if (claims.aud !== config.clientId) return null;
-  if (typeof claims.exp !== 'number' || claims.exp * 1000 <= now.getTime()) return null;
+  if (!isObject(claims)) return 'malformed';
+  const tenantId = typeof claims.iss === 'string' ? ISSUER.exec(claims.iss)?.[1]?.toLowerCase() : undefined;
+  if (!tenantId || (claims.tid !== undefined && text(claims.tid, GUID)?.toLowerCase() !== tenantId)) return 'issuer';
+  if (claims.aud !== config.clientId) return 'audience';
+  if (typeof claims.exp !== 'number' || claims.exp * 1000 <= now.getTime()) return 'expired';
   if (tenantId !== config.tenantId) return 'wrong_tenant';
-  const email = text(claims.email, /^[^\s@]{1,64}@[^\s@]{1,255}$/) ?? text(claims.preferred_username, /^[^\s@]{1,64}@[^\s@]{1,255}$/);
-  const objectId = text(claims.oid, /^[0-9a-fA-F-]{36}$/)?.toLowerCase();
-  if (!email || !objectId) return null;
-  return { email: email.toLowerCase(), objectId, tenantId };
+  return {
+    tenantId,
+    objectId: text(claims.oid, GUID)?.toLowerCase() ?? null,
+    email: (text(claims.email, EMAIL) ?? text(claims.preferred_username, EMAIL))?.toLowerCase() ?? null,
+  };
+}
+
+/** AP-MEET-05: who the access token belongs to (User.Read): the object id, and the mailbox address or else the sign-in name. */
+export async function readAccount(config: MicrosoftTeamsConfig, token: string): Promise<{ objectId: string; email: string }> {
+  const { status, body } = await call(config, `${config.endpoints.graph}/me?$select=id,mail,userPrincipalName`, { headers: bearer(token) });
+  if (status !== 200) graphFailure(status, body);
+  const objectId = text(body?.id, GUID)?.toLowerCase();
+  const email = (text(body?.mail, EMAIL) ?? text(body?.userPrincipalName, EMAIL))?.toLowerCase();
+  if (!objectId || !email) throw new MicrosoftRequestError('malformed', status);
+  return { objectId, email };
 }
 
 export type OnlineMeeting = { id: string; joinUrl: string };

@@ -249,6 +249,21 @@ describe('Own meeting accounts (AP-MEET-04)', { skip: testServerUrl ? false : 'T
     assert.ok(!row!.scopes.some((scope) => /mail/i.test(scope.replace('email', ''))), 'never Mail.Send');
   });
 
+  it('AP-MEET-05 Teams: the account comes from Graph /me when the ID token does not name it; when /me fails, nothing is connected', async () => {
+    const own = () => raw<{ account_email: string; account_subject: string }>("SELECT account_email, account_subject FROM personal_meeting_accounts WHERE user_id = $1 AND platform = 'microsoft_teams'", [w.userId('instructor')]);
+    await raw("DELETE FROM personal_meeting_accounts WHERE user_id = $1 AND platform = 'microsoft_teams'", [w.userId('instructor')]);
+    w.logs.length = 0;
+    w.ms.failNext('me', { status: 403 });
+    assert.equal(await connectOwn('instructor', 'microsoft_teams', teacherTeams), 'failed');
+    assert.deepEqual(await own(), []);
+    assert.equal(w.logs.filter((line) => line.includes('"step":"identity"')).length, 1);
+    for (const secret of w.ms.secrets) assert.ok(!w.logs.join('\n').includes(secret));
+    const asked = w.ms.count('me');
+    assert.equal(await connectOwn('instructor', 'microsoft_teams', teacherTeams), 'connected');
+    assert.equal(w.ms.count('me'), asked + 1);
+    assert.deepEqual(await own(), [{ account_email: teacherTeams.email, account_subject: teacherTeams.oid }]);
+  });
+
   it('Teams: create, change, cancel and recordings all use the account that hosts the class, also after its token expires', async () => {
     const own = await hosted('microsoft_teams', { title: 'Seminario propio', startsInMinutes: 60, minutes: 60 });
     const shared = await hosted('microsoft_teams', { title: 'Seminario compartido', startsInMinutes: 60, minutes: 60, who: 'admin' });

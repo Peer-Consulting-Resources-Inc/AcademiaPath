@@ -496,8 +496,9 @@ administrator of the institution's Microsoft 365 tenant.
 4. **API permissions** (API permissions › Add a permission › Microsoft Graph › **Delegated**): `openid`, `email`,
    `offline_access`, `User.Read`, `OnlineMeetings.ReadWrite`, `OnlineMeetingRecording.Read.All`, `Files.Read` and
    `Mail.Send` (AP-MAIL-02 notification emails sent as this account; optional: Teams works without it, and it cannot read
-   mail). Nothing else, and no application permissions. Then **Grant admin consent** for the tenant
-   (`OnlineMeetingRecording.Read.All` needs it). To send email from this account, an administrator connects it with
+   mail). Nothing else, and no application permissions. AcademiaPath does not ask for `profile`: it reads the connected
+   account's id and address with `User.Read` when Microsoft's ID token leaves them out (AP-MEET-05). Then **Grant admin
+   consent** for the tenant (`OnlineMeetingRecording.Read.All` needs it). To send email from this account, an administrator connects it with
    Mail.Send allowed and, if Google can send too, chooses Microsoft under Integrations › Email notifications › Send from.
 5. **Client secret** (Certificates & secrets › New client secret): copy its **Value** once into the GitHub secret below
    (never on screen, in a file or in a chat). Note its expiry date: a new secret must be set before then.
