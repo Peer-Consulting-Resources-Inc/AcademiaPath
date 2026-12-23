@@ -398,6 +398,12 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
   async function control(url: URL, request: IncomingMessage, response: ServerResponse) {
     // Which account signs in on the consent page from now on.
     if (url.pathname === '/__fake/consent' && request.method === 'POST') return json(response, 200, Object.assign(consent, JSON.parse(await readBody(request))));
+    // The next request to that endpoint fails with that status (the browser suite's "Teams is not working" case).
+    if (url.pathname === '/__fake/fail' && request.method === 'POST') {
+      const { endpoint, status } = JSON.parse(await readBody(request)) as { endpoint: FakeMsEndpoint; status: number };
+      failures.set(endpoint, [...(failures.get(endpoint) ?? []), { status }]);
+      return json(response, 200, { endpoint, status });
+    }
     if (url.pathname === '/__fake/meetings' && request.method === 'GET') return json(response, 200, { meetings: [...meetings.values()] });
     if (url.pathname === '/__fake/calls' && request.method === 'GET') return json(response, 200, { calls });
     if (url.pathname === '/__fake/emails' && request.method === 'GET') return json(response, 200, { emails: emails.map(({ content: _content, ...email }) => email) });

@@ -1,12 +1,94 @@
-# Demo runbook — the university demo (AP-DEMO-07)
+# Demo runbook
 
-A click-by-click guide to the university demo script's seven use cases on the deployed demo environment, with the
-interface in **Spanish** (English labels in parentheses). Every use case below is rehearsed through the real interface,
-on the production build with the synthetic demo seed and a fake Google, by `e2e/demo-rehearsal.test.ts` (see
-"Rehearsal" at the end). It replaces the AP-DEMO-06 runbook (`docs/demo-runbook-nov-20.md` points here).
+Two scripts on the deployed demo: the **short demo** (a new program, its content and a Teams class) and, below it, the
+**full walkthrough** of the university's seven use cases. Both are rehearsed through the real interface (see "Rehearsal"
+at the end).
 
 **No passwords are in this document.** The demo accounts sign in with credentials held by Sagar Patel (Secret Manager);
 never paste them into slides, chat or screen-shared notes.
+
+## Short demo: a new program, its content and an online class (AP-DEMO-08)
+
+**Address:** <https://academiapath.peer-consulting.com>. If it does not open, use
+<https://academiapath-web-871079669510.us-central1.run.app>: same data and accounts, but sign in again.
+
+Labels are in English with the Spanish ones in parentheses. Use one browser profile (or private window) per account:
+
+| Account | Does | Clicks · page loads |
+| --- | --- | --- |
+| Administrator, `admin@academiapath.example` | Steps 1, 2 and 4: course, people, approval | 27 · 7 |
+| Instructor, `instructor@academiapath.example` | Steps 3 and 5: document, lesson, class | 23 · 5 |
+| Student, `student@academiapath.example` | Step 6: study and join | 7 · 5 |
+
+**Content needs two people.** Whoever submits content cannot approve it, so the instructor submits and the administrator
+approves. The design team account (`reviewer@academiapath.example`) can do step 3 instead of the instructor once it is
+enrolled, but it cannot create classes.
+
+**The day before:** create a class in a course made for testing and open its Join link as a guest. Whether guests wait in
+the lobby is decided by the Microsoft 365 tenant, not by AcademiaPath.
+
+### 10 minutes before
+
+- [ ] Open the address and sign in to the three windows. The first page can be slow after a quiet period. Five failed
+      sign-ins block an email for 15 minutes. Choose **EN** or **ES** in each window.
+- [ ] Administrator › **Integrations** (Integraciones):
+  - **Microsoft Teams** shows **Connected** (Conectado). If it says **Reconnect needed** (Requiere reconexión), click
+    **Connect again** (Volver a conectar) and sign in with the organizer's Microsoft account.
+  - **Live class platform** › **Current platform** (Plataforma actual) is **Microsoft Teams**. If not, choose it ›
+    **Save platform** (Guardar plataforma).
+- [ ] On the laptop: a PDF with selectable text (not a scan), headings and definitions ("X is …"), up to 20 MB.
+- [ ] Also on the laptop: the link of a meeting made by hand in the Teams app, for "If Teams fails".
+- [ ] A program code and a subject code that are not used yet (check **Programs & subjects**, Programas y asignaturas).
+
+### Steps
+
+1. **Administrator: the course.** **Admin overview** (Resumen administrativo) › **New course** (Nuevo curso):
+   - **1. Program** › **Create a new one** (Crear uno nuevo): code and name. **Program type** (Tipo de programa) starts on
+     Academic: choose **Certification** (Certificación).
+   - **2. Subject** (Asignatura): code, title and three **Sections** (Secciones), one per line.
+   - **3. Offering** (Curso ofertado): the term, code and title are suggested. The last term is suggested even if it has
+     ended; that does not affect this demo. **Status**: choose **Published** (Publicado); it starts on Draft.
+   - **Create and open the course** (Crear y abrir el curso).
+2. **Administrator: the people.** **Enrollments** (Matrículas) › **Enroll a user** (Matricular a un usuario): the
+   instructor's email as **Instructor** (Docente), then the student's as **Student** (Estudiante) › **Enroll** each time.
+   Leave this window here.
+3. **Instructor: the content.** Reload **Home** (Inicio) and open the course.
+   - **Upload a document** (Subir un documento): the first section and **Main study document for this section** are
+     already chosen. Title, file › **Upload and extract text** (Subir y extraer texto) › **Open the document** (Abrir el
+     documento).
+   - The study pack is already built. Click **Submit for review** (Enviar a revisión) **twice**: in **Study pack**
+     (Paquete de estudio) and in **Review** (Revisión). The page names who can approve.
+   - Back to the course › first section › **Add content** (Agregar contenido): a title and a text › **Save draft**
+     (Guardar borrador) › open the lesson › **Submit for review**.
+4. **Administrator: the approval.** **Open** (Abrir) › **Waiting for review** (Pendiente de revisión):
+   - The document › **Approve** (Aprobar) **twice**: in **Study pack** and in **Review**.
+   - Back to the course › the lesson › **Approve**.
+5. **Instructor: the class.** **Live classes** (Clases en vivo). Live online, 1 hour and **Create a Microsoft Teams
+   meeting automatically** (Crear una reunión de Microsoft Teams automáticamente) are already set.
+   - Title, and **today's date** (the form starts on tomorrow's).
+   - Start time in **America/Lima**: East Africa Time minus 8 hours, so 19:15 EAT is 11:15 AM. Start within 15
+     minutes, or the student's button does not show yet.
+   - **Visibility** (Visibilidad): **Published** › **Add event** (Agregar evento). Expected: "Event saved. Microsoft
+     Teams meeting created; its link is the classroom link."
+6. **Student.** Reload **Home** and open the course. It has the tabs **Overview**, **Cheat sheet**, **Chapters**, **Mock
+   exam** and **Study assistant** (Resumen, Hoja de repaso, Capítulos, Simulacro de examen, Asistente de estudio).
+   - **Chapters**: open the lesson, then **Start studying** (Empezar a estudiar) on the study pack.
+   - **Live classes** › **Join Microsoft Teams** (Unirse a Microsoft Teams).
+
+### If Teams fails
+
+- **The class is saved but a red message says the Teams meeting was not created:** in that class, **Edit** (Editar) ›
+  untick **Create a Microsoft Teams meeting automatically** › paste the hand-made link in **Virtual classroom link**
+  (Enlace del aula virtual) › **Save changes** (Guardar cambios). A Teams link still shows **Join Microsoft Teams**.
+- **Teams is not connected, or keeps failing:** administrator › **Integrations** › **Live class platform** › **Other
+  (paste the link)** (Otra (pegar el enlace)) › **Save platform**. The instructor reloads **Live classes** and pastes the
+  link in **Meeting link** (Enlace de la reunión). Set the platform back to Microsoft Teams afterwards.
+
+# Full walkthrough: the seven use cases (AP-DEMO-07)
+
+A click-by-click guide to the university demo script, with the interface in **Spanish** (English labels in parentheses).
+It uses Google Meet, which the deployed server is **not** set up for (see "Deployed-demo data"); there, do UC4 as in step 5
+of the short demo.
 
 ## Accounts by role
 
@@ -230,24 +312,6 @@ Students have **no Google accounts**, which is why recordings must be shared by 
    the recipient, course, period, issuer and number.
 5. Show the course page on a phone, or the browser at 390 px wide. It fits the screen without sideways scrolling.
 
-## Update the university demo script to
-
-- UC2: "paste the rows **with the header line `email;given_name;family_name` first**".
-- UC2: "**tick 'Verifiqué la identidad de estos estudiantes…'** (I verified these students' identities…), then **Apply
-  enrollments**".
-- UC3: "type **Text lesson** (**Lección de texto**)".
-- UC3: "**Grade by performance levels** adds the two levels".
-- UC3: "**Apply template** › choose › **Apply**".
-- UC3: the publish message is "Course published. Enrolled students can now open it."
-- UC4: "student (ES) sees 'Unirse a Google Meet' with **'Empieza pronto: ya puedes unirte'**, then **'En vivo
-  ahora'**".
-- UC4: the fallback field is "**Virtual classroom link (optional)**", shown while the automatic Meet is unticked.
-- UC5: "**Submit for review**, then a design-team member or administrator **Approve**s each document".
-- UC5: the recording title is "Recording – <date and time>" in both languages.
-- UC5: **Manage recordings (n/10)**.
-- UC5: the study pack has its own review: **Enviar a revisión** and **Aprobar** in the PDF's **Paquete de estudio** panel
-  (steps 5–6) before students can study it.
-
 ## Fallbacks
 
 - **Google Meet not connected or failing:** paste a Meet link (UC4 step 3). If Meet itself fails, any `https://`
@@ -270,12 +334,14 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 
 ## Deployed-demo data the script still needs
 
-Checked read-only against the seed code and deployment configuration. Nothing was read from the deployed database or
-GCP.
+Checked read-only against the seed code, the deployment configuration and the workflow logs. Nothing was read from the
+deployed database or GCP.
 
-- Term `2026-2` ends December 11, 2026: extend it ("Prepare" step 1).
-- Google Meet: the Google OAuth client and Meet token key on the API (`infra/README.md` checklist), plus the organizer
-  account connected. Whether they are set on the deployed API is not verified.
+- Term `2026-2` ends December 11, 2026, so no seeded term covers later dates: extend it ("Prepare" step 1). The short
+  demo works without that; the at-risk report and the overview's current term do not.
+- Live classes: the deployment of December 23, 2026 reported the Microsoft Teams secrets set and the Google Meet secrets
+  not set. Whether an administrator has connected the Microsoft account and chosen Teams is shown only in
+  **Integraciones** (the short demo's 10-minute check).
 - Recordings shared "anyone with the link" in the organizer's Drive.
 - The shared rubric template: the seed creates none.
 - Today's communication items in `ITIL4-F-2026-2-A`. The seed provides older announcements, events, a forum, groups
@@ -290,17 +356,21 @@ GCP.
 
 ## Rehearsal (automated)
 
+`e2e/demo-new-program.test.ts` runs the short demo in English and in Spanish (there the design team does step 3) with a fake
+Microsoft and no term covering today. It checks the click and page-load counts above, that nobody approves their own
+content, that the student sees nothing unapproved, and both answers to "If Teams fails".
+
 `e2e/demo-rehearsal.test.ts` runs ENV and UC1–UC7 in Spanish on a disposable database with the synthetic seed and a
 fake Google. It covers connect → automatic Meet → recording imported → student notified, the PDF's study pack reviewed,
 approved, started from the course home and shown in **Lo que sigue**, the staff insights, the audit entries of its own
 approvals, publication and grade release, a certificate and its verification page, and the course page at 390 px.
 
 ```bash
-E2E_PG_ADMIN_URL=postgresql://postgres@127.0.0.1:5432/postgres bash e2e/run.sh test e2e/demo-rehearsal.test.ts
+E2E_PG_ADMIN_URL=postgresql://postgres@127.0.0.1:5432/postgres bash e2e/run.sh test e2e/demo-new-program.test.ts e2e/demo-rehearsal.test.ts
 ```
 
-- `DEMO_REHEARSAL_REPORT=<file.json>` writes a timing report.
+- `DEMO_REHEARSAL_REPORT=<file.json>` writes a timing report (full walkthrough).
 - `DEMO_REHEARSAL_SHOTS=<directory>` saves screenshots.
 
-It also runs in the full browser suite and the pull-request **Quality gates**. It proves the flow on synthetic data; it
-is not a check of the deployed environment and does not replace manual QA.
+Both also run in the full browser suite and the pull-request **Quality gates**. They prove the flow on synthetic data;
+they are not a check of the deployed environment and do not replace manual QA.
