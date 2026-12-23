@@ -9,9 +9,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import { loadConfig } from '../../src/config.js';
+import { webBase } from '../../src/messaging/email/send.js';
 import { readIdToken } from '../../src/integrations/microsoft-teams/graph.js';
 import { matchRecordingFile } from '../../src/integrations/microsoft-teams/recordings.js';
-import { createWorld, expectProblem, expectStatus, WEB_ORIGIN, type World } from '../helpers/authz.js';
+import { COOKIE, createWorld, expectProblem, expectStatus, WEB_ORIGIN, type World } from '../helpers/authz.js';
 import { testServerUrl } from '../helpers/database.js';
 import { MEDIA_ORIGIN, MS_SCOPES } from '../helpers/fake-microsoft.js';
 import { connectGoogle, connectTeams, liveClass, teamsResult, teamsWorld, visitAs, type TeamsWorld } from '../helpers/microsoft-teams.js';
@@ -135,6 +136,30 @@ describe('Microsoft Teams and the live-class platform (AP-MEET-03)', { skip: tes
     expectProblem(await w.call('admin', 'POST', '/integrations/microsoft-teams/connect', { csrf: null }), 403, 'CSRF_TOKEN_INVALID');
     expectProblem(await w.call('admin', 'PUT', '/integrations/live-class-platform', { payload: { platform: 'zoom' }, csrf: null }), 403, 'CSRF_TOKEN_INVALID');
     expectStatus(await w.call('admin', 'PUT', '/integrations/live-class-platform', { payload: { platform: 'webex' } }), 400);
+  });
+
+  it('AP-OPS-09: on a custom domain, Teams and Google come back to that domain, and email links use it', async () => {
+    const custom = 'https://lms.example.edu';
+    const APP_ORIGINS = `${custom},${WEB_ORIGIN}`;
+    const both = await teamsWorld({ env: { APP_ORIGINS } });
+    try {
+      const { token, csrfToken } = both.sessionOf('admin');
+      for (const platform of ['microsoft-teams', 'google-meet'] as const) {
+        const callback = `/api/v1/integrations/${platform}/callback`;
+        const shown = await both.ok<{ redirectUris: string[] }>('admin', 'GET', `/integrations/${platform}`, 200);
+        assert.deepEqual(shown.redirectUris, [`${custom}${callback}`, `${WEB_ORIGIN}${callback}`], 'the page lists both to register');
+        const connect = (origin: string) =>
+          both.app.inject({ method: 'POST', url: `/api/v1/integrations/${platform}/connect`, headers: { origin, 'x-csrf-token': csrfToken }, cookies: { [COOKIE]: token } });
+        for (const origin of [custom, WEB_ORIGIN]) {
+          const { authorizationUrl } = expectStatus(await connect(origin), 200) as { authorizationUrl: string };
+          assert.equal(new URL(authorizationUrl).searchParams.get('redirect_uri'), `${origin}${callback}`);
+        }
+        expectProblem(await connect('https://other.example.edu'), 403, 'ORIGIN_NOT_ALLOWED');
+      }
+      assert.equal(webBase({ config: loadConfig({ NODE_ENV: 'test', APP_ORIGINS }) }), custom);
+    } finally {
+      await both.stop();
+    }
   });
 
   it('connecting asks for the code with PKCE (S256), the exact scopes and redirect URI on the configured tenant', async () => {

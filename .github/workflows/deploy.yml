@@ -14,6 +14,9 @@ name: Deploy to Cloud Run (demo)
 # Optional GitHub secrets: MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET and MICROSOFT_TENANT_ID (AP-MEET-03
 # Microsoft Teams; all three or none, and MEET_TOKEN_KEY too, which seals Microsoft's tokens as well). Without them the
 # API gets none of them and Teams shows "Not set up". See infra/README.md.
+# Optional GitHub variable: PUBLIC_WEB_ORIGINS (AP-OPS-09; not a secret): the custom domains of the web app, at most 5
+# https origins separated by commas (https://lms.example.edu). The first is the address used in email links. Without it
+# the API accepts the web service's own run.app URLs only. See infra/README.md.
 # Required in Secret Manager: academiapath-db-url (DATABASE_URL through the Cloud SQL socket).
 
 on:
@@ -44,6 +47,37 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the optional custom web domains
+        env:
+          PUBLIC_WEB_ORIGINS: ${{ vars.PUBLIC_WEB_ORIGINS }}
+        run: |
+          # AP-OPS-09: https:// and a lowercase domain name only, so the API compares exact browser origins and the values
+          # are safe in its environment list. Checked before anything is built, migrated or deployed.
+          origin='^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])$'
+          CUSTOM_ORIGINS=""
+          if [ -n "$PUBLIC_WEB_ORIGINS" ]; then
+            mapfile -t -d ',' entries < <(printf '%s,' "$PUBLIC_WEB_ORIGINS")
+            if [ "${#entries[@]}" -gt 5 ]; then
+              echo "::error::The PUBLIC_WEB_ORIGINS variable must list at most 5 origins; it lists ${#entries[@]}."
+              exit 1
+            fi
+            for index in "${!entries[@]}"; do
+              entry="${entries[$index]}"
+              # Spaces around an entry are ignored.
+              entry="${entry#"${entry%%[![:space:]]*}"}"
+              entry="${entry%"${entry##*[![:space:]]}"}"
+              if ! [[ "$entry" =~ $origin ]]; then
+                echo "::error::Origin $((index + 1)) in the PUBLIC_WEB_ORIGINS variable is not valid. Write each one as https:// and the lowercase domain name only (https://lms.example.edu), separated by commas: no http, path, final slash, port, query or wildcard."
+                exit 1
+              fi
+              CUSTOM_ORIGINS="${CUSTOM_ORIGINS:+${CUSTOM_ORIGINS},}${entry}"
+            done
+            echo "Custom web domains: ${CUSTOM_ORIGINS}"
+          else
+            echo "PUBLIC_WEB_ORIGINS is not set: the API accepts the web service's own URLs only."
+          fi
+          echo "CUSTOM_ORIGINS=${CUSTOM_ORIGINS}" >> "$GITHUB_ENV"
 
       - uses: google-github-actions/auth@v2
         with:
@@ -90,12 +124,13 @@ jobs:
             --labels=app=academiapath \
             --execute-now --wait
 
-      - name: Allowed browser origins (every URL of the web service)
+      - name: Allowed browser origins (custom domains and every URL of the web service)
         run: |
           # Cloud Run serves the web app at its deterministic URL and at its default *.a.run.app URL; browsers sign in
-          # from either, so the API accepts exactly the URLs the web service reports (no wildcards). See infra/web-origins.sh.
+          # from either, so the API accepts exactly the URLs the web service reports (no wildcards), after the custom domains
+          # checked above: the first origin is the public address in email links. See infra/web-origins.sh.
           SERVICE_JSON="$(gcloud run services describe "$WEB_SERVICE" --region="$REGION" --format=json 2>/dev/null || true)"
-          APP_ORIGINS="$(printf '%s' "$SERVICE_JSON" | bash infra/web-origins.sh "$WEB_URL")"
+          APP_ORIGINS="$(printf '%s' "$SERVICE_JSON" | bash infra/web-origins.sh "$WEB_URL" "$CUSTOM_ORIGINS")"
           echo "APP_ORIGINS=${APP_ORIGINS}" >> "$GITHUB_ENV"
           echo "API accepts browser requests from: ${APP_ORIGINS}"
 
