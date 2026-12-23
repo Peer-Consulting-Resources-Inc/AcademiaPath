@@ -40,6 +40,26 @@ Environment variables for each service, and where each value comes from, are lis
 
 A full run takes about 5 minutes. The first one succeeded on November 10, 2026 (commit `98996d1`).
 
+## Custom domains (AP-OPS-09)
+
+The API accepts browser requests only from the web service's own run.app URLs and from the domains listed here. On any
+other domain the site loads, but sign-in fails.
+
+1. Map the domain to `academiapath-web` and wait until its certificate is active.
+2. Set the repository **variable** `PUBLIC_WEB_ORIGINS` (not a secret): `https://` and the domain name only, at most 5
+   separated by commas. The first one is the address in email links. A value with a path, a final slash, a port or a
+   wildcard fails the deployment before anything changes.
+   ```bash
+   gh variable set PUBLIC_WEB_ORIGINS --repo Peer-Consulting-Resources-Inc/AcademiaPath --body "https://lms.example.edu"
+   ```
+3. Register the domain's redirect URIs, next to the run.app ones (Administration › Integrations lists the exact ones):
+   - Microsoft (Entra app registration › Authentication › Web): `https://lms.example.edu/api/v1/integrations/microsoft-teams/callback`
+   - Google (OAuth client › Authorized redirect URIs): `https://lms.example.edu/api/v1/integrations/google-meet/callback`
+4. Deploy (the next merge, or **Run workflow**), then sign in on the domain.
+
+People sign in on each address separately. Behind an external Application Load Balancer, `CLIENT_IP_PROXY_HOPS` changes
+too (see "Client addresses (AP-SEC-06)").
+
 ## One-time setup (already done)
 
 Keep these steps for a new environment, such as a university's own project.

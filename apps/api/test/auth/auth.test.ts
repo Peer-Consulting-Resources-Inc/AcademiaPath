@@ -561,6 +561,35 @@ describe('authentication API (PostgreSQL)', { skip: testServerUrl ? false : 'TES
     }
   });
 
+  it('AP-OPS-09: browsers on a listed custom domain sign in through the proxy; other domains are refused', async () => {
+    const custom = 'https://lms.example.edu';
+    const prodApp = cloudApp(`${custom},${CLOUD_WEB.deterministic},${CLOUD_WEB.default}`);
+    try {
+      const { user, email } = await createAccount();
+      for (const origin of [custom, CLOUD_WEB.deterministic]) {
+        const res = await login(prodApp, email, PASSWORD, { headers: proxied(origin) });
+        assert.equal(res.statusCode, 200, `${origin}: ${res.body}`);
+        const cookie = res.cookies.find((c) => c.name === PROD_COOKIE);
+        assert.ok(cookie, origin);
+        assert.equal(cookie.domain, undefined, 'the browser keeps it for the domain it signed in on');
+        const cookies = { [PROD_COOKIE]: cookie.value };
+        const signedIn = await prodApp.inject({ method: 'GET', url: URLS.me, headers: noOrigin(proxied(origin)), cookies });
+        assert.equal(signedIn.json().user.id, user.id);
+        // A write needs the listed origin and the CSRF token, as on the other URLs.
+        expectError(await prodApp.inject({ method: 'POST', url: URLS.logout, headers: proxied(origin), cookies }), 403, 'CSRF_TOKEN_INVALID');
+        const out = await prodApp.inject({ method: 'POST', url: URLS.logout, headers: { ...proxied(origin), 'x-csrf-token': res.json().csrfToken as string }, cookies });
+        assert.equal(out.statusCode, 204, out.body);
+      }
+      for (const origin of ['https://other.example.edu', 'https://example.edu', 'https://x.lms.example.edu', 'http://lms.example.edu', 'https://lms.example.edu:8443', 'https://lms.example.edu.evil.example']) {
+        const refused = await login(prodApp, email, PASSWORD, { headers: proxied(origin) });
+        expectError(refused, 403, 'ORIGIN_NOT_ALLOWED');
+        assert.equal(refused.cookies.length, 0, origin);
+      }
+    } finally {
+      await prodApp.close();
+    }
+  });
+
   it('Cloud Run: untrusted origins stay refused, whatever the proxy headers say', async () => {
     const prodApp = cloudApp(`${CLOUD_WEB.deterministic},${CLOUD_WEB.default}`);
     try {
