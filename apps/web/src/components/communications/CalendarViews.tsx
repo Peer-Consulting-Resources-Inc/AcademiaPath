@@ -189,6 +189,8 @@ export function Agenda({
 // AP-045 hybrid teaching sessions: course events with a session number, a delivery mode, units and links
 
 const SESSION_MODES: TeachingSessionMode[] = ['live_online', 'asynchronous', 'presentation'];
+/** AP-UX-01: how long a class or event lasts, in minutes; any other length is entered as an end date and time. */
+const DURATIONS = [30, 45, 60, 90, 120];
 type SessionView = NonNullable<CalendarEvent['session']>;
 
 function SessionBadges({ session }: { session: SessionView }) {
@@ -333,7 +335,7 @@ const PLAN_PAST_DAYS = 180;
 const PLAN_FUTURE_DAYS = 219;
 
 /** The course's teaching sessions in number order, with their units (one calendar request over a wide window). */
-function SessionPlan({ courseId, version, staff }: { courseId: string; version: number; staff: boolean }) {
+function SessionPlan({ courseId, version, staff, onLastNumber }: { courseId: string; version: number; staff: boolean; onLastNumber: (number: number) => void }) {
   const { t, locale } = useLocale();
   const c = t.communications.calendar;
   const s = c.session;
@@ -350,6 +352,11 @@ function SessionPlan({ courseId, version, staff }: { courseId: string; version: 
     state.status === 'ready'
       ? state.data.events.filter((event) => event.session).sort((a, b) => a.session!.number - b.session!.number || a.startsAt.localeCompare(b.startsAt))
       : [];
+  const ready = state.status === 'ready';
+  const last = sessions.at(-1)?.session?.number ?? 0;
+  useEffect(() => {
+    if (ready) onLastNumber(last);
+  }, [ready, last, onLastNumber]);
   return (
     <Card as="section" aria-labelledby="session-plan-heading" className="space-y-3" data-session-plan={sessions.length}>
       <h2 id="session-plan-heading" className="font-semibold text-brand-600">
@@ -576,6 +583,8 @@ export function EventCalendar({ target, staff, canManage }: { target: EventTarge
   );
   const { state, load } = useLoader<Calendar>(fetcher);
   const [version, setVersion] = useState(0);
+  // The course's highest class number, so the form can suggest the next one (null until the plan is loaded).
+  const [lastNumber, setLastNumber] = useState<number | null>(null);
   const reload = () => {
     void load();
     setVersion((value) => value + 1);
@@ -583,7 +592,15 @@ export function EventCalendar({ target, staff, canManage }: { target: EventTarge
   const prefix = courseId ? 'course' : 'institution';
   return (
     <div className="space-y-6">
-      {canManage ? <EventForm prefix={prefix} target={target} onSaved={reload} /> : staff ? <Alert tone="info">{c.manage.readOnly}</Alert> : null}
+      {canManage ? (
+        <EventForm
+          prefix={prefix}
+          target={target}
+          defaultZone={state.status === 'ready' ? state.data.timeZone : undefined}
+          nextNumber={lastNumber === null ? undefined : Math.min(lastNumber + 1, 999)}
+          onSaved={reload}
+        />
+      ) : staff ? <Alert tone="info">{c.manage.readOnly}</Alert> : null}
       <Card as="section" aria-labelledby={`${prefix}-calendar-heading`} className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h2 id={`${prefix}-calendar-heading`} className="font-semibold text-brand-600">
@@ -618,7 +635,7 @@ export function EventCalendar({ target, staff, canManage }: { target: EventTarge
           </>
         )}
       </Card>
-      {courseId ? <SessionPlan courseId={courseId} version={version} staff={staff} /> : null}
+      {courseId ? <SessionPlan courseId={courseId} version={version} staff={staff} onLastNumber={setLastNumber} /> : null}
     </div>
   );
 }
@@ -918,68 +935,101 @@ function RecordingForm({
   );
 }
 
-/** Create (no `event`) or edit an event. Times are wall-clock values in the chosen zone, sent with explicit offsets. */
+/**
+ * Create (no `event`) or edit an event. Times are wall-clock values in the chosen zone, sent with explicit offsets.
+ * AP-UX-01: a new course event is a live online class unless another type is chosen; the end follows from the start and
+ * the duration; the number, the time zone and the automatic meeting come filled in.
+ */
 function EventForm({
   prefix,
   target,
   event,
+  defaultZone = DEFAULT_TIME_ZONE,
+  nextNumber,
   onSaved,
   onClose,
 }: {
   prefix: string;
   target: EventTarget;
   event?: CalendarEvent;
+  defaultZone?: string;
+  nextNumber?: number;
   onSaved: (keepOpen?: boolean) => void;
   onClose?: () => void;
 }) {
   const { t, locale } = useLocale();
   const m = t.communications.calendar.manage;
   const { run, pending, result } = useCsrfAction();
-  const initialZone = event?.timeZone ?? DEFAULT_TIME_ZONE;
-  const startWall = event && !event.allDay ? instantToWall(event.startsAt, initialZone) : null;
-  const endWall = event && !event.allDay ? instantToWall(event.endsAt, initialZone) : null;
+  // The course's time zone until another one is chosen.
+  const [chosenZone, setChosenZone] = useState<string | null>(event?.timeZone ?? null);
+  const zone = chosenZone ?? defaultZone;
+  const startWall = event && !event.allDay ? instantToWall(event.startsAt, event.timeZone) : null;
+  const endWall = event && !event.allDay ? instantToWall(event.endsAt, event.timeZone) : null;
   const defaultDate = addDays(todayIn(DEFAULT_TIME_ZONE), 1);
   const [title, setTitle] = useState(event?.title ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
   const [allDay, setAllDay] = useState(event?.allDay ?? false);
   const [startDate, setStartDate] = useState(event?.startDate ?? startWall?.date ?? defaultDate);
   const [startTime, setStartTime] = useState(startWall?.time ?? '19:00');
+  const lasts = event && !event.allDay ? (Date.parse(event.endsAt) - Date.parse(event.startsAt)) / 60_000 : 60;
+  const [duration, setDuration] = useState<number | 'custom'>(DURATIONS.includes(lasts) ? lasts : 'custom');
+  // Used for all-day events and for a custom end.
   const [endDate, setEndDate] = useState(event?.endDate ?? endWall?.date ?? defaultDate);
   const [endTime, setEndTime] = useState(endWall?.time ?? '20:00');
-  const [zone, setZone] = useState(initialZone);
   const [status, setStatus] = useState<'hidden' | 'published'>(event?.status === 'published' ? 'published' : 'hidden');
   const [error, setError] = useLocalizedState<string | null>(null);
   const zones = TIME_ZONES.includes(zone) ? TIME_ZONES : [zone, ...TIME_ZONES];
-  // AP-045: optional teaching session details (course events only).
+  const customEnd = !allDay && duration === 'custom';
+  /** When it ends, or null while a date or time is missing. */
+  const endsAtFor = (): string | null => {
+    if (!startDate || !startTime) return null;
+    if (duration === 'custom') return endDate && endTime ? wallTimeToInstant(endDate, endTime, zone) : null;
+    return new Date(Date.parse(wallTimeToInstant(startDate, startTime, zone)) + duration * 60_000).toISOString();
+  };
+  const chooseDuration = (value: string) => {
+    if (value !== 'custom') return setDuration(Number(value));
+    // Start from the end the chosen duration gave.
+    const end = endsAtFor();
+    if (end) {
+      const wall = instantToWall(end, zone);
+      setEndDate(wall.date);
+      setEndTime(wall.time);
+    }
+    setDuration('custom');
+  };
+  // AP-045: teaching session details (course events only).
   const sf = t.communications.calendar.session.form;
   const sessionModes = t.communications.calendar.session.modes;
   const courseId = target.kind === 'course' ? target.courseId : null;
-  const [isSession, setIsSession] = useState(Boolean(event?.session));
-  const [sessionNumber, setSessionNumber] = useState(event?.session ? String(event.session.number) : '');
-  const [mode, setMode] = useState<TeachingSessionMode>(event?.session?.deliveryMode ?? 'live_online');
+  const [kind, setKind] = useState<TeachingSessionMode | 'event'>(event ? (event.session?.deliveryMode ?? 'event') : courseId ? 'live_online' : 'event');
+  const isSession = kind !== 'event';
+  const mode: TeachingSessionMode = kind === 'event' ? 'live_online' : kind;
+  // The next class number until another one is entered.
+  const [enteredNumber, setSessionNumber] = useState<string | null>(event?.session ? String(event.session.number) : null);
+  const sessionNumber = enteredNumber ?? (nextNumber ? String(nextNumber) : '');
   const [joinUrl, setJoinUrl] = useState(event?.session?.joinUrl ?? '');
   const [unitIds, setUnitIds] = useState<string[]>(event?.session?.units.map((unit) => unit.id) ?? []);
   const [activityId, setActivityId] = useState(event?.session?.activity?.id ?? '');
   const options = useSessionOptions(courseId, isSession);
-  // AP-MEET-02: "Create Google Meet automatically" for live online sessions without a Meet yet.
+  // AP-MEET-02, AP-MEET-03: the platform's meeting is created with the class unless this is unticked; a class that
+  // already has a link typed by hand keeps it unless this is ticked.
+  const [autoMeeting, setAutoMeeting] = useState(!event?.session?.joinUrl);
   const meetStatus = useMeetAvailability(Boolean(courseId));
-  const [autoMeet, setAutoMeet] = useState(false);
   const [meetError, setMeetError] = useState<{ failure: unknown; teams: boolean } | null>(null);
   // AP-MEET-03: the class's platform (the one it was created with, else the administrator's setting).
   const setting = useLivePlatform(Boolean(courseId));
   const platform: LivePlatform = event?.session?.platform ?? (event?.session?.googleMeet ? 'google_meet' : null) ?? setting ?? 'google_meet';
   const meetOffered = Boolean(courseId) && isSession && mode === 'live_online' && platform === 'google_meet' && !event?.session?.googleMeet && meetStatus !== null;
-  const useMeet = meetOffered && autoMeet && meetStatus === 'connected';
+  const useMeet = meetOffered && autoMeeting && meetStatus === 'connected';
   const teamsStatus = useTeamsAvailability(Boolean(courseId) && platform === 'microsoft_teams');
-  const [autoTeams, setAutoTeams] = useState(true);
   const teamsOffered = Boolean(courseId) && isSession && mode === 'live_online' && platform === 'microsoft_teams' && !event?.session?.teamsMeeting && teamsStatus !== null;
-  const useTeams = teamsOffered && autoTeams && teamsStatus === 'connected';
+  const useTeams = teamsOffered && autoMeeting && teamsStatus === 'connected';
   // AP-MEET-04: the account that hosts the class, and whether it already hosts another one at that time.
   const linkOnly = Boolean(event?.session?.linkOnly);
   const hasMeeting = isSession && mode === 'live_online' && !linkOnly && Boolean(event?.session?.googleMeet || event?.session?.teamsMeeting);
-  const hosting = (useMeet || useTeams || hasMeeting) && event?.status !== 'cancelled' && !allDay && Boolean(startDate && startTime && endDate && endTime) && Boolean(event || title.trim());
+  const hosting = (useMeet || useTeams || hasMeeting) && event?.status !== 'cancelled' && !allDay && Boolean(endsAtFor()) && Boolean(event || title.trim());
   const hostedFrom = hosting ? wallTimeToInstant(startDate, startTime, zone) : '';
-  const hostedUntil = hosting ? wallTimeToInstant(endDate, endTime, zone) : '';
+  const hostedUntil = (hosting && endsAtFor()) || '';
   const joinLabel = platform === 'zoom' ? sf.joinUrlZoom : platform === 'other' ? sf.joinUrlOther : sf.joinUrl;
   const joinHint = platform === 'zoom' || platform === 'other' ? sf.joinUrlPlatformHint : sf.joinUrlHint;
   const sessionField = (): CalendarEventInput['session'] | 'invalid-number' | 'invalid-url' | undefined => {
@@ -1000,17 +1050,17 @@ function EventForm({
 
   const submit = async () => {
     if (!title.trim()) return setError((m) => m.communications.calendar.manage.titleRequired);
-    if (!startDate || !endDate || (!allDay && (!startTime || !endTime))) return setError((m) => m.communications.calendar.manage.datesRequired);
+    const endsAt = allDay ? null : endsAtFor();
+    if (allDay ? !startDate || !endDate : !endsAt) return setError((m) => m.communications.calendar.manage.datesRequired);
     const session = sessionField();
     if (session === 'invalid-number') return setError((m) => m.communications.calendar.session.form.numberRange);
     if (session === 'invalid-url') return setError((m) => m.communications.calendar.session.form.joinUrlInvalid);
     let body: CalendarEventInput;
-    if (allDay) {
+    if (!endsAt) {
       if (endDate < startDate) return setError((m) => m.communications.calendar.manage.endBeforeStart);
       body = { title: title.trim(), description: description.trim() || null, allDay: true, startDate, endDate, timeZone: zone, status };
     } else {
       const startsAt = wallTimeToInstant(startDate, startTime, zone);
-      const endsAt = wallTimeToInstant(endDate, endTime, zone);
       if (Date.parse(endsAt) <= Date.parse(startsAt)) return setError((m) => m.communications.calendar.manage.endBeforeStart);
       body = { title: title.trim(), description: description.trim() || null, allDay: false, startsAt, endsAt, timeZone: zone, status };
     }
@@ -1061,22 +1111,34 @@ function EventForm({
       }}
     >
       <TextField id={`${prefix}-event-title`} label={m.title} maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
-      <div>
-        <label htmlFor={`${prefix}-event-description`} className="block text-sm font-medium text-slate-800">
-          {m.description}
-        </label>
-        <textarea id={`${prefix}-event-description`} rows={3} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} className={textareaClasses} />
-      </div>
-      <label className="flex items-center gap-2 text-sm text-slate-800">
-        <input id={`${prefix}-event-all-day`} type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
-        {m.allDay}
-      </label>
+      {courseId ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <SelectField
+            id={`${prefix}-event-kind`}
+            label={sf.kind}
+            value={kind}
+            onChange={(e) => setKind(e.target.value as TeachingSessionMode | 'event')}
+            options={[...SESSION_MODES.map((value) => ({ value, label: sessionModes[value] })), { value: 'event', label: sf.otherEvent }]}
+          />
+          {isSession ? <TextField id={`${prefix}-session-number`} inputMode="numeric" label={sf.number} maxLength={3} value={sessionNumber} suggested={!event} onChange={(e) => setSessionNumber(e.target.value)} /> : null}
+        </div>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField id={`${prefix}-event-start-date`} type="date" label={m.startDate} value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-        {!allDay ? <TextField id={`${prefix}-event-start-time`} type="time" label={m.startTime} value={startTime} onChange={(e) => setStartTime(e.target.value)} /> : <span className="hidden sm:block" />}
-        <TextField id={`${prefix}-event-end-date`} type="date" label={m.endDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-        {!allDay ? <TextField id={`${prefix}-event-end-time`} type="time" label={m.endTime} value={endTime} onChange={(e) => setEndTime(e.target.value)} /> : <span className="hidden sm:block" />}
-        <SelectField id={`${prefix}-event-zone`} label={m.timeZone} value={zone} onChange={(e) => setZone(e.target.value)} options={zones.map((z) => ({ value: z, label: z }))} />
+        {!allDay ? <TextField id={`${prefix}-event-start-time`} type="time" label={m.startTime} value={startTime} onChange={(e) => setStartTime(e.target.value)} /> : null}
+        {!allDay ? (
+          <SelectField
+            id={`${prefix}-event-duration`}
+            label={m.duration}
+            value={String(duration)}
+            onChange={(e) => chooseDuration(e.target.value)}
+            options={[...DURATIONS.map((minutes) => ({ value: String(minutes), label: m.minutes(minutes) })), { value: 'custom', label: m.customEnd }]}
+            className={customEnd ? 'sm:col-span-2' : undefined}
+          />
+        ) : null}
+        {allDay || customEnd ? <TextField id={`${prefix}-event-end-date`} type="date" label={m.endDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} /> : null}
+        {customEnd ? <TextField id={`${prefix}-event-end-time`} type="time" label={m.endTime} value={endTime} onChange={(e) => setEndTime(e.target.value)} /> : null}
+        <SelectField id={`${prefix}-event-zone`} label={m.timeZone} value={zone} onChange={(e) => setChosenZone(e.target.value)} options={zones.map((z) => ({ value: z, label: z }))} />
         <SelectField
           id={`${prefix}-event-status`}
           label={m.visibility}
@@ -1088,113 +1150,105 @@ function EventForm({
           ]}
         />
       </div>
-      {courseId ? (
+      <label className="flex items-center gap-2 text-sm text-slate-800">
+        <input id={`${prefix}-event-all-day`} type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
+        {m.allDay}
+      </label>
+      <div>
+        <label htmlFor={`${prefix}-event-description`} className="block text-sm font-medium text-slate-800">
+          {m.description}
+        </label>
+        <textarea id={`${prefix}-event-description`} rows={2} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} className={textareaClasses} />
+      </div>
+      {isSession ? (
         <fieldset className="space-y-3 rounded-lg border border-slate-200 p-3" data-session-form>
           <legend className="px-1 text-sm font-semibold text-slate-800">{sf.heading}</legend>
-          <label className="flex items-center gap-2 text-sm text-slate-800">
-            <input id={`${prefix}-session-toggle`} type="checkbox" checked={isSession} onChange={(e) => setIsSession(e.target.checked)} />
-            {sf.toggle}
-          </label>
-          {isSession ? (
-            <>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <TextField id={`${prefix}-session-number`} inputMode="numeric" label={sf.number} maxLength={3} value={sessionNumber} onChange={(e) => setSessionNumber(e.target.value)} />
-                <SelectField
-                  id={`${prefix}-session-mode`}
-                  label={sf.mode}
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value as TeachingSessionMode)}
-                  options={SESSION_MODES.map((value) => ({ value, label: sessionModes[value] }))}
+          {meetOffered && meetStatus ? (
+            <div className="space-y-1" data-auto-meet={meetStatus}>
+              <label className="flex items-center gap-2 text-sm text-slate-800">
+                <input
+                  id={`${prefix}-session-auto-meet`}
+                  type="checkbox"
+                  checked={useMeet}
+                  disabled={meetStatus !== 'connected'}
+                  aria-describedby={`${prefix}-session-auto-meet-hint`}
+                  onChange={(e) => setAutoMeeting(e.target.checked)}
                 />
-              </div>
-              {meetOffered && meetStatus ? (
-                <div className="space-y-1" data-auto-meet={meetStatus}>
-                  <label className="flex items-center gap-2 text-sm text-slate-800">
-                    <input
-                      id={`${prefix}-session-auto-meet`}
-                      type="checkbox"
-                      checked={useMeet}
-                      disabled={meetStatus !== 'connected'}
-                      aria-describedby={`${prefix}-session-auto-meet-hint`}
-                      onChange={(e) => setAutoMeet(e.target.checked)}
-                    />
-                    {sf.autoMeet}
-                  </label>
-                  <p id={`${prefix}-session-auto-meet-hint`} className="text-xs text-slate-500">
-                    {meetStatus === 'connected' ? sf.autoMeetHint : sf.autoMeetUnavailable[meetStatus]}
-                  </p>
-                </div>
-              ) : null}
-              {teamsOffered && teamsStatus ? (
-                <div className="space-y-1" data-auto-teams={teamsStatus}>
-                  <label className="flex items-center gap-2 text-sm text-slate-800">
-                    <input
-                      id={`${prefix}-session-auto-teams`}
-                      type="checkbox"
-                      checked={useTeams}
-                      disabled={teamsStatus !== 'connected'}
-                      aria-describedby={`${prefix}-session-auto-teams-hint`}
-                      onChange={(e) => setAutoTeams(e.target.checked)}
-                    />
-                    {sf.autoTeams}
-                  </label>
-                  <p id={`${prefix}-session-auto-teams-hint`} className="text-xs text-slate-500">
-                    {teamsStatus === 'connected' ? sf.autoTeamsHint : sf.autoTeamsUnavailable[teamsStatus]}
-                  </p>
-                </div>
-              ) : null}
-              {mode === 'asynchronous' ? (
-                <p className="text-sm text-slate-600">{sf.asyncNote}</p>
-              ) : useMeet || useTeams ? null : (
-                <TextField id={`${prefix}-session-join`} inputMode="url" label={joinLabel} hint={joinHint} maxLength={2000} value={joinUrl} onChange={(e) => setJoinUrl(e.target.value)} />
-              )}
-              {linkOnly ? <p className="text-xs text-slate-500">{t.meetingAccount.form.linkOnly}</p> : null}
-              {event?.session?.googleMeet && !linkOnly ? <p className="text-xs text-slate-500">{sf.meetManaged}</p> : null}
-              {event?.session?.teamsMeeting && !linkOnly ? <p className="text-xs text-slate-500">{sf.teamsManaged}</p> : null}
-              {setting !== null || event?.session?.platform ? (
-                <p className="text-xs text-slate-500" data-live-platform={platform}>
-                  {sf.platformLabel}: {sf.platformNames[platform]}
-                </p>
-              ) : null}
-              {hosting && Date.parse(hostedUntil) > Date.parse(hostedFrom) ? <HostNotice startsAt={hostedFrom} endsAt={hostedUntil} eventId={event?.id} /> : null}
-              {options.status === 'ready' ? (
-                <>
-                  <fieldset className="space-y-2">
-                    <legend className="text-sm font-medium text-slate-800">{sf.units}</legend>
-                    <p className="text-xs text-slate-500">{sf.unitsHint}</p>
-                    {options.units.length === 0 ? (
-                      <p className="text-sm text-slate-600">{sf.noUnitsAvailable}</p>
-                    ) : (
-                      <div className="grid gap-1 sm:grid-cols-2">
-                        {options.units.map((unit) => (
-                          <label key={unit.id} className="flex items-start gap-2 text-sm text-slate-800">
-                            <input
-                              type="checkbox"
-                              className="mt-1"
-                              checked={unitIds.includes(unit.id)}
-                              onChange={(e) => setUnitIds((current) => (e.target.checked ? [...current, unit.id] : current.filter((id) => id !== unit.id)))}
-                            />
-                            <span className="break-words">{unit.title}</span>
-                          </label>
-                        ))}
-                      </div>
-                    )}
-                  </fieldset>
-                  <SelectField
-                    id={`${prefix}-session-activity`}
-                    label={sf.activity}
-                    value={activityId}
-                    onChange={(e) => setActivityId(e.target.value)}
-                    options={[{ value: '', label: sf.activityNone }, ...options.activities.map((activity) => ({ value: activity.id, label: activity.label }))]}
-                  />
-                </>
-              ) : options.status === 'error' ? (
-                <Alert tone="error">{sf.loadFailed}</Alert>
-              ) : (
-                <p className="text-sm text-slate-600">{sf.loading}</p>
-              )}
-            </>
+                {sf.autoMeet}
+              </label>
+              <p id={`${prefix}-session-auto-meet-hint`} className="text-xs text-slate-500">
+                {meetStatus === 'connected' ? sf.autoMeetHint : sf.autoMeetUnavailable[meetStatus]}
+              </p>
+            </div>
           ) : null}
+          {teamsOffered && teamsStatus ? (
+            <div className="space-y-1" data-auto-teams={teamsStatus}>
+              <label className="flex items-center gap-2 text-sm text-slate-800">
+                <input
+                  id={`${prefix}-session-auto-teams`}
+                  type="checkbox"
+                  checked={useTeams}
+                  disabled={teamsStatus !== 'connected'}
+                  aria-describedby={`${prefix}-session-auto-teams-hint`}
+                  onChange={(e) => setAutoMeeting(e.target.checked)}
+                />
+                {sf.autoTeams}
+              </label>
+              <p id={`${prefix}-session-auto-teams-hint`} className="text-xs text-slate-500">
+                {teamsStatus === 'connected' ? sf.autoTeamsHint : sf.autoTeamsUnavailable[teamsStatus]}
+              </p>
+            </div>
+          ) : null}
+          {mode === 'asynchronous' ? (
+            <p className="text-sm text-slate-600">{sf.asyncNote}</p>
+          ) : useMeet || useTeams ? null : (
+            <TextField id={`${prefix}-session-join`} inputMode="url" label={joinLabel} hint={joinHint} maxLength={2000} value={joinUrl} onChange={(e) => setJoinUrl(e.target.value)} />
+          )}
+          {linkOnly ? <p className="text-xs text-slate-500">{t.meetingAccount.form.linkOnly}</p> : null}
+          {event?.session?.googleMeet && !linkOnly ? <p className="text-xs text-slate-500">{sf.meetManaged}</p> : null}
+          {event?.session?.teamsMeeting && !linkOnly ? <p className="text-xs text-slate-500">{sf.teamsManaged}</p> : null}
+          {setting !== null || event?.session?.platform ? (
+            <p className="text-xs text-slate-500" data-live-platform={platform}>
+              {sf.platformLabel}: {sf.platformNames[platform]}
+            </p>
+          ) : null}
+          {hosting && Date.parse(hostedUntil) > Date.parse(hostedFrom) ? <HostNotice startsAt={hostedFrom} endsAt={hostedUntil} eventId={event?.id} /> : null}
+          {options.status === 'ready' ? (
+            <>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium text-slate-800">{sf.units}</legend>
+                <p className="text-xs text-slate-500">{sf.unitsHint}</p>
+                {options.units.length === 0 ? (
+                  <p className="text-sm text-slate-600">{sf.noUnitsAvailable}</p>
+                ) : (
+                  <div className="grid gap-1 sm:grid-cols-2">
+                    {options.units.map((unit) => (
+                      <label key={unit.id} className="flex items-start gap-2 text-sm text-slate-800">
+                        <input
+                          type="checkbox"
+                          className="mt-1"
+                          checked={unitIds.includes(unit.id)}
+                          onChange={(e) => setUnitIds((current) => (e.target.checked ? [...current, unit.id] : current.filter((id) => id !== unit.id)))}
+                        />
+                        <span className="break-words">{unit.title}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </fieldset>
+              <SelectField
+                id={`${prefix}-session-activity`}
+                label={sf.activity}
+                value={activityId}
+                onChange={(e) => setActivityId(e.target.value)}
+                options={[{ value: '', label: sf.activityNone }, ...options.activities.map((activity) => ({ value: activity.id, label: activity.label }))]}
+              />
+            </>
+          ) : options.status === 'error' ? (
+            <Alert tone="error">{sf.loadFailed}</Alert>
+          ) : (
+            <p className="text-sm text-slate-600">{sf.loading}</p>
+          )}
         </fieldset>
       ) : null}
       {error ? <Alert tone="error">{error}</Alert> : null}

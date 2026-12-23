@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useNavigationModel } from '@/components/layout/NavLinks';
 import { isActivePath } from '@/components/layout/navigation';
+import { useStudentPreview } from '@/components/layout/studentPreview';
 import { buttonClasses } from '@/components/ui/Button';
 import type { CourseRole, CurrentUser } from '@/lib/api/types';
 import type { Messages } from '@/lib/i18n/messages';
@@ -50,6 +51,7 @@ function ProfileMenu({ user }: { user: CurrentUser }) {
   const router = useRouter();
   const pathname = usePathname();
   const model = useNavigationModel();
+  const preview = useStudentPreview();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -119,7 +121,7 @@ function ProfileMenu({ user }: { user: CurrentUser }) {
         >
           <div className="border-b border-slate-200 px-3 pt-1 pb-2">
             <p className="font-semibold break-words">{name}</p>
-            <p className="text-xs text-slate-600">{roleSummary(t, user.systemRole, rolesHeld)}</p>
+            <p className="text-xs text-slate-600">{preview ? t.courseHome.previewLabel : roleSummary(t, user.systemRole, rolesHeld)}</p>
           </div>
           <ul className="py-1">
             {(model?.topBar?.profile ?? []).map((item) => (
@@ -161,6 +163,7 @@ export function SessionSummary() {
   const { session } = useSession();
   const { rolesHeld } = useWorkspace();
   const { t } = useLocale();
+  const preview = useStudentPreview();
   if (session.status !== 'authenticated') return null;
   return (
     <p className="mb-4 border-b border-gold-400/30 px-3 pb-3 text-sm text-ivory/80">
@@ -168,7 +171,7 @@ export function SessionSummary() {
       <span className="font-medium text-ivory">
         {session.user.givenName} {session.user.familyName}
       </span>{' '}
-      ({roleSummary(t, session.user.systemRole, rolesHeld)})
+      ({preview ? t.courseHome.previewLabel : roleSummary(t, session.user.systemRole, rolesHeld)})
     </p>
   );
 }

@@ -110,6 +110,7 @@ export type ProgramPage = Schemas['ProgramPage'];
 export type Term = Schemas['Term'];
 export type TermCreate = Schemas['TermCreate'];
 export type TermPage = Schemas['TermPage'];
+export type CourseReviewers = Schemas['CourseReviewers'];
 export type CourseTemplate = Schemas['CourseTemplate'];
 export type CourseTemplateCreate = Schemas['CourseTemplateCreate'];
 export type CourseTemplateVersion = Schemas['CourseTemplateVersion'];

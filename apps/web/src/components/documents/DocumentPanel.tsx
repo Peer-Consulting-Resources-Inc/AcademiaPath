@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useSession } from '@/components/session/SessionProvider';
+import { useStudyHref } from '@/components/study/chrome';
 import { StudyPackOverview } from '@/components/study/CourseStudyPacks';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -162,6 +163,7 @@ export function DocumentPanel({ courseId, activity, onChanged }: { courseId: str
 function DocumentStudyPack({ courseId, activityId }: { courseId: string; activityId: string }) {
   const { t } = useLocale();
   const { handleUnauthorized } = useSession();
+  const studyHref = useStudyHref();
   const [item, setItem] = useState<StudyPackCourseSummaryItem | null | 'error' | undefined>(undefined);
   useEffect(() => {
     let active = true;
@@ -183,7 +185,7 @@ function DocumentStudyPack({ courseId, activityId }: { courseId: string; activit
         <h2 id="study-pack-entry-heading" className="text-lg font-semibold text-brand-600">
           {t.studyPacks.heading}
         </h2>
-        <Link href={`/courses/${courseId}/activities/${activityId}/study`} className={buttonClasses()}>
+        <Link href={studyHref(courseId, activityId)} className={buttonClasses()}>
           {t.studyPacks.reader.openReader}
         </Link>
       </Card>

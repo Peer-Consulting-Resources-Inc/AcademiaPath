@@ -82,6 +82,7 @@ describe('study packs everywhere (AP-STUDY-07A)', () => {
   it('two documents uploaded to a section: only the main study document gets a study pack; the other is a material', async () => {
     const lib = EN.documents.library;
     const page = await open('instructor', `/courses/${course.courseId}`);
+    await page.locator('[data-upload-toggle]').click();
     const form = page.locator('form:has(#document-file)');
     const files = [
       { name: 'operations-handbook.pdf', title: `Operations handbook ${TAG}`, data: syntheticHandbook({ pageCount: 24, seed: 3 }).pdf, main: true },

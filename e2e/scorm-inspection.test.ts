@@ -57,9 +57,11 @@ after(async () => {
 });
 
 describe('SCORM package inspection (browser)', () => {
-  it('EN: an instructor opens it from the course documents, inspects a valid SCORM 1.2 package and sees its structure; nothing is imported', async () => {
+  it('EN: an instructor opens it from the course’s Import tools, inspects a valid SCORM 1.2 package and sees its structure; nothing is imported', async () => {
     const page = await open('instructor', `/courses/${courseId}`);
-    await page.locator('[data-scorm-inspection-link]').click();
+    // AP-UX-01: Course admin › Import tools.
+    await page.locator('aside').getByRole('link', { name: MESSAGES.en.nav.importTools }).click();
+    await page.locator('[data-import-tool="scorm"]').click();
     await page.waitForURL(new RegExp(`/courses/${courseId}/scorm-inspection$`));
     await settle(page);
     assert.equal(await page.locator('main h1').innerText(), EN.title);
@@ -80,7 +82,8 @@ describe('SCORM package inspection (browser)', () => {
     await page.getByText(EN.noIssues).waitFor();
     // A dry run only: no action imports, uploads into the course or publishes the package.
     for (const role of ['button', 'link'] as const) {
-      const names = await page.getByRole(role).allInnerTexts();
+      // "Import tools" only names the page these checks are on.
+      const names = (await page.getByRole(role).allInnerTexts()).filter((name) => name !== MESSAGES.en.nav.importTools);
       assert.ok(!names.some((name) => /import|publish|upload|add to course/i.test(name)), `${role}: ${names.join(' | ')}`);
     }
     assert.deepEqual(await leaks(page, 'en'), []);
@@ -127,7 +130,7 @@ describe('SCORM package inspection (browser)', () => {
   it('students and non-editing instructors see no link and cannot use the page', async () => {
     for (const role of ['student', 'ta'] as const) {
       const course = await open(role, `/courses/${courseId}`);
-      assert.equal(await course.locator('[data-scorm-inspection-link]').count(), 0, role);
+      assert.equal(await course.locator('aside').getByRole('link', { name: MESSAGES.en.nav.importTools }).count(), 0, role);
       await course.context().close();
       const page = await open(role, inspectionPath());
       await page.getByText(EN.forbidden).waitFor();

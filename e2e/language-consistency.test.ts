@@ -187,6 +187,7 @@ describe('file pickers and deadlines', () => {
   it('the document file picker is labelled in the selected language and still works', async () => {
     for (const locale of ['en', 'es'] as const) {
       const page = await open(locale, 'instructor', `/courses/${itil}`, 390);
+      await page.locator('[data-upload-toggle]').click();
       const picker = page.locator('form:has(#document-file)');
       assert.equal(await picker.locator('[data-file-button]').innerText(), MESSAGES[locale].common.chooseFile);
       assert.equal(await picker.locator('[data-file-name]').innerText(), MESSAGES[locale].common.noFileChosen);
@@ -199,6 +200,7 @@ describe('file pickers and deadlines', () => {
 
   it('a document is uploaded through the localized picker (Spanish, 390 px)', async () => {
     const page = await open('es', 'instructor', `/courses/${itil}`, 390);
+    await page.locator('[data-upload-toggle]').click();
     const form = page.locator('form:has(#document-file)');
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), form.locator('[data-file-button]').click()]);
     await chooser.setFiles({ name: 'apuntes-sinteticos.pdf', mimeType: 'application/pdf', buffer: makePdf([['Apuntes sintéticos', 'Texto sintético para comprobar la subida de documentos.']]) });

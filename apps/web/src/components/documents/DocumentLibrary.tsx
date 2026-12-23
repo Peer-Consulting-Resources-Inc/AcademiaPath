@@ -9,7 +9,7 @@ import { lessonHref } from '@/components/content/SectionActivities';
 import { useCsrfAction } from '@/components/session/useCsrfAction';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
-import { Button, buttonClasses } from '@/components/ui/Button';
+import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { FileInput } from '@/components/ui/FileInput';
 import { SelectField, TextField } from '@/components/ui/Field';
@@ -19,45 +19,55 @@ import { segmentCount } from './documentDisplay';
 
 const ACCEPTED = /\.(pdf|docx|pptx)$/i;
 
+/** Documents listed before "Show all". */
+const SHOWN = 4;
+
 /**
- * Course document library: every `file` activity the API returns for this user (students only receive
- * approved documents in visible sections), plus an upload form for content editors.
+ * Course document library: every `file` activity the API returns for the course team, in a compact panel, plus an
+ * upload form that content editors open when they need it (AP-UX-01).
  */
 export function DocumentLibrary({
   courseId,
   sections,
   activities,
   abilities,
-  scormAvailable,
   onUploaded,
 }: {
   courseId: string;
   sections: Section[];
   activities: Record<string, Activity[]>;
   abilities: ContentAbilities;
-  scormAvailable: boolean;
   onUploaded: () => Promise<void>;
 }) {
   const { t } = useLocale();
   const l = t.documents.library;
+  const [uploading, setUploading] = useState(false);
+  const [all, setAll] = useState(false);
   const documents = sections.flatMap((section) =>
     (activities[section.id] ?? []).filter((activity) => activity.type === 'file').map((activity) => ({ activity, section })),
   );
 
+  const canUpload = abilities.edit && sections.length > 0;
+  const shown = all ? documents : documents.slice(0, SHOWN);
+
   return (
     <Card as="section" aria-labelledby="documents-heading" className="space-y-4">
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="documents-heading" className="text-lg font-semibold text-brand-600">
           {l.heading}
         </h2>
-        <p className="mt-1 text-sm text-slate-600">{abilities.viewUnapproved ? l.staffIntro : l.studentIntro}</p>
+        {canUpload ? (
+          <Button size="sm" variant="secondary" aria-expanded={uploading} aria-controls={uploading ? 'document-upload' : undefined} onClick={() => setUploading(!uploading)} data-upload-toggle>
+            {uploading ? l.closeUpload : l.uploadHeading}
+          </Button>
+        ) : null}
       </div>
       {documents.length ? (
         <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200" aria-label={l.listLabel}>
-          {documents.map(({ activity, section }) => {
+          {shown.map(({ activity, section }) => {
             const content = 'documentId' in activity.content ? activity.content : null;
             return (
-              <li key={activity.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+              <li key={activity.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
                 <div className="min-w-0">
                   <Link href={lessonHref(courseId, activity.id)} className="font-medium break-words text-brand-700 hover:underline">
                     {activity.title}
@@ -84,30 +94,19 @@ export function DocumentLibrary({
       ) : (
         <p className="text-sm text-slate-500">{l.empty}</p>
       )}
-      {abilities.edit && sections.length ? (
-        <UploadForm
-          courseId={courseId}
-          sections={sections}
-          sectionsWithMain={new Set(documents.filter(({ activity }) => activity.mainStudyDocument).map(({ section }) => section.id))}
-          onUploaded={onUploaded}
-        />
+      {documents.length > SHOWN ? (
+        <Button size="sm" variant="ghost" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? l.showFewer : l.showAll(documents.length)}
+        </Button>
       ) : null}
-      {/* AP-033B: SCORM packages can be inspected (dry run) by the same content editors, and added to a section while they are on (AP-SCORM-02). */}
-      {abilities.edit ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4">
-          <Link href={`/courses/${courseId}/scorm-inspection`} className={buttonClasses({ variant: 'secondary', size: 'sm' })} data-scorm-inspection-link>
-            {t.scorm.libraryLink}
-          </Link>
-          <p className="text-xs text-slate-500">{scormAvailable ? t.scorm.libraryHintNow : t.scorm.libraryHint}</p>
-        </div>
-      ) : null}
-      {/* AP-038D: Common Cartridge (.imscc) exports can be inspected (dry run) by the same content editors. */}
-      {abilities.edit ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <Link href={`/courses/${courseId}/cartridge-inspection`} className={buttonClasses({ variant: 'secondary', size: 'sm' })} data-cartridge-inspection-link>
-            {t.cartridge.libraryLink}
-          </Link>
-          <p className="text-xs text-slate-500">{t.cartridge.libraryHint}</p>
+      {canUpload && uploading ? (
+        <div id="document-upload" className="border-t border-slate-200 pt-4">
+          <UploadForm
+            courseId={courseId}
+            sections={sections}
+            sectionsWithMain={new Set(documents.filter(({ activity }) => activity.mainStudyDocument).map(({ section }) => section.id))}
+            onUploaded={onUploaded}
+          />
         </div>
       ) : null}
     </Card>
@@ -150,10 +149,13 @@ function UploadForm({ courseId, sections, sectionsWithMain, onUploaded }: { cour
   };
 
   return (
-    <form noValidate onSubmit={submit} aria-labelledby="upload-heading" className="space-y-4 border-t border-slate-200 pt-4">
-      <h3 id="upload-heading" className="font-semibold text-slate-900">
-        {l.uploadHeading}
-      </h3>
+    <form noValidate onSubmit={submit} aria-labelledby="upload-heading" className="space-y-4">
+      <div>
+        <h3 id="upload-heading" className="font-semibold text-slate-900">
+          {l.uploadHeading}
+        </h3>
+        <p className="mt-1 text-sm text-slate-600">{l.staffIntro}</p>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <SelectField
           id="document-section"

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CourseHomeAnnouncements } from '@/components/communications/CourseHomeAnnouncements';
 import { useLocale } from '@/components/i18n/LocaleProvider';
-import { studyHref } from '@/components/study/chrome';
+import { useStudyHref } from '@/components/study/chrome';
 import { MockExamView } from '@/components/study/MockExamView';
 import { TutorConversation, useTutorConversation } from '@/components/tutor/TutorView';
 import { Badge } from '@/components/ui/Badge';
@@ -67,7 +67,7 @@ export function CertificationHome({ course, home, staff, tutor, tab, onChanged }
         </ul>
       </nav>
       <div data-home-tab={current}>
-        {current === 'overview' ? <Overview home={home} staff={staff} /> : null}
+        {current === 'overview' ? <Overview home={home} /> : null}
         {current === 'cheat-sheet' ? <CheatSheetTab courseId={home.courseId} /> : null}
         {current === 'chapters' ? <HomeSections kind="chapter" home={home} staff={staff} onChanged={onChanged} /> : null}
         {current === 'mock-exam' ? <MockExamTab home={home} /> : null}
@@ -77,8 +77,9 @@ export function CertificationHome({ course, home, staff, tutor, tab, onChanged }
   );
 }
 
-function Overview({ home, staff }: { home: CourseHome; staff: boolean }) {
+function Overview({ home }: { home: CourseHome }) {
   const { t } = useLocale();
+  const studyHref = useStudyHref();
   const h = t.courseHome;
   const { examFacts: facts, tackle, confusedPairs } = home;
   const source = (activityId: string, sectionId: string, title: string) => (
@@ -110,8 +111,6 @@ function Overview({ home, staff }: { home: CourseHome; staff: boolean }) {
             ))}
           </dl>
         </section>
-      ) : staff ? (
-        <p className="text-sm text-slate-600">{h.factsMissing}</p>
       ) : null}
       {tackle.length ? (
         <Disclosure title={h.tackle} testId="tackle">

@@ -77,7 +77,6 @@ describe('hybrid teaching sessions', () => {
 
     const form = page.locator('form[data-event-form="create"]');
     await form.getByLabel(c.manage.title, { exact: true }).fill('Extra consultation');
-    await form.getByLabel(s.form.toggle).check();
     await form.getByText(s.form.units).waitFor();
     await form.getByLabel(s.form.number).fill('0');
     await form.getByRole('button', { name: c.manage.create }).click();
@@ -149,10 +148,11 @@ describe('hybrid teaching sessions', () => {
     const form = page.locator('form[data-event-form="create"]');
     const m = MESSAGES.es.communications.calendar;
     await form.getByLabel(m.manage.title, { exact: true }).fill('Reunión de coordinación');
+    await form.getByLabel(m.session.form.kind).selectOption('event');
     await form.getByRole('button', { name: m.manage.create }).click();
     await form.getByText(m.manage.created).waitFor();
     const created = (await apiGet<{ events: SessionEvent[] }>('instructor', `/courses/${courseId}/calendar`)).events.find((e) => e.title === 'Reunión de coordinación')!;
-    assert.equal(created.session, null, 'an event saved without the session box stays an ordinary event');
+    assert.equal(created.session, null, 'an event that is not a class has no session');
     assert.deepEqual(await leaks(page, 'es'), []);
     await page.context().close();
   });

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useSession } from '@/components/session/SessionProvider';
-import { studyHref } from '@/components/study/chrome';
+import { useStudyHref } from '@/components/study/chrome';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -17,6 +17,7 @@ import type { CheatSheet } from '@/lib/api/types';
  * closed card per reader section, linked to it; Expand all and Collapse all open and close every card.
  */
 export function CheatSheetTab({ courseId }: { courseId: string }) {
+  const studyHref = useStudyHref();
   const { t } = useLocale();
   const h = t.courseHome;
   const { handleUnauthorized } = useSession();

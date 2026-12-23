@@ -265,6 +265,25 @@ export const enrollmentSchema = {
   },
 } as const;
 
+/** AP-UX-01: people other than the caller who can approve the course's content. No e-mail addresses or ids. */
+export const courseReviewersSchema = {
+  type: 'object',
+  required: ['reviewers', 'hasMore'],
+  additionalProperties: false,
+  properties: {
+    reviewers: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['givenName', 'familyName', 'as'],
+        additionalProperties: false,
+        properties: { givenName: { type: 'string' }, familyName: { type: 'string' }, as: { type: 'string', enum: ['course_reviewer', 'administrator'] } },
+      },
+    },
+    hasMore: { type: 'boolean' },
+  },
+} as const;
+
 export const courseTemplateDetailSchema = {
   type: 'object',
   required: ['id', 'programId', 'code', 'title', 'description', 'versionCount', 'latestVersion', 'createdAt', 'updatedAt'],

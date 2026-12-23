@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../audit.js';
 import { notifyCourseAdded } from '../messaging/notify.js';
@@ -6,6 +6,7 @@ import { COURSE_PROGRAM_TYPE, courseProgramType } from '../academics/program-typ
 import {
   canInCourse,
   getCourseAccess,
+  hasCoursePermission,
   isAdministrator,
   UNPUBLISHED_VIEWER_ROLES,
   type CourseAccess,
@@ -14,6 +15,7 @@ import {
 import { getAuth } from '../auth/hooks.js';
 import { withUniqueConflict } from '../db/errors.js';
 import {
+  courseRoleEnum,
   courseTemplateSections,
   courseTemplateVersions,
   courseTemplates,
@@ -22,6 +24,7 @@ import {
   programs,
   sections,
   terms,
+  userCredentials,
   users,
   type CourseRole,
   type ProgramType,
@@ -32,6 +35,7 @@ import {
   courseCreateSchema,
   courseIdParamsSchema,
   courseListQuerySchema,
+  courseReviewersSchema,
   courseSchema,
   courseSectionSchema,
   enrollmentCreateSchema,
@@ -51,6 +55,11 @@ type CourseCreateBody = {
   status: 'draft' | 'published';
 };
 type EnrollmentCreateBody = { userId?: string; email?: string; role: CourseRole };
+
+/** Course roles whose members approve content. Administrators can too, in every course. */
+const REVIEWER_ROLES = courseRoleEnum.enumValues.filter((role) => hasCoursePermission(role, 'content.review'));
+/** Names listed by `GET /courses/:id/reviewers`. */
+const MAX_REVIEWERS = 20;
 
 const courseNotFound = () => new ApiProblem(404, 'NOT_FOUND', 'Course not found.');
 
@@ -305,6 +314,38 @@ export const courseRoutes: FastifyPluginAsync = async (app) => {
         .limit(limit + 1);
       const page = toPage(rows, limit, (row) => [row.emailKey, row.id]);
       return { items: page.items.map(({ emailKey: _key, ...enrollment }) => enrollment), nextCursor: page.nextCursor };
+    },
+  );
+
+  /**
+   * AP-UX-01: who else can approve content of this course, so its submitter knows who to ask. Names only, for people
+   * who may submit or review content here. The course's reviewers come first, then administrators; the caller, inactive
+   * accounts and accounts that were never activated are left out, because none of them can approve what the caller sent.
+   */
+  app.get<{ Params: CourseParams }>(
+    '/courses/:id/reviewers',
+    { ...authenticated, schema: { params: courseIdParamsSchema, response: { 200: courseReviewersSchema } } },
+    async (request) => {
+      const access = await requireCourseAccess(request.params.id, request);
+      if (!canInCourse(access, 'content.submit') && !canInCourse(access, 'content.review')) {
+        throw new ApiProblem(403, 'FORBIDDEN', 'You do not have permission to submit or review content in this course.');
+      }
+      const isCourseReviewer = sql<boolean>`${enrollments.id} IS NOT NULL`;
+      const rows = await db
+        .select({ givenName: users.givenName, familyName: users.familyName, isCourseReviewer })
+        .from(users)
+        .innerJoin(userCredentials, eq(userCredentials.userId, users.id))
+        .leftJoin(
+          enrollments,
+          and(eq(enrollments.userId, users.id), eq(enrollments.courseId, access.course.id), eq(enrollments.status, 'active'), inArray(enrollments.role, REVIEWER_ROLES)),
+        )
+        .where(and(eq(users.isActive, true), ne(users.id, access.userId), or(isNotNull(enrollments.id), eq(users.systemRole, 'administrator'))))
+        .orderBy(desc(isCourseReviewer), asc(users.familyName), asc(users.givenName), asc(users.id))
+        .limit(MAX_REVIEWERS + 1);
+      return {
+        reviewers: rows.slice(0, MAX_REVIEWERS).map((row) => ({ givenName: row.givenName, familyName: row.familyName, as: row.isCourseReviewer ? ('course_reviewer' as const) : ('administrator' as const) })),
+        hasMore: rows.length > MAX_REVIEWERS,
+      };
     },
   );
 

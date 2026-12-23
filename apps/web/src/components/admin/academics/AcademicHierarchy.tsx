@@ -15,6 +15,7 @@ import { isApiError } from '@/lib/api/client';
 import { api, loadAll } from '@/lib/api/endpoints';
 import type { Course, CourseTemplate, Program, Term } from '@/lib/api/types';
 import { localizeTermName } from '@/lib/i18n/messages';
+import { NewProgramForm } from './AcademicForms';
 import { ProgramPanel, SubjectPanel, TermPanel, YearPanel } from './AcademicPanels';
 
 type Data = { terms: Term[]; programs: Program[]; subjects: CourseTemplate[] };
@@ -55,6 +56,14 @@ function HierarchyContent() {
     },
     [pathname, router],
   );
+  // AP-UX-01: programs belong to no year or term, so a new one opens from any selection (and needs none).
+  const creatingProgram = params.get('new') === 'program';
+  const toggleNewProgram = () => {
+    if (creatingProgram) return navigate(selection);
+    const query = new URLSearchParams(params);
+    query.set('new', 'program');
+    router.replace(`${pathname}?${query}`, { scroll: false });
+  };
 
   const reload = useCallback(async () => {
     try {
@@ -165,9 +174,14 @@ function HierarchyContent() {
             <h1 className="text-[1.75rem] leading-tight font-semibold text-brand-600 sm:text-[2.1rem]">{t.academics.title}</h1>
             <p className="mt-1 max-w-3xl text-sm text-slate-600">{t.academics.intro}</p>
           </div>
-          <Link href="/admin/setup" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
-            {t.academics.courseSetup}
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/courses/new" className={buttonClasses({ size: 'sm' })}>
+              {t.newCourse.action}
+            </Link>
+            <Link href="/admin/setup" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+              {t.academics.courseSetup}
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -214,6 +228,9 @@ function HierarchyContent() {
               {t.common.open}
             </Button>
           </div>
+          <Button variant="secondary" size="sm" className="w-full" aria-expanded={creatingProgram} onClick={toggleNewProgram}>
+            {t.setup.hierarchy.newProgram}
+          </Button>
           <div className="max-h-[28rem] overflow-y-auto lg:max-h-none">
             {activeYear ? (
               <nav aria-label={t.academics.treeLabel}>
@@ -282,7 +299,15 @@ function HierarchyContent() {
         </Card>
 
         <div className="min-w-0">
-          {!activeYear ? (
+          {creatingProgram ? (
+            <Card as="section" aria-labelledby="new-program-heading" className="space-y-4">
+              <p className="text-sm text-slate-600">{t.setup.hierarchy.newProgramNote}</p>
+              <NewProgramForm headingAs="h2" onCreated={refreshAll} />
+              <Link href="/admin/programs" className="inline-block text-sm font-medium text-brand-700 underline">
+                {t.nav.programsSubjects}
+              </Link>
+            </Card>
+          ) : !activeYear ? (
             <PanelPlaceholder title={t.academics.startTitle} description={t.academics.startDescription} />
           ) : term && program && subject ? (
             <SubjectPanel

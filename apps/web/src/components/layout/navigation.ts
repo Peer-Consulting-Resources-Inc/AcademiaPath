@@ -8,6 +8,10 @@ export type NavItem = {
   activeFor?: string[];
   /** Match the path exactly (used for course overview links). */
   exact?: boolean;
+  /** Added to the link's address (the student preview stays in the student's view). */
+  query?: string;
+  /** Shown as text: a student's page that the preview does not include. */
+  inactive?: boolean;
 };
 
 export type NavSection = { id: string; title: string; items: NavItem[] };
@@ -48,6 +52,8 @@ export function coursePageAccess(role: CourseRole | null, isAdmin: boolean) {
     certificates: learnerOrTeaching || adminOnly,
     // Rubric templates (AP-RUBRIC-02): the course's assignment authors and administrators.
     rubrics: role === 'instructor' || role === 'design_team' || isAdmin,
+    // Package checks before an import (AP-UX-01): the course's content editors and administrators.
+    importTools: role === 'instructor' || role === 'design_team' || isAdmin,
     // E-mail composed in one's own e-mail application (AP-044): instructors and administrators.
     email: role === 'instructor' || isAdmin,
   };
@@ -126,11 +132,23 @@ function courseSections(t: Messages, courseId: string, role: CourseRole | null, 
   if (can.certificates && programType !== 'academic') (student ? course : teaching).push({ href: `${base}/certificates`, label: t.nav.certificates });
   if (can.rubrics) admin.push({ href: `${base}/rubrics`, label: t.nav.rubrics });
   if (can.email) admin.push({ href: `${base}/email`, label: t.courseEmail.navLabel });
+  if (can.importTools) admin.push({ href: `${base}/import-tools`, label: t.nav.importTools, activeFor: [`${base}/scorm-inspection`, `${base}/cartridge-inspection`] });
   return [
     { id: 'course', title: t.nav.currentCourse, items: course },
     { id: 'teaching', title: t.nav.teaching, items: teaching },
     { id: 'course-admin', title: t.nav.courseAdmin, items: admin },
   ].filter((section) => section.items.length > 0);
+}
+
+/**
+ * AP-UX-01: a course's navigation as its students see it, for the course team's preview. The course home (with its
+ * activities) opens in the preview; the other pages belong to one student, so they are shown but do not open.
+ */
+export function buildPreviewNavigation(t: Messages, courseId: string, programType?: ProgramType): NavSection[] {
+  return courseSections(t, courseId, 'student', false, programType).map((section) => ({
+    ...section,
+    items: section.items.map((item) => (item.href === `/courses/${courseId}` ? { ...item, query: '?view=student' } : { ...item, inactive: true })),
+  }));
 }
 
 function adminSections(t: Messages): NavSection[] {

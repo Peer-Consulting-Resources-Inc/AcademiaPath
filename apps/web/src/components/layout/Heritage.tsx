@@ -95,6 +95,7 @@ export function navIconFor(href: string): IconName {
   if (href.endsWith('/grades')) return 'chart';
   if (href.endsWith('/tutor')) return 'spark';
   if (href.endsWith('/progress')) return 'trend';
+  if (href.endsWith('/import-tools')) return 'layers';
   if (/^\/courses\/[^/]+$/.test(href)) return 'document';
   return 'dot';
 }

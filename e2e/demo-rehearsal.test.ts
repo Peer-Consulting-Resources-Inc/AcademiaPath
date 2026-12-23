@@ -194,7 +194,7 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
   });
 
   it('UC1. academic structure: program, subject with units and a draft offering in the current term, with its staff', async () => {
-    const h = ES.setup.hierarchy;
+    const n = ES.newCourse;
     const today = lima(new Date()).date;
     const term = (await apiGet<{ items: Array<{ id: string; code: string; academicYear: number; startsOn: string; endsOn: string }> }>('admin', '/terms?limit=100')).items.find(
       (item) => item.startsOn <= today && today <= item.endsOn,
@@ -202,38 +202,30 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
     assert.ok(term, 'the seed has a term that contains today');
     const page = await open('admin', '/admin');
     await step('UC1. program, subject and offering', async () => {
-      await follow(page, () => sidebar(page, ES.nav.academicStructure).click(), /\/admin\/academics/);
-      await page.locator('#academic-year').selectOption(String(term.academicYear));
-      const tree = page.getByRole('navigation', { name: ES.academics.treeLabel });
-      await tree.getByRole('button', { name: new RegExp(`^${term.code}`) }).click();
-      await page.getByText(h.newProgram, { exact: true }).first().waitFor();
-      await page.locator('#program-code').fill(PROGRAM.code);
-      await page.locator('#program-name').fill(PROGRAM.name);
+      // AP-UX-01: the three steps are on one page, which then opens the course.
+      await follow(page, () => page.locator('main').getByRole('link', { name: n.action }).first().click(), /\/courses\/new$/);
+      const form = page.locator('[data-new-course]');
+      await form.locator('input[name="program-source"][value="new"]').check();
+      await form.locator('#new-course-programCode').fill(PROGRAM.code);
+      await form.locator('#new-course-programName').fill(PROGRAM.name);
       // AP-PROG-01: a certification program, so the offering can issue the UC7 certificate.
-      await page.locator('#program-type').selectOption('certification');
-      await page.getByRole('button', { name: h.createProgram }).click();
-      await page.getByText(h.programCreated(PROGRAM.name)).waitFor();
-      await tree.getByRole('button', { name: new RegExp(PROGRAM.name) }).click();
-      await page.getByText(h.newSubject, { exact: true }).first().waitFor();
-      await page.locator('#subject-code').fill(SUBJECT.code);
-      await page.locator('#subject-title').fill(SUBJECT.title);
-      await page.locator('#subject-sections').fill('Unidad 1 · Fundamentos\nUnidad 2 · Práctica');
-      await page.getByRole('button', { name: h.createSubject }).click();
-      await page.getByText(h.subjectCreated(SUBJECT.code)).waitFor();
-      await tree.getByRole('button', { name: new RegExp(SUBJECT.title) }).click();
-      courseCode = await page.locator('#offering-code').inputValue();
+      await form.locator('#new-course-program-type').selectOption('certification');
+      await form.locator('#new-course-subjectCode').fill(SUBJECT.code);
+      await form.locator('#new-course-subjectTitle').fill(SUBJECT.title);
+      await form.locator('#new-course-subjectSections').fill('Unidad 1 · Fundamentos\nUnidad 2 · Práctica');
+      assert.equal(await form.locator('#new-course-term').inputValue(), term.id, 'the term that is running is chosen');
+      courseCode = await form.locator('#new-course-courseCode').inputValue();
       assert.equal(courseCode, `${SUBJECT.code}-${term.code}`.slice(0, 32), 'a course code is suggested');
-      await page.locator('#offering-status').selectOption('draft');
-      assert.equal(await page.locator('#offering-status option:checked').innerText(), h.draftStaffOnly);
-      await page.getByRole('button', { name: h.createOffering }).click();
-      await page.getByText(h.offeringCreated(courseCode, term.code)).waitFor();
+      assert.equal(await form.locator('input[name="offering-status"][value="draft"]').isChecked(), true, 'a draft, for the course team only');
+      await follow(page, () => form.getByRole('button', { name: n.createOpen }).click(), /\/courses\/[0-9a-f-]{36}$/);
+      assert.equal(await page.locator('main h1').innerText(), SUBJECT.title);
       await shot(page, 'uc1-offering-created');
     });
     ids.course = (await apiGet<{ items: Array<{ id: string; code: string; status: string }> }>('admin', '/courses?limit=100')).items.find((c) => c.code === courseCode)!.id;
 
     await step('UC1. assign instructor and design team', async () => {
-      // AP-DEMO-06: "Matrículas" next to the new offering opens that course's management page.
-      await follow(page, () => page.getByRole('link', { name: new RegExp(`${h.enrollments}.*${courseCode}`) }).click(), new RegExp(`/admin/courses/${ids.course}$`));
+      // "Matrículas" on the new course's page opens its management page.
+      await follow(page, () => page.locator('main').getByRole('link', { name: ES.setup.hierarchy.enrollments, exact: true }).click(), new RegExp(`/admin/courses/${ids.course}$`));
       const c = ES.courseAdmin;
       for (const [email, role] of [
         [EMAIL.instructor, 'instructor'],
@@ -434,16 +426,19 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       const form = page.locator('form[data-event-form="create"]');
       await page.getByRole('heading', { name: cal.manage.heading }).waitFor();
       const start = lima(new Date(Date.now() + 5 * MINUTE));
-      const end = lima(new Date(Date.now() + 65 * MINUTE));
       await form.getByLabel(cal.manage.title).fill(SESSION);
       await form.getByLabel(cal.manage.startDate).fill(start.date);
       await form.getByLabel(cal.manage.startTime).fill(start.time);
-      await form.getByLabel(cal.manage.endDate).fill(end.date);
-      await form.getByLabel(cal.manage.endTime).fill(end.time);
       await form.getByLabel(cal.manage.visibility).selectOption('published');
-      await form.getByLabel(s.form.toggle).check();
-      await form.getByLabel(s.form.number).fill('1');
+      // AP-UX-01: a one-hour live class number 1 with its Meet is what the form offers.
+      assert.equal(await form.getByLabel(s.form.kind).inputValue(), 'live_online');
+      assert.equal(await form.getByLabel(cal.manage.duration).inputValue(), '60');
+      await page.locator('[data-session-plan-empty]').waitFor();
+      assert.equal(await form.getByLabel(s.form.number).inputValue(), '1');
       // Without the automatic Meet, the classroom link field is the fallback; with it, the field is not needed.
+      await form.getByLabel(s.form.autoMeet).waitFor();
+      assert.equal(await form.getByLabel(s.form.autoMeet).isChecked(), true, 'on by default while the account is connected');
+      await form.getByLabel(s.form.autoMeet).uncheck();
       assert.ok(await form.getByLabel(s.form.joinUrl).isVisible(), 'fallback: Enlace del aula virtual');
       await form.getByLabel(s.form.autoMeet).check();
       assert.equal(await form.getByLabel(s.form.joinUrl).count(), 0);
@@ -534,6 +529,7 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
     ];
     await step('UC5. upload a PDF and a DOCX and submit them for review (instructor)', async () => {
       const page = await open('instructor', `/courses/${ids.course}`);
+      await page.locator('[data-upload-toggle]').click();
       await page.getByRole('heading', { name: lib.uploadHeading }).waitFor();
       const form = page.locator('form:has(#document-file)');
       for (const [index, file] of files.entries()) {

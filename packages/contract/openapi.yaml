@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.66.0
+  version: 0.67.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -2133,6 +2133,39 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/reviewers:
+    get:
+      operationId: listCourseReviewers
+      summary: Who else can approve content of this course (AP-UX-01)
+      description: |
+        For whoever submits content, who can never approve their own. Names only: the course's active reviewers (design
+        team) first, then administrators, by family name. The caller, inactive accounts and accounts that were never
+        activated are left out. At most 20 names; `hasMore` says there are others. Administrators, the design team and
+        instructors of the course (`403` for other members).
+      tags:
+        - Courses
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: The people to ask.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseReviewers"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/courses/{id}/enrollments/{enrollmentId}:
     put:
       operationId: updateCourseEnrollment
@@ -13368,6 +13401,28 @@ components:
           maxLength: 254
         role:
           $ref: "#/components/schemas/CourseRole"
+    CourseReviewers:
+      type: object
+      required: [reviewers, hasMore]
+      additionalProperties: false
+      properties:
+        reviewers:
+          type: array
+          items:
+            type: object
+            required: [givenName, familyName, as]
+            additionalProperties: false
+            properties:
+              givenName:
+                type: string
+              familyName:
+                type: string
+              as:
+                type: string
+                enum: [course_reviewer, administrator]
+                description: How they can approve. An administrator who is also in the course's design team is a `course_reviewer`.
+        hasMore:
+          type: boolean
     Enrollment:
       type: object
       required: [id, courseId, role, status, user, createdAt]

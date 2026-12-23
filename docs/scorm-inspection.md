@@ -8,8 +8,8 @@ AP-033A research report).
 
 There are two entry points, which share one validator (`apps/api/src/scorm/`):
 
-- **In the course** (design team, instructors, administrators): course page → *Documents* → **Inspect a SCORM
-  package**. API: `POST /api/v1/courses/{id}/scorm-inspections` (multipart `file`, `.zip`).
+- **In the course** (design team, instructors, administrators): **Course admin** → **Import tools** →
+  **Inspect a SCORM package**. API: `POST /api/v1/courses/{id}/scorm-inspections` (multipart `file`, `.zip`).
 - **Offline**, for packages received by e-mail (for example Claudio's examples). No server, database or network is
   used:
 

@@ -66,7 +66,7 @@ function Content({ courseId, user }: { courseId: string; user: CurrentUser }) {
       title={c.title}
       kicker={course.code}
       breadcrumbLabel={t.common.breadcrumb}
-      breadcrumbs={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title, href: `/courses/${course.id}` }, { label: c.navLabel }]}
+      breadcrumbs={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title, href: `/courses/${course.id}` }, { label: t.nav.importTools, href: `/courses/${course.id}/import-tools` }, { label: c.navLabel }]}
     />
   );
   // The API decides (403 otherwise); students and non-editing instructors are told so instead of seeing a form.

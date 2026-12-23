@@ -2,9 +2,16 @@
 const en = {
   // Staff preview
   previewLink: 'Preview as a student',
-  previewNotice: 'Student view: this is what students see on this course, with approved and visible content only. No student’s progress is shown.',
+  importTools: {
+    title: 'Import tools',
+    intro: 'Check a package from another system before you use it in this course. A check never changes the course.',
+    open: 'Open',
+    forbidden: 'Only the course design team, instructors and administrators can use the import tools.',
+  },
+  previewLabel: 'Student view',
+  previewNotice: 'Approved and visible content only, without any student’s progress.',
+  previewNotIncluded: 'Not part of the preview',
   previewBack: 'Back to the course team’s view',
-  previewActivityNotice: 'Student view: the approved version, as students see it.',
   previewHidden: 'Students cannot see this activity: it is not approved, or it is hidden.',
   previewQuiz: 'Students start the quiz here.',
   previewAssignment: 'Students submit their work here.',
@@ -19,7 +26,6 @@ const en = {
   passMark: 'Pass mark',
   answers: 'Answers per question',
   percent: (n: number) => `${n}%`,
-  factsMissing: 'The exam facts are not set yet. An instructor can set them on the course page.',
   factsIntro: 'Shown to students on the course overview.',
   factsFromMock: (title: string) => `They come from the mock exam of “${title}”. Change them in its study pack.`,
   factsNone: 'This course has no approved mock exam, so you can set the exam facts here.',
@@ -82,9 +88,16 @@ type CourseHomeMessages = typeof en;
 
 const es: CourseHomeMessages = {
   previewLink: 'Ver como estudiante',
-  previewNotice: 'Vista del estudiante: así ven este curso los estudiantes, solo con contenido aprobado y visible. No se muestra el avance de ningún estudiante.',
+  importTools: {
+    title: 'Herramientas de importación',
+    intro: 'Revisa un paquete de otro sistema antes de usarlo en este curso. Una revisión nunca cambia el curso.',
+    open: 'Abrir',
+    forbidden: 'Solo el equipo de diseño del curso, los instructores y los administradores pueden usar las herramientas de importación.',
+  },
+  previewLabel: 'Vista del estudiante',
+  previewNotice: 'Solo contenido aprobado y visible, sin el avance de ningún estudiante.',
+  previewNotIncluded: 'No forma parte de la vista previa',
   previewBack: 'Volver a la vista del equipo del curso',
-  previewActivityNotice: 'Vista del estudiante: la versión aprobada, tal como la ven los estudiantes.',
   previewHidden: 'Los estudiantes no ven esta actividad: no está aprobada o está oculta.',
   previewQuiz: 'Aquí los estudiantes empiezan el cuestionario.',
   previewAssignment: 'Aquí los estudiantes entregan su trabajo.',
@@ -97,7 +110,6 @@ const es: CourseHomeMessages = {
   passMark: 'Nota mínima',
   answers: 'Respuestas por pregunta',
   percent: (n) => `${n} %`,
-  factsMissing: 'Los datos del examen aún no están definidos. El equipo docente puede definirlos en la página del curso.',
   factsIntro: 'Los estudiantes los ven en el resumen del curso.',
   factsFromMock: (title) => `Provienen del simulacro de examen de «${title}». Cámbialos en su paquete de estudio.`,
   factsNone: 'Este curso no tiene un simulacro de examen aprobado, así que puedes definir aquí los datos del examen.',

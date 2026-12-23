@@ -162,7 +162,10 @@ function OverviewContent() {
               {t.admin.quickActions}
             </h2>
             <div className="flex flex-col gap-2">
-              <Link href="/admin/academics" className={buttonClasses({ className: 'justify-start' })}>
+              <Link href="/courses/new" className={buttonClasses({ className: 'justify-start' })}>
+                {t.newCourse.action}
+              </Link>
+              <Link href="/admin/academics" className={buttonClasses({ variant: 'secondary', className: 'justify-start' })}>
                 {t.admin.manageStructure}
               </Link>
               <Link href="/admin/users" className={buttonClasses({ variant: 'secondary', className: 'justify-start' })}>

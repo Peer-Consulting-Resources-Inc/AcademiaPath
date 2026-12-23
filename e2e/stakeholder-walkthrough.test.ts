@@ -211,7 +211,6 @@ describe('stakeholder walkthrough (AP-DEMO-01)', () => {
     const calendar = await open('en', 'instructor', `${courseUrl()}/calendar`);
     const form = calendar.locator('form[data-event-form="create"]');
     await form.getByLabel(c.manage.title, { exact: true }).fill('Session 1: Kick-off');
-    await form.getByLabel(c.session.form.toggle).check();
     await form.getByLabel(c.session.form.number).fill('1');
     await form.getByLabel(c.session.form.joinUrl).fill(JOIN);
     await form.getByLabel('Unit 1 · Foundations').check();

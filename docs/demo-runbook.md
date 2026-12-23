@@ -88,19 +88,17 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 
 ## UC1 — Academic structure (administrator, 4 min)
 
-1. **Estructura académica** (**Academic structure**) › choose the year › click term `2026-2`.
-2. Under **Nuevo programa** (New program): code, name and **Tipo de programa** (**Certificación** for a certification
-   program such as a professional certificate, **Académico** for a degree) › **Crear programa**. Expected: "Programa …
-   creado."
-3. Click the program. Under **Nueva asignatura** (New subject):
-   - Code and title.
-   - **Secciones** (Sections), one per line, for example "Unidad 1 · Fundamentos" and "Unidad 2 · Práctica".
-   - **Crear asignatura**.
-4. Click the subject. Under **Nuevo curso ofertado en 2026-2** (New offering in 2026-2):
-   - The code is suggested.
-   - **Estado** **Borrador (solo personal)** (Draft (staff only)) is the default.
-   - **Crear curso ofertado**.
-5. **Matrículas** (Enrollments) next to the new offering opens its management page. Enroll
+1. **Resumen administrativo** › **Nuevo curso** (**New course**). The three steps are on one page:
+   - **1. Programa** › **Crear uno nuevo**: code, name and **Tipo de programa** (**Certificación** for a certification
+     program such as a professional certificate, **Académico** for a degree).
+   - **2. Asignatura**: code, title and **Secciones** (Sections), one per line, for example "Unidad 1 · Fundamentos" and
+     "Unidad 2 · Práctica".
+   - **3. Curso ofertado**: the current term, the code and the title are suggested; typing replaces them. **Estado**
+     **Borrador** is the default.
+2. **Crear y abrir el curso**. The new course's page opens.
+3. To show the hierarchy: **Estructura académica** (**Academic structure**) lists the program, its subject and the
+   offering under the term. **Programas y asignaturas** creates and edits programs and subjects where they are listed.
+4. **Matrículas** (Enrollments) on the new course's page opens its management page. Enroll
    `instructor@academiapath.example` as **Docente** (Instructor) and `reviewer@academiapath.example` as **Equipo de
    diseño** (Design team).
 
@@ -143,15 +141,16 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 ## UC4 — Live class with an automatic Google Meet (instructor, then student, 4 min)
 
 1. (Instructor) **Clases en vivo** (**Live classes**) › **Nuevo evento**:
-   - Today's date (the form starts on tomorrow's), a start about 10 minutes from now and an end an hour later.
+   - **Tipo** **En vivo en línea**, **Número de sesión** 1, **Duración** 1 hora and **Crear Google Meet automáticamente**
+     are already set.
+   - Title, today's date (the form starts on tomorrow's) and a start about 10 minutes from now.
    - **Visibilidad** Publicado.
-   - Tick **Este evento es una sesión de clase**, **Número de sesión** 1, and **Crear Google Meet automáticamente**.
    - **Agregar evento**. Expected: "Evento guardado. Google Meet creado; su enlace es el enlace del aula."
 2. (Student, ES) **Clases en vivo**:
    - **Unirse a Google Meet** (**Join Google Meet**) shows from 15 minutes before the start, with "Empieza pronto: ya
      puedes unirte", then "En vivo ahora" once the session starts.
    - In EN these read "Starting soon — you can join now" and "Live now".
-3. **Fallback:** if Google Meet is not connected, leave the automatic box unticked. Paste a Meet link into **Enlace del
+3. **Fallback:** if Google Meet is not connected, the automatic box is off. Paste a Meet link into **Enlace del
    aula virtual (opcional)** (Virtual classroom link). Any other link shows **Unirse a la clase** (**Join class**).
 
 ## UC5 — Recordings, documents and study packs (instructor, design team, student, 10 min)

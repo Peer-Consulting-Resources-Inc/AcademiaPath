@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { WhoCanApprove } from '@/components/content/WhoCanApprove';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useSession } from '@/components/session/SessionProvider';
 import { useCsrfAction } from '@/components/session/useCsrfAction';
@@ -47,7 +48,7 @@ export function StudyPackPanel({
   segments: DocumentDetail['document']['segments'];
   onMainChanged: () => void;
 }) {
-  const { handleUnauthorized } = useSession();
+  const { session, handleUnauthorized } = useSession();
   const { t } = useLocale();
   const s = t.studyPacks;
   const [state, setState] = useState<State>({ status: 'loading' });
@@ -275,6 +276,7 @@ export function StudyPackPanel({
             ) : null}
           </div>
         ) : null}
+        {working?.status === 'submitted' && session.status === 'authenticated' && working.submittedByUserId === session.user.id ? <WhoCanApprove courseId={courseId} /> : null}
         {!working && live && permissions.edit ? (
           <div className="space-y-1">
             <Button size="sm" variant="secondary" onClick={() => void rebuild()} disabled={pending} aria-describedby="study-pack-rebuild-hint">
