@@ -24,16 +24,20 @@ Labels are in English with the Spanish ones in parentheses. Use one browser prof
 approves. The design team account (`reviewer@academiapath.example`) can do step 3 instead of the instructor once it is
 enrolled, but it cannot create classes.
 
-**The day before:** create a class in a course made for testing and open its Join link as a guest. Whether guests wait in
-the lobby is decided by the Microsoft 365 tenant, not by AcademiaPath.
+**The day before:** administrator › **Integrations** › Microsoft Teams: **Who skips the lobby** (Quién entra sin pasar por
+la sala de espera) is **Everyone** (Todos) and **Who can present** (Quién puede presentar) as you need it: with **Organizer
+only**, a teacher who joins with another account cannot share a screen. For classes created earlier, **Apply to upcoming
+classes** (Aplicar a las próximas clases). Then create a class in a course made for testing and open its Join link as a
+guest: the Teams policies of the Microsoft 365 tenant can still make guests wait.
 
 ### 10 minutes before
 
 - [ ] Open the address and sign in to the three windows. The first page can be slow after a quiet period. Five failed
       sign-ins block an email for 15 minutes. Choose **EN** or **ES** in each window.
 - [ ] Administrator › **Integrations** (Integraciones):
-  - **Microsoft Teams** shows **Connected** (Conectado). If it says **Reconnect needed** (Requiere reconexión), click
-    **Connect again** (Volver a conectar) and sign in with the organizer's Microsoft account.
+  - **Microsoft Teams** › **Check connection** (Comprobar conexión) says **Working** (Funciona). If it says **Reconnect
+    needed** (Requiere reconexión), click **Connect again** (Volver a conectar) and sign in with the organizer's Microsoft
+    account.
   - **Live class platform** › **Current platform** (Plataforma actual) is **Microsoft Teams**. If not, choose it ›
     **Save platform** (Guardar plataforma).
 - [ ] On the laptop: a PDF with selectable text (not a scan), headings and definitions ("X is …"), up to 20 MB.

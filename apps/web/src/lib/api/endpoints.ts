@@ -99,10 +99,13 @@ import type {
   MeetingAccountRemoved,
   MyMeetingAccount,
   LivePlatform,
+  MicrosoftTeamsApplyResult,
   MicrosoftTeamsAvailability,
+  MicrosoftTeamsCheck,
   MicrosoftTeamsConnect,
   MicrosoftTeamsDisconnect,
   MicrosoftTeamsIntegration,
+  MicrosoftTeamsMeetingOptions,
   EmailTestResult,
   GoogleMeetAvailability,
   GoogleMeetConnect,
@@ -562,6 +565,12 @@ export const api = {
   microsoftTeamsAvailability: () => apiRequest<MicrosoftTeamsAvailability>('GET', '/integrations/microsoft-teams/availability'),
   connectMicrosoftTeams: (csrfToken: string) => apiRequest<MicrosoftTeamsConnect>('POST', '/integrations/microsoft-teams/connect', { csrfToken }),
   disconnectMicrosoftTeams: (csrfToken: string) => apiRequest<MicrosoftTeamsDisconnect>('DELETE', '/integrations/microsoft-teams', { csrfToken }),
+  // AP-MEET-06: the lobby and presenter settings, applying them to upcoming classes (some per request) and the check.
+  setMicrosoftTeamsMeetingOptions: (options: MicrosoftTeamsMeetingOptions, csrfToken: string) =>
+    apiRequest<MicrosoftTeamsMeetingOptions>('PUT', '/integrations/microsoft-teams/meeting-options', { csrfToken, body: options }),
+  applyMicrosoftTeamsMeetingOptions: (after: string | null, csrfToken: string) =>
+    apiRequest<MicrosoftTeamsApplyResult>('POST', '/integrations/microsoft-teams/meeting-options/apply', { csrfToken, body: { after } }),
+  checkMicrosoftTeams: (csrfToken: string) => apiRequest<MicrosoftTeamsCheck>('POST', '/integrations/microsoft-teams/check', { csrfToken }),
   createSessionTeams: (eventId: string, csrfToken: string) => apiRequest<CalendarEvent>('POST', `/calendar/events/${encodeURIComponent(eventId)}/teams`, { csrfToken }),
   // AP-MEET-04 people's own meeting accounts: the caller's, whether the hosting account is busy, and the administrators' list.
   myMeetingAccount: () => apiRequest<MyMeetingAccount>('GET', '/me/meeting-account'),

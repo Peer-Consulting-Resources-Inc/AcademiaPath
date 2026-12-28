@@ -421,6 +421,13 @@
       "when": 1797962648487,
       "tag": "0059_scorm_02_playback",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798468158773,
+      "tag": "0060_meet_06_lobby",
+      "breakpoints": true
     }
   ]
 }

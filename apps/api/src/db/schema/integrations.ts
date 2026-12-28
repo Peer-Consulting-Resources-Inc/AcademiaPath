@@ -92,18 +92,23 @@ export const calendarEventMeetSpaces = pgTable(
 /**
  * AP-MEET-03: the live-class platform new teaching sessions use (an administrator's setting). A single row (id 1); no
  * row means Google Meet, today's behaviour (a Meet is offered when Google is connected; otherwise a pasted link).
+ * AP-MEET-06: and who skips the lobby and who can present in new Teams meetings (kept when the account is disconnected).
  */
 export const liveClassSettings = pgTable(
   'live_class_settings',
   {
     id: smallint('id').primaryKey().default(1),
     platform: text('platform').notNull().default('google_meet'),
+    teamsLobbyBypass: text('teams_lobby_bypass').notNull().default('everyone'),
+    teamsPresenters: text('teams_presenters').notNull().default('organizer'),
     updatedByUserId: uuid('updated_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check('live_class_settings_singleton_check', sql`${t.id} = 1`),
     check('live_class_settings_platform_check', sql`${t.platform} IN ('google_meet', 'microsoft_teams', 'zoom', 'other')`),
+    check('live_class_settings_teams_lobby_bypass_check', sql`${t.teamsLobbyBypass} IN ('everyone', 'organization', 'organizer')`),
+    check('live_class_settings_teams_presenters_check', sql`${t.teamsPresenters} IN ('organizer', 'everyone')`),
   ],
 );
 

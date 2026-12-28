@@ -23,9 +23,11 @@ import type {
   GoogleMeetStatus,
   LiveClassPlatform,
   LivePlatform,
+  MicrosoftTeamsCheck,
   MicrosoftTeamsIntegration,
 } from '@/lib/api/types';
 import { ScormSwitchCard } from './ScormSwitchCard';
+import { TeamsMeetingOptions } from './TeamsMeetingOptions';
 
 type Load = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: GoogleMeetIntegration };
 type CallbackResult = keyof ReturnType<typeof useLocale>['t']['integrations']['meet']['results'];
@@ -481,7 +483,7 @@ function PlatformCard({ version }: { version: number }) {
 
 type TeamsLoad = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: MicrosoftTeamsIntegration; platform: LivePlatform | null };
 
-/** AP-MEET-03: the Microsoft Teams connection (one organizer account), as the Google Meet card. */
+/** AP-MEET-03: the Microsoft Teams connection (one organizer account), as the Google Meet card. AP-MEET-06: its check and the meeting options. */
 function TeamsCard({ onChanged }: { onChanged: () => void }) {
   const { t, locale } = useLocale();
   const g = t.integrations.teams;
@@ -491,6 +493,8 @@ function TeamsCard({ onChanged }: { onChanged: () => void }) {
   const pathname = usePathname();
   const [state, setState] = useState<TeamsLoad>({ status: 'loading' });
   const [confirming, setConfirming] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState<MicrosoftTeamsCheck['result'] | null>(null);
   const { run, pending, result, clearResult } = useCsrfAction();
   const returned = params.get('microsoftTeams');
   const callback = TEAMS_RESULTS.find((value) => value === returned) ?? null;
@@ -508,10 +512,27 @@ function TeamsCard({ onChanged }: { onChanged: () => void }) {
   }, [load]);
   const connect = async () => {
     clearResult();
+    setChecked(null);
     const started = await run((csrf) => api.connectMicrosoftTeams(csrf));
     if (started) window.location.assign(started.authorizationUrl);
   };
+  const refresh = () => {
+    void load();
+    onChanged();
+  };
+  const check = async () => {
+    setChecking(true);
+    setChecked(null);
+    const answer = await run((csrf) => api.checkMicrosoftTeams(csrf));
+    setChecking(false);
+    if (!answer) return;
+    setChecked(answer.result);
+    if (answer.result !== 'reconnect_needed') return;
+    if (callback) router.replace(pathname);
+    refresh();
+  };
   const disconnect = async () => {
+    setChecked(null);
     const done = await run((csrf) => api.disconnectMicrosoftTeams(csrf), () => g.disconnectedDone);
     setConfirming(false);
     if (done) {
@@ -576,8 +597,13 @@ function TeamsCard({ onChanged }: { onChanged: () => void }) {
           {data!.status !== 'not_configured' ? (
             <div className="flex flex-wrap gap-2">
               <Button size="sm" disabled={pending} onClick={() => void connect()}>
-                {pending && !confirming ? g.connecting : linked ? g.reconnect : g.connect}
+                {pending && !confirming && !checking ? g.connecting : linked ? g.reconnect : g.connect}
               </Button>
+              {data!.status === 'connected' ? (
+                <Button size="sm" variant="secondary" disabled={pending} onClick={() => void check()}>
+                  {checking ? g.checking : g.check}
+                </Button>
+              ) : null}
               {linked && !confirming ? (
                 <Button
                   size="sm"
@@ -606,6 +632,12 @@ function TeamsCard({ onChanged }: { onChanged: () => void }) {
               </div>
             </div>
           ) : null}
+          {checked && checked !== data!.status ? (
+            <div data-teams-check={checked}>
+              <Alert tone={checked === 'working' ? 'success' : 'error'}>{g.checkResults[checked]}</Alert>
+            </div>
+          ) : null}
+          {data!.status !== 'not_configured' ? <TeamsMeetingOptions initial={data!.meetingOptions} onReconnectNeeded={refresh} /> : null}
           <div className="space-y-2 border-t border-slate-200 pt-3 text-xs text-slate-600">
             <p>{g.scopes}</p>
             <p className="font-medium text-slate-700">{g.redirectUris}</p>

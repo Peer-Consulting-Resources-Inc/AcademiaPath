@@ -5,7 +5,8 @@
  * deleted) the meeting is deleted at Microsoft. If Microsoft fails, nothing changes here (502) and the person can try
  * again; if the account is no longer connected (or another account was connected since), the class still changes here
  * and the meeting is left as it is. AP-MEET-04: every call uses the account that hosts the class (a person's own or the
- * institution's); a class whose own account was disconnected is link-only. Recordings: see recordings.ts.
+ * institution's); a class whose own account was disconnected is link-only. Recordings: see recordings.ts. AP-MEET-06: a new
+ * meeting gets the institution's lobby and presenter settings (options.ts); following the class never changes them.
  */
 import { eq, inArray } from 'drizzle-orm';
 import { recordAudit } from '../../audit.js';
@@ -26,6 +27,7 @@ import {
   withTeamsToken,
 } from './connection.js';
 import { createOnlineMeeting, deleteOnlineMeeting, MicrosoftRequestError, updateOnlineMeeting } from './graph.js';
+import { meetingOptions } from './options.js';
 import { checkTeamsNow, importTeamsOnVisit } from './recordings.js';
 
 const cancelledConflict = () => new ApiProblem(409, 'EVENT_CANCELLED', 'This event is cancelled and can no longer change.');
@@ -103,7 +105,8 @@ export const microsoftTeamsProvider: LiveClassProvider = {
     if (row.joinUrl) throw new ApiProblem(409, 'TEAMS_JOIN_LINK_EXISTS', 'This session already has a classroom link. Remove it first to create a Microsoft Teams meeting.');
     if (existing && !existing.cancelledAt) return { joinUrl: existing.joinUrl };
     const account = await accountForNewMeeting(tx, by.userId, 'microsoft_teams');
-    const meeting = await withTeamsToken(ctx, 'creating a meeting', async (token, used) => ({ ...(await createOnlineMeeting(teams, token, details(row))), subject: used.accountObjectId }), account);
+    const options = await meetingOptions(tx);
+    const meeting = await withTeamsToken(ctx, 'creating a meeting', async (token, used) => ({ ...(await createOnlineMeeting(teams, token, details(row), options)), subject: used.accountObjectId }), account);
     const values = { meetingId: meeting.id, joinUrl: meeting.joinUrl, createdByUserId: by.userId, createdAt: by.at, cancelledAt: null, recordingsCheckedAt: null };
     await tx
       .insert(calendarEventTeamsMeetings)

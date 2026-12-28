@@ -571,6 +571,17 @@ administrator of the institution's Microsoft 365 tenant.
    recordings now" and the recording appears for course members. If a recording cannot be opened from AcademiaPath,
    staff edit it and paste its share link.
 
+10. **Lobby and presenters (AP-MEET-06):** on the same card an administrator chooses who skips the lobby (everyone by
+    default) and who can present (the organizer by default) in new Teams meetings; "Apply to upcoming classes" gives the
+    settings to the meetings of classes that have not started. "Check connection" confirms before a class that Microsoft
+    still accepts the connection. Two things to know:
+    - The organizer is the Microsoft account that created the meeting. With "Organizer only", a teacher who joins a class
+      of the shared account with another account cannot share a screen: choose "Everyone", or let teachers connect their
+      own account (AP-MEET-04).
+    - The tenant's Teams policies come first (Teams admin center › Meetings › Meeting policies): people outside the
+      organization join only if anonymous users may join, and can still wait until someone of the organization is in the
+      meeting unless anonymous users may start one. Test with a guest before relying on it.
+
 **Turn it off:** choose another platform, disconnect, then delete the three secrets and redeploy; existing Teams links
 and imported recordings stay. **Disconnect** deletes the tokens here; to revoke access at Microsoft as well, remove the
 app's consent in Entra (Enterprise applications › AcademiaPath › Permissions) or in the account's My Apps page.
