@@ -84,6 +84,18 @@ the lobby is decided by the Microsoft 365 tenant, not by AcademiaPath.
   (paste the link)** (Otra (pegar el enlace)) › **Save platform**. The instructor reloads **Live classes** and pastes the
   link in **Meeting link** (Enlace de la reunión). Set the platform back to Microsoft Teams afterwards.
 
+### If a deploy fails
+
+The site stays up: a new version gets traffic only after it passes its tests, and a failure leaves people on the previous
+one. Database migrations run before the deploy; that is safe because, by policy, they only add. Go on with the demo, and
+tell Sagar that the **Deploy to Cloud Run (demo)** run is red (its last step says which version serves).
+
+### Roll back
+
+If a deploy passed but the site misbehaves, Sagar (or someone Sagar authorizes) runs **Actions › Roll back (manual) › Run
+workflow** on GitHub. Both services return to the previous version in a minute or two, with the same data and accounts;
+then reload the page. The faulty change must be reverted before the next merge. Details: `infra/README.md`.
+
 # Full walkthrough: the seven use cases (AP-DEMO-07)
 
 A click-by-click guide to the university demo script, with the interface in **Spanish** (English labels in parentheses).

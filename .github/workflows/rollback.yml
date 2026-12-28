@@ -1,0 +1,44 @@
+name: Roll back (manual)
+
+# AP-OPS-10: sends all traffic of the API and the web app back to their previous revisions, the ones that served before the
+# last successful deployment. MANUAL ONLY. It builds nothing, runs no migration and creates no revision, so it takes a
+# minute or two. The database keeps its migrations: they only add, so the previous revisions work with them.
+#
+# It does not change the code: the next push to main deploys main again. Revert or fix the faulty commit first.
+# See infra/README.md, "Roll back".
+
+on:
+  workflow_dispatch:
+
+# Never at the same time as a deployment: it waits for the one that is running.
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+env:
+  PROJECT_NUMBER: "871079669510"
+  REGION: us-central1
+  API_SERVICE: academiapath-api
+  WEB_SERVICE: academiapath-web
+
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Send traffic back to the previous revisions
+        run: |
+          export API_URL="https://${API_SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"
+          export WEB_URL="https://${WEB_SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"
+          bash infra/cloud-run-release.sh roll-back

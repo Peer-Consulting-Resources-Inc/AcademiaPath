@@ -73,10 +73,11 @@ no path filters. To rename the job, update the ruleset in the same change.
 
 ## After every deployment
 
-1. The `Deploy to Cloud Run (demo)` run for the merge commit is green (it checks `/api/v1/health` and `/login`).
+1. The `Deploy to Cloud Run (demo)` run for the merge commit is green. It tests each new revision before it gets traffic; if it
+   is red, the previous version still serves (`infra/README.md`, "If a deploy fails").
 2. Sign in on both web URLs (the `run.app` URL printed by the deploy run and the alternate `*.a.run.app` URL).
 3. Manual QA on the changed feature and the main paths, in English and Spanish: Havisha (Student, Design Team),
    Atharva (Instructor, Non-editing Instructor); administrator cases only with explicit authorization.
 4. Testers record the results they actually observed in the QA sheet. A green deployment is not functional acceptance.
-5. If something is broken, report it to Sagar. Rolling back (a revert merge or moving Cloud Run traffic) is itself a
-   deployment and needs his authorization.
+5. If something is broken, report it to Sagar. Rolling back (the **Roll back (manual)** workflow, or a revert merge)
+   is itself a deployment and needs his authorization.

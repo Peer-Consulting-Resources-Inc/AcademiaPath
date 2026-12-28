@@ -34,11 +34,45 @@ Environment variables for each service, and where each value comes from, are lis
 
 1. It authenticates with the `GCP_SA_KEY` repository secret, the JSON key of `academiapath-deployer`.
 2. It builds the `api`, `migrate` and `web` images and pushes them to Artifact Registry. `API_ORIGIN` is passed at build time because Next.js fixes its rewrites when it builds.
-3. It runs the `academiapath-migrate` job and waits for it. A failed migration stops the deployment before the API changes.
-4. It deploys `academiapath-api`, then `academiapath-web`.
-5. It smoke-tests `/api/v1/health`, `/api/v1/ready` (must answer 200 and report the commit being deployed as `buildSha`) and the web `/login` page.
+3. It runs the `academiapath-migrate` job and waits for it. A failed migration stops the deployment before the API changes. The previous version keeps serving on the migrated database, which is safe because migrations only add (see "Rules for changing the deployment").
+4. It deploys `academiapath-api` as a new revision **without traffic**, tagged `candidate`, and tests it at its own URL (`https://candidate---academiapath-api-….run.app`): `/api/v1/health`, and `/api/v1/ready`, which must answer 200 and report the commit being deployed as `buildSha`. Then the same for `academiapath-web`: `/login`, and `/api/v1/ready` through the web app.
+5. It sends all traffic to the new API, tests the new web revision (still without traffic) against it, and sends all traffic to the new web revision.
+6. It smoke-tests the public addresses. The revisions that were replaced keep the tag `previous`, for a rollback.
 
-A full run takes about 5 minutes. The first one succeeded on November 10, 2026 (commit `98996d1`).
+A full run takes about 5 minutes, plus the tests of step 4 and 5. The first one succeeded on November 10, 2026 (commit `98996d1`). The traffic steps are in [`cloud-run-release.sh`](cloud-run-release.sh) (AP-OPS-10). They use the deployer's existing roles, and revisions without traffic cost nothing while idle (`--min-instances=0`).
+
+The web image has the API's public address built in, so the new web app can reach the new API only once the API has switched. For those seconds people use the previous web app with the new API, as in every deployment before.
+
+### If a deploy fails
+
+The site keeps working: people stay on the previous version, or are sent back to it. The run is red, and its last step, **Keep the previous revisions serving**, says which revisions serve.
+
+| It failed in | What happened to traffic |
+| --- | --- |
+| Migrations, **Deploy API**, **Deploy web**, or a test marked "no traffic yet" | Nothing moved |
+| **Test the new web revision with the new API** | The API was switched back; the web app never moved |
+| **Smoke test**, or a run cancelled half-way | Every service that had switched was switched back |
+
+1. Read the red step. A new revision that failed its tests can still be opened at its `candidate` URL and has its own logs in Cloud Run.
+2. Fix it and merge, or re-run the workflow if the cause was temporary. Migrations that already ran stay, and are not run twice.
+3. If the last step says a service could **NOT** be switched back, run the command it prints.
+
+### Roll back
+
+For a deployment that passed but turns out to be bad. It needs Sagar's authorization, like any deployment.
+
+1. **Actions → Roll back (manual) → Run workflow**, on `main` ([`rollback.yml`](../.github/workflows/rollback.yml)). In a minute or two, both services return to the revisions that served before the last successful deployment. It builds nothing and runs no migration; it tests those revisions first, and waits for a deployment in progress. Running it again changes nothing: it goes back one version only.
+2. **Revert or fix the faulty commit before the next merge:** the rollback does not change the code, and every push to `main` deploys `main`.
+
+The `previous` revisions exist from the first deployment made with this workflow. Without GitHub Actions, the same change by hand is (`gcloud run revisions list --service=academiapath-api --region=us-central1` shows the names):
+
+```bash
+gcloud run services update-traffic academiapath-web --region=us-central1 --to-revisions=PREVIOUS_WEB_REVISION=100 --remove-tags=candidate
+```
+
+```bash
+gcloud run services update-traffic academiapath-api --region=us-central1 --to-revisions=PREVIOUS_API_REVISION=100 --remove-tags=candidate
+```
 
 ## Custom domains (AP-OPS-09)
 
@@ -201,13 +235,7 @@ The demo database starts empty. The one-off Cloud Run job `academiapath-seed-dem
    - **Reviewer:** **Content review** counts.
    - **Student:** three courses; unread announcements; the calendar; released grades in Project Management. Open the document *Service value chain overview* and download it, which proves the bucket holds the files.
 
-**Rollback.** The migrations only add tables, so the previous revision runs on the new schema:
-
-```bash
-gcloud run services update-traffic academiapath-api --region=us-central1 --to-revisions=PREVIOUS_REVISION=100
-gcloud run services update-traffic academiapath-web --region=us-central1 --to-revisions=PREVIOUS_REVISION=100
-```
-
+**Rollback.** The migrations only add tables, so the previous revision runs on the new schema: see "Roll back" above.
 The demo data can stay. Never reset or delete the database.
 
 **Without GitHub Actions.** In Cloud Shell, run the two commands of `seed-demo.yml` (`gcloud run jobs deploy …` with the deployed `migrate` image, then `gcloud run jobs execute academiapath-seed-demo --update-env-vars=DEMO_SEED_MODE=…,DEMO_SEED_CONFIRM=… --wait`).
@@ -565,7 +593,8 @@ to set up. Before teachers use it, know that:
 - **No secrets in Git:** they go to Secret Manager and are mounted with `--set-secrets`.
 - **New environment variables:** add them to `deploy.yml` and document them in `cloud-run.env.example`. The local `.env.example` covers development only.
 - **Runtime identity:** the services run as `academiapath-runtime`, never as the default Compute service account, which has Editor on the whole project.
-- **Migrations:** schema changes go through Drizzle migrations. The workflow applies them automatically before the API deploy.
+- **Migrations:** schema changes go through Drizzle migrations. The workflow applies them automatically before the API deploy, while the previous version serves, and a rollback does not undo them. So a migration only adds (tables, columns with a default, indexes); it never removes or renames what the previous version uses.
+- **Changes by hand:** traffic goes to a named revision, so a revision made with `gcloud run services update` gets no traffic, and the next deployment replaces it. Change `deploy.yml` instead.
 - **Merges deploy:** merging to `main` deploys, so keep `main` green and review infrastructure changes first.
 
 ## Known limitations
