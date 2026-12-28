@@ -9,17 +9,17 @@
  *        with an instructor and a design-team member;
  *   UC2. bulk enrollment by pasting CSV rows (new accounts and an existing one), the one-time links file, and one
  *        student activating the account and signing in;
- *   UC3. a shared rubric template with levels, a rich-text lesson and an assignment from the template, review by
- *        another person, approval and publication of the course;
+ *   UC3. a shared rubric template with levels, a rich-text lesson and an assignment from the template, published
+ *        by their author, and publication of the course;
  *   UC4. a live online session with "Crear Google Meet automáticamente"; the student sees "Unirse a Google Meet",
  *        starting soon;
- *   UC5. after the session, its recording is imported and the student is notified; "Buscar grabaciones ahora"; a PDF
- *        and a DOCX with the extractive summary, the study brief and the guided tutor quoting the approved notes; the
- *        PDF's study pack reviewed and approved, started by the student from the course home and shown in "Lo que
- *        sigue", and the course team's insights;
+ *   UC5. after the session, its recording is imported and the student is notified; "Buscar grabaciones ahora"; the
+ *        module PDF, whose study content is published as soon as it is built, a DOCX as a material and the guided
+ *        tutor quoting it; the student starts the module from the course home and finds it in "Lo que sigue", and the
+ *        course team sees its insights;
  *   UC6. the student sees the rubric levels, submits; the instructor grades by levels and points, the server computes
  *        9 / 10 (18.0 / 20); nothing is visible to the student until the grades are released;
- *   UC7. at-risk report, course communication pages, the audit log entries of this rehearsal's own approvals,
+ *   UC7. at-risk report, course communication pages, the audit log entries of this rehearsal's own publications,
  *        publication and grade release (who and when), a certificate and its public verification page, and the course
  *        page at phone width.
  *
@@ -36,7 +36,7 @@ import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { makeDocx, makePdf } from '../apps/api/test/helpers/documents.ts';
 import { joinPhase, startsSoon } from '../apps/web/src/components/communications/joinWindow.ts';
-import { apiGet, apiWrite, BASE, context, EMAIL, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
+import { addContent, apiGet, apiWrite, BASE, context, EMAIL, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
 
 const ES = MESSAGES.es;
 const FAKE = process.env.E2E_FAKE_GOOGLE ?? 'http://127.0.0.1:4555';
@@ -301,11 +301,11 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
     });
   });
 
-  it('UC3. content: shared rubric with levels, rich-text lesson, assignment from the template, review by another person, approval and publication', async () => {
+  it('UC3. content: shared rubric with levels, rich-text lesson, assignment from the template, published by their author; the course is published', async () => {
     const m = ES.assignments.templates;
     const r = ES.assignments.rubric;
     const f = ES.content.form;
-    const review = ES.content.review;
+    const publishing = ES.publishing.panel;
     await step('UC3. shared rubric template with levels (administrator)', async () => {
       const page = await open('admin', '/admin');
       await follow(page, () => sidebar(page, ES.nav.sharedRubrics).click(), /\/admin\/rubrics$/);
@@ -332,8 +332,7 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
     await step('UC3. rich-text lesson with heading, bold and preview (design team)', async () => {
       await follow(page, () => page.getByRole('link', { name: new RegExp(SUBJECT.title) }).first().click(), new RegExp(`/courses/${ids.course}$`));
       const unit = page.locator(`#section-${ids.unit}`);
-      await unit.getByRole('button', { name: ES.content.section.addContent }).click();
-      assert.equal(await page.locator(`${prefix}-type option:checked`).innerText(), ES.content.form.typeOptions.page);
+      await addContent(unit, 'page');
       await page.locator(`${prefix}-title`).fill(LESSON);
       const toolbar = page.getByRole('toolbar', { name: f.toolbar });
       await page.locator(`${prefix}-body`).focus();
@@ -350,13 +349,13 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await preview.getByRole('heading', { level: 2, name: 'Qué muestra un mapa del servicio' }).waitFor();
       assert.equal(await preview.locator('strong').innerText(), 'acción del cliente');
       await shot(page, 'uc3-lesson-preview');
-      await page.getByRole('button', { name: ES.content.section.saveDraft }).click();
+      await page.getByRole('button', { name: publishing.publish, exact: true }).click();
+      await unit.getByText(publishing.publishedItem(LESSON)).waitFor();
       await unit.getByRole('link', { name: LESSON }).waitFor();
     });
     await step('UC3. assignment with due date and the shared rubric template (design team)', async () => {
       const unit = page.locator(`#section-${ids.unit}`);
-      await unit.getByRole('button', { name: ES.content.section.addContent }).click();
-      await page.locator(`${prefix}-type`).selectOption('assignment');
+      await addContent(unit, 'assignment');
       await page.locator(`${prefix}-title`).fill(ASSIGNMENT);
       await page.locator(`${prefix}-assignment-instructions`).fill('Dibuja el mapa del servicio de matrícula en un curso y explica una mejora.');
       assert.ok(await page.getByLabel(f.dueAt).isVisible());
@@ -370,34 +369,16 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       if (await replace.isVisible().catch(() => false)) await replace.click();
       await page.locator('[data-template-notice]').filter({ hasText: m.appliedDraft(TEMPLATE) }).waitFor();
       await shot(page, 'uc3-assignment-template');
-      await page.getByRole('button', { name: ES.content.section.saveDraft }).click();
+      await page.getByRole('button', { name: publishing.publish, exact: true }).click();
+      await unit.getByText(publishing.publishedItem(ASSIGNMENT)).waitFor();
       await unit.getByRole('link', { name: ASSIGNMENT }).waitFor();
     });
     const activities = (await apiGet<{ items: Array<{ id: string; title: string }> }>('reviewer', `/courses/${ids.course}/sections/${ids.unit}/activities?limit=100`)).items;
     ids.lesson = activities.find((a) => a.title === LESSON)!.id;
     ids.assignment = activities.find((a) => a.title === ASSIGNMENT)!.id;
-    await step('UC3. submit both for review: another reviewer must approve (design team)', async () => {
-      for (const title of [LESSON, ASSIGNMENT]) {
-        await follow(page, () => page.getByRole('link', { name: title }).first().click(), /\/activities\//);
-        await page.locator('section[aria-labelledby="review-heading"]').getByRole('button', { name: review.submit }).click();
-        await page.getByText(review.submitted).first().waitFor();
-        await page.getByText(review.ownSubmission).waitFor();
-        assert.deepEqual(await leaks(page, 'es'), []);
-        await follow(page, () => page.getByRole('navigation', { name: ES.common.breadcrumb }).getByRole('link', { name: SUBJECT.title }).click(), new RegExp(`/courses/${ids.course}$`));
-      }
-    });
     await close(page);
-    await step('UC3. approve both and publish the course (administrator)', async () => {
-      const admin = await open('admin', `/courses/${ids.course}/activities/${ids.lesson}`);
-      for (const id of [ids.lesson, ids.assignment]) {
-        if (!admin.url().endsWith(id)) {
-          const started = performance.now();
-          await admin.goto(`${BASE}/courses/${ids.course}/activities/${id}`);
-          await measured(admin, started);
-        }
-        await admin.locator('section[aria-labelledby="review-heading"]').getByRole('button', { name: review.approve, exact: true }).click();
-        await admin.getByText(review.approved).first().waitFor();
-      }
+    await step('UC3. publish the course (administrator)', async () => {
+      const admin = await open('admin', '/admin');
       await follow(admin, () => sidebar(admin, ES.nav.coursesEnrollments).click(), /\/admin\/courses$/);
       await admin.locator('#course-search').fill(courseCode);
       await follow(admin, () => admin.locator('tr', { hasText: courseCode }).getByRole('link', { name: ES.courseAdmin.manage }).click(), new RegExp(`/admin/courses/${ids.course}$`));
@@ -509,10 +490,9 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await close(page);
     });
 
-    const lib = ES.documents.library;
     const files = [
       {
-        name: 'mapas-del-servicio.pdf',
+        name: `Guía de mapas del servicio ${TAG}.pdf`,
         title: `Guía de mapas del servicio ${TAG}`,
         mime: 'application/pdf',
         data: makePdf([
@@ -527,55 +507,34 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
         data: makeDocx(['El recorrido de matrícula empieza cuando un estudiante elige un curso.', 'Cada paso del recorrido debe tener un responsable y un resultado medible.', 'Los comentarios de los estudiantes muestran dónde el recorrido es lento o confuso.']),
       },
     ];
-    await step('UC5. upload a PDF and a DOCX and submit them for review (instructor)', async () => {
+    await step('UC5. upload the module PDF, whose study content is built and published, and a DOCX as a material (instructor)', async () => {
       const page = await open('instructor', `/courses/${ids.course}`);
-      await page.locator('[data-upload-toggle]').click();
-      await page.getByRole('heading', { name: lib.uploadHeading }).waitFor();
-      const form = page.locator('form:has(#document-file)');
-      for (const [index, file] of files.entries()) {
-        await form.locator('#document-section').selectOption(ids.unit);
-        // AP-STUDY-07A: the first upload of the section is ticked as its main study document (the one with a study pack);
-        // the second stays a material.
-        assert.equal(await form.getByLabel(lib.mainStudyDocument).isChecked(), index === 0, file.name);
-        await form.locator('#document-title').fill(file.title);
-        await page.setInputFiles('#document-file', { name: file.name, mimeType: file.mime, buffer: file.data });
-        await form.getByRole('button', { name: lib.upload }).click();
-        await page.getByText(lib.uploadedDraft(file.title)).waitFor({ timeout: 30_000 });
-      }
+      const unit = page.locator(`#section-${ids.unit}`);
+      await unit.locator('[data-module-file]').setInputFiles({ name: files[0]!.name, mimeType: files[0]!.mime, buffer: files[0]!.data });
+      const card = unit.locator('[data-module-document="published"]');
+      await card.getByText(ES.publishing.module.done).waitFor({ timeout: 30_000 });
+      await card.locator('[data-view-as-student]').waitFor();
+      await shot(page, 'uc5-module-pdf');
+      await addContent(unit, 'material');
+      const form = unit.locator(`form:has(#material-${ids.unit}-file)`);
+      await form.locator(`#material-${ids.unit}-title`).fill(files[1]!.title);
+      await form.locator(`#material-${ids.unit}-file`).setInputFiles({ name: files[1]!.name, mimeType: files[1]!.mime, buffer: files[1]!.data });
+      await form.locator('button[type="submit"]').click();
+      await unit.getByRole('link', { name: files[1]!.title }).waitFor({ timeout: 30_000 });
+      assert.deepEqual(await leaks(page, 'es'), []);
       await close(page);
     });
     const activities = (await apiGet<{ items: Array<{ id: string; title: string }> }>('instructor', `/courses/${ids.course}/sections/${ids.unit}/activities?limit=100`)).items;
     ids.pdf = activities.find((a) => a.title === files[0]!.title)!.id;
     ids.docx = activities.find((a) => a.title === files[1]!.title)!.id;
-    await step('UC5. submit (instructor) and approve (design team) both documents', async () => {
-      for (const [role, button, done] of [
-        ['instructor', ES.content.review.submit, ES.content.review.submitted],
-        ['reviewer', ES.content.review.approve, ES.content.review.approved],
-      ] as const) {
-        for (const id of [ids.pdf, ids.docx]) {
-          const page = await open(role, `/courses/${ids.course}/activities/${id}`);
-          await page.locator('section[aria-labelledby="review-heading"]').getByRole('button', { name: button, exact: true }).click();
-          await page.getByText(done).first().waitFor();
-          await close(page);
-        }
-      }
-    });
-    await step('UC5. student opens the documents: the main one says "study pack coming soon", the material shows its file; never raw text', async () => {
-      const page = await open('student', `/courses/${ids.course}/activities/${ids.pdf}`);
-      await page.getByTestId('document-file').getByText(ES.studyPacks.main.badge).waitFor();
-      await page.getByTestId('study-pack-coming-soon').getByText(ES.documents.panel.comingSoon).waitFor();
-      assert.equal(ES.documents.panel.comingSoon, 'Paquete de estudio próximamente');
-      assert.equal(await page.locator('[id^="segment-"]').count(), 0, 'no extracted text');
-      await shot(page, 'uc5-document-coming-soon');
-      assert.deepEqual(await leaks(page, 'es'), []);
-      await close(page);
+    await step('UC5. student opens the material: its file, never raw text', async () => {
       const material = await open('student', `/courses/${ids.course}/activities/${ids.docx}`);
       await material.getByTestId('document-file').getByRole('link', { name: new RegExp(`^${ES.documents.panel.download}`) }).waitFor();
       assert.equal(await material.getByTestId('study-pack-coming-soon').count(), 0, 'a material has no study pack');
       assert.equal(await material.locator('[id^="segment-"]').count(), 0, 'no extracted text');
       await close(material);
     });
-    await step('UC5. the guided tutor answers by quoting the approved document', async () => {
+    await step('UC5. the guided tutor answers by quoting the published document', async () => {
       const t = ES.tutor;
       const page = await open('student', `/courses/${ids.course}/activities/${ids.docx}`);
       await page.getByTestId('document-file').waitFor();
@@ -585,28 +544,14 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await page.getByRole('button', { name: t.ask, exact: true }).click();
       const answer = page.locator('[role="log"] article').nth(1);
       await answer.locator('blockquote', { hasText: 'responsable y un resultado medible' }).first().waitFor({ timeout: 15_000 });
-      assert.equal(await answer.getByText(t.notFound, { exact: true }).count(), 0, 'found in the approved material');
+      assert.equal(await answer.getByText(t.notFound, { exact: true }).count(), 0, 'found in the published material');
       await shot(page, 'uc5-tutor');
       assert.deepEqual(await leaks(page, 'es'), []);
       await close(page);
     });
-    // AP-STUDY-04: the PDF's study pack, built at upload, goes through its own review; students then study it from the
-    // course home and their home page, and the course team sees insights per module.
+    // AP-STUDY-04: students study the PDF's study pack from the course home and their home page, and the course team sees
+    // insights per module.
     const sp = ES.studyPacks;
-    await step('UC5. the instructor submits the PDF\'s study pack and the design team approves it', async () => {
-      for (const [role, button, done] of [
-        ['instructor', sp.submit, sp.submitted],
-        ['reviewer', sp.approve, null],
-      ] as const) {
-        const page = await open(role, `/courses/${ids.course}/activities/${ids.pdf}`);
-        const panel = page.getByTestId('study-pack-panel');
-        await panel.getByRole('button', { name: button, exact: true }).click();
-        if (done) await panel.getByText(done).waitFor();
-        else await panel.getByText(sp.liveLine(1)).waitFor();
-        assert.deepEqual(await leaks(page, 'es'), [], role);
-        await close(page);
-      }
-    });
     await step('UC5. the student starts the study pack from the course home and sees it on the home page', async () => {
       // AP-STUDY-07A: the PDF's own page now shows its study pack: modules with their states and Start.
       const document = await open('student', `/courses/${ids.course}/activities/${ids.pdf}`);
@@ -624,7 +569,7 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await tabs.getByRole('link', { name: ES.courseHome.tabs.chapters }).click();
       const overview = page.locator(`#section-${ids.unit} [data-study-pack="${ids.pdf}"]`);
       await overview.getByText(sp.label).first().waitFor();
-      assert.equal(sp.label, 'Paquete de estudio — creado a partir del documento con reglas fijas, sin IA generativa · revisado por el equipo del curso');
+      assert.equal(sp.label, 'Paquete de estudio — creado a partir del documento con reglas fijas, sin IA generativa');
       await shot(page, 'uc5-course-study-pack');
       await follow(page, () => overview.getByRole('link', { name: new RegExp(`^${sp.home.start}`) }).click(), /\/study\?section=/);
       await page.getByTestId('reader-section').waitFor();
@@ -741,13 +686,13 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await visit('groups', () => page.locator('[data-profile-menu]').getByRole('link', { name: ES.nav.myGroups }).click(), /\/groups$/, ES.groups.list.myTitle);
       await close(page);
     });
-    await step('UC7. the audit log shows this rehearsal\'s approvals, publication and grade release, with who and when (administrator)', async () => {
+    await step('UC7. the audit log shows this rehearsal\'s publications and grade release, with who and when (administrator)', async () => {
       const l = ES.auditLog;
       const page = await open('admin', '/admin');
       await follow(page, () => sidebar(page, ES.nav.auditLog).click(), /\/admin\/audit-log$/);
       await page.locator('#audit-course').selectOption(ids.course);
       await page.locator('[data-audit-actions] summary').click();
-      const wanted = ['activity.approved', 'course.published', 'grades.released'] as const;
+      const wanted = ['activity.published', 'course.published', 'grades.released'] as const;
       for (const action of wanted) await page.getByRole('checkbox', { name: l.actionLabels[action], exact: true }).check();
       await page.locator('[data-audit-actions] summary').getByText(l.actionsSummary(3)).waitFor();
       await page.waitForFunction((actions) => {
@@ -759,8 +704,8 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
         .evaluateAll((elements) => elements.map((el) => ({ action: el.getAttribute('data-action'), when: el.querySelector('td')?.textContent ?? '', text: (el as HTMLElement).innerText })));
       // Who (the actor's e-mail), when (the first column) and the course, for each entry.
       const by = (action: string, email: string) => rows.filter((row) => row.action === action && row.text.includes(email) && row.text.includes(courseCode) && /\d{1,2}.*\d{1,2}:\d{2}/.test(row.when)).length;
-      assert.equal(by('activity.approved', EMAIL.admin), 2, 'lesson and assignment approved by the administrator');
-      assert.equal(by('activity.approved', EMAIL.reviewer), 2, 'documents approved by the design team');
+      assert.equal(by('activity.published', EMAIL.reviewer), 2, 'lesson and assignment published by the design team');
+      assert.equal(by('activity.published', EMAIL.instructor), 2, 'documents published by the instructor');
       assert.equal(by('course.published', EMAIL.admin), 1);
       assert.equal(by('grades.released', EMAIL.instructor), 1);
       await shot(page, 'uc7-audit-log');

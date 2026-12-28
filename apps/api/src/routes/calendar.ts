@@ -291,9 +291,9 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
     async (request) => {
       const row = await load(db, request.params.eventId);
       const { course, access } = await authorize(request, row);
-      // AP-MEET-02/03: a session whose meeting ended recently is checked for recordings first (throttled; Teams for staff).
+      // AP-MEET-02/03: a session whose meeting ended recently is checked for recordings first (throttled), whoever opens it.
       if (access && row.sessionMode && recordingsVisible(canInCourse(access, 'calendar.viewAll'), row.status)) {
-        await importRecordingsOnVisit(app, [row], { staff: canInCourse(access, 'calendar.viewAll') });
+        await importRecordingsOnVisit(app, [row]);
       }
       const viewer = access ? await viewerOf(access, linksActivity([row])) : RESTRICTED_VIEWER;
       return calendarEventView(row, course, (await sessionViews(db, [row], () => viewer)).get(row.id) ?? null);

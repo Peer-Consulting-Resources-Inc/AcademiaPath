@@ -29,6 +29,7 @@ import { assertSectionOpen } from '../progress/model.js';
 import { blockingFindings } from '../quality/report.js';
 import { presentScormContent, readScormConfig, type GradingMethod } from '../scorm/activity.js';
 import { syncScormGrades } from '../scorm/grades.js';
+import { assertNotUnderReview } from '../content/review-setting.js';
 import { offeredActivity } from '../scorm/switch.js';
 
 type SectionParams = { id: string; sectionId: string };
@@ -45,8 +46,10 @@ type UpdateBody = PageInput | LinkInput | QuizSettingsInput | AssignmentInput | 
 type QuizStats = { questionCount: number; totalPoints: number };
 type ReviewBody = { decision: 'approve' | 'return'; comment?: string };
 
-type ActivityRecord = typeof activities.$inferSelect;
+export type ActivityRecord = typeof activities.$inferSelect;
 type Executor = Pick<Database, 'select' | 'insert' | 'update'>;
+/** Publishing also recalculates SCORM grades, which needs the whole transaction. */
+export type ContentTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 
 const notFound = (what: string) => new ApiProblem(404, 'NOT_FOUND', `${what} not found.`);
 
@@ -116,7 +119,7 @@ function presentContent(type: ActivityRecord['type'], config: ActivityConfig | n
 }
 
 /** Question counts and points of the working question bank, per quiz. */
-async function workingQuizStats(executor: Executor, rows: ActivityRecord[]): Promise<Map<string, QuizStats>> {
+export async function workingQuizStats(executor: Executor, rows: ActivityRecord[]): Promise<Map<string, QuizStats>> {
   const quizIds = rows.filter((row) => row.type === 'quiz').map((row) => row.id);
   if (!quizIds.length) return new Map();
   const stats = await executor
@@ -193,6 +196,73 @@ function auditLiveVersion(type: ActivityRecord['type'], title: string | null, co
     content: presentContent(type, config, snapshotStats(config)),
     questionIds: readSnapshotQuestions(config).map((question) => question.id),
   };
+}
+
+/**
+ * Makes the working copy (`current`, locked by the caller) the version students see: after a reviewer approved it, or
+ * published directly by staff who may edit while content review is off (AP-REBUILD-01, content/publish.ts). The same
+ * checks either way: a quiz has questions that fit its settings, and no blocking quality finding is open.
+ */
+export async function approveActivity(
+  tx: ContentTransaction,
+  request: FastifyRequest,
+  access: CourseAccess,
+  current: ActivityRecord,
+  options: { action: 'activity.approved' | 'activity.published'; comment: string | null; now: Date },
+): Promise<ActivityRecord> {
+  const { user } = getAuth(request);
+  // Quizzes publish their settings together with a snapshot of the questions as they are now.
+  let approvedConfig: ActivityConfig = current.config;
+  if (current.type === 'quiz') {
+    const questions = await tx
+      .select()
+      .from(quizQuestions)
+      .where(eq(quizQuestions.activityId, current.id))
+      .orderBy(asc(quizQuestions.position), asc(quizQuestions.id));
+    if (!questions.length) {
+      throw new ApiProblem(422, 'QUIZ_HAS_NO_QUESTIONS', options.action === 'activity.approved' ? 'A quiz without questions cannot be approved.' : 'Add at least one question before publishing the quiz.');
+    }
+    validatePool(readSettings(current.config), questions);
+    const quiz: QuizSnapshot = {
+      ...readSettings(current.config),
+      questions: questions.map(({ id, type, prompt, options: choices, correctAnswer, points }) => ({ id, type, prompt, options: choices, correctAnswer, points })),
+    };
+    approvedConfig = quiz;
+  }
+  await assertNoBlockingFindings(tx, access, options.now, current.id);
+  const [row] = await tx
+    .update(activities)
+    .set({
+      reviewComment: options.comment,
+      reviewedAt: sql`now()`,
+      reviewedByUserId: user.id,
+      reviewStatus: 'approved' as const,
+      // Publish exactly what was read here (the row is locked).
+      approvedTitle: current.title,
+      approvedConfig,
+      approvedAt: sql`now()`,
+      approvedByUserId: user.id,
+    })
+    .where(eq(activities.id, current.id))
+    .returning();
+  if (!row) throw new Error('The approved version was not recorded');
+  // AP-SCORM-02: another choice of attempt (best or last) applies to the grades already recorded.
+  if (row.type === 'scorm' && readScormConfig(current.approvedConfig)?.gradingMethod !== readScormConfig(row.approvedConfig)?.gradingMethod) {
+    await syncScormGrades(tx, request, row.id);
+  }
+  await recordAudit(tx, request, {
+    action: options.action,
+    entityType: 'activity',
+    entityId: row.id,
+    before: { reviewStatus: current.reviewStatus, liveVersion: auditLiveVersion(current.type, current.approvedTitle, current.approvedConfig) },
+    // AP-AUDIT-01: the review comment's length, never its text (it stays on the activity for its staff).
+    after: {
+      reviewStatus: row.reviewStatus,
+      ...(options.action === 'activity.approved' ? { commentLength: options.comment?.length ?? 0 } : {}),
+      liveVersion: auditLiveVersion(row.type, row.approvedTitle, row.approvedConfig),
+    },
+  });
+  return row;
 }
 
 /**
@@ -352,9 +422,7 @@ export const activityRoutes: FastifyPluginAsync = async (app) => {
 
       const updated = await db.transaction(async (tx) => {
         const current = await findActivity(tx, access, request.params.activityId, true);
-        if (current.reviewStatus === 'submitted') {
-          throw new ApiProblem(409, 'ACTIVITY_UNDER_REVIEW', 'Content that is waiting for review cannot be edited.');
-        }
+        await assertNotUnderReview(tx, current);
         const config = buildContent(current.type as ContentType, request.body, current.config);
         // Editing approved content starts a new draft revision; the approved live version is untouched.
         const reviewStatus = current.reviewStatus === 'returned' ? 'returned' : 'draft';
@@ -392,9 +460,7 @@ export const activityRoutes: FastifyPluginAsync = async (app) => {
       const updated = await db.transaction(async (tx) => {
         const current = await findActivity(tx, access, request.params.activityId, true);
         if (current.type !== 'assignment') throw new ApiProblem(422, 'RUBRIC_TEMPLATE_NOT_APPLICABLE', 'Rubric templates can be applied to assignments only.');
-        if (current.reviewStatus === 'submitted') {
-          throw new ApiProblem(409, 'ACTIVITY_UNDER_REVIEW', 'Content that is waiting for review cannot be edited.');
-        }
+        await assertNotUnderReview(tx, current);
         const template = await usableTemplate(tx, access.course.id, request.body.templateId);
         const rubric = rubricFromInput(template.criteria.map(criterionInputOf), '/template/criteria');
         const config = { ...readAssignment(current.config), rubric };
@@ -475,62 +541,20 @@ export const activityRoutes: FastifyPluginAsync = async (app) => {
         if (decision === 'approve' && current.submittedByUserId === user.id) {
           throw new ApiProblem(403, 'SELF_REVIEW_NOT_ALLOWED', 'Content must be approved by someone other than the person who submitted it.');
         }
-        const reviewFields = { reviewComment: comment, reviewedAt: sql`now()`, reviewedByUserId: user.id };
-        // Quizzes publish their settings together with a snapshot of the reviewed questions.
-        let approvedConfig: ActivityConfig = current.config;
-        if (current.type === 'quiz' && decision === 'approve') {
-          const questions = await tx
-            .select()
-            .from(quizQuestions)
-            .where(eq(quizQuestions.activityId, current.id))
-            .orderBy(asc(quizQuestions.position), asc(quizQuestions.id));
-          if (!questions.length) {
-            throw new ApiProblem(422, 'QUIZ_HAS_NO_QUESTIONS', 'A quiz without questions cannot be approved.');
-          }
-          validatePool(readSettings(current.config), questions);
-          const snapshot: QuizSnapshot = {
-            ...readSettings(current.config),
-            questions: questions.map(({ id, type, prompt, options, correctAnswer, points }) => ({ id, type, prompt, options, correctAnswer, points })),
-          };
-          approvedConfig = snapshot;
-        }
-        if (decision === 'approve') await assertNoBlockingFindings(tx, access, app.now(), current.id);
+        if (decision === 'approve') return approveActivity(tx, request, access, current, { action: 'activity.approved', comment, now: app.now() });
         const [row] = await tx
           .update(activities)
-          .set(
-            decision === 'approve'
-              ? {
-                  ...reviewFields,
-                  reviewStatus: 'approved' as const,
-                  // Publish exactly what was reviewed (editing is blocked while submitted).
-                  approvedTitle: current.title,
-                  approvedConfig,
-                  approvedAt: sql`now()`,
-                  approvedByUserId: user.id,
-                }
-              : { ...reviewFields, reviewStatus: 'returned' as const },
-          )
+          .set({ reviewComment: comment, reviewedAt: sql`now()`, reviewedByUserId: user.id, reviewStatus: 'returned' as const })
           .where(eq(activities.id, current.id))
           .returning();
         if (!row) throw new Error('Review was not recorded');
-        // AP-SCORM-02: another choice of attempt (best or last) applies to the grades already recorded.
-        if (row.type === 'scorm' && decision === 'approve' && readScormConfig(current.approvedConfig)?.gradingMethod !== readScormConfig(row.approvedConfig)?.gradingMethod) {
-          await syncScormGrades(tx, request, row.id);
-        }
         await recordAudit(tx, request, {
-          action: decision === 'approve' ? 'activity.approved' : 'activity.returned',
+          action: 'activity.returned',
           entityType: 'activity',
           entityId: row.id,
-          before: {
-            reviewStatus: current.reviewStatus,
-            liveVersion: auditLiveVersion(current.type, current.approvedTitle, current.approvedConfig),
-          },
+          before: { reviewStatus: current.reviewStatus, liveVersion: auditLiveVersion(current.type, current.approvedTitle, current.approvedConfig) },
           // AP-AUDIT-01: the review comment's length, never its text (it stays on the activity for its staff).
-          after: {
-            reviewStatus: row.reviewStatus,
-            commentLength: comment?.length ?? 0,
-            liveVersion: auditLiveVersion(row.type, row.approvedTitle, row.approvedConfig),
-          },
+          after: { reviewStatus: row.reviewStatus, commentLength: comment?.length ?? 0, liveVersion: auditLiveVersion(row.type, row.approvedTitle, row.approvedConfig) },
         });
         return row;
       });

@@ -53,7 +53,7 @@ type Code =
 
 const en = {
   heading: 'Import questions from text or CSV',
-  hint: 'Paste questions in Aiken text or CSV, or choose a .txt or .csv file (up to 1 MB and 200 questions). Check the preview, then import: the questions are added to this quiz’s draft and reach students only after the quiz is approved.',
+  hint: 'Paste questions in Aiken text or CSV, or choose a .txt or .csv file (up to 1 MB and 200 questions). Check the preview, then import: the questions are added to this quiz’s draft and reach students only once the quiz is published.',
   format: 'Format',
   formats: { aiken: 'Aiken text', csv: 'CSV' } as Record<'aiken' | 'csv', string>,
   file: 'Text or CSV file (optional)',
@@ -78,7 +78,7 @@ const en = {
     `This quiz has ${existing} questions; ${adding} more would exceed the limit of ${limit}.`,
   stale: 'The text changed since the preview. Preview it again before importing.',
   tooLarge: 'The file is larger than 1 MB. Split it into smaller files.',
-  applied: (n: number) => (n === 1 ? '1 question added to this quiz’s draft. Submit the quiz for review so students can see it.' : `${n} questions added to this quiz’s draft. Submit the quiz for review so students can see them.`),
+  applied: (n: number) => (n === 1 ? '1 question added to this quiz’s draft. Students see it once the quiz is published.' : `${n} questions added to this quiz’s draft. Students see them once the quiz is published.`),
   questionLine: (line: number) => `Line ${line}`,
   points: (n: number) => (n === 1 ? '1 point' : `${n} points`),
   correctSr: '(correct answer)',
@@ -111,7 +111,7 @@ export type QuestionImportMessages = typeof en;
 
 const es: QuestionImportMessages = {
   heading: 'Importar preguntas desde texto o CSV',
-  hint: 'Pega preguntas en texto Aiken o CSV, o elige un archivo .txt o .csv (hasta 1 MB y 200 preguntas). Revisa la vista previa y luego importa: las preguntas se agregan al borrador de este cuestionario y llegan a los estudiantes solo cuando se aprueba.',
+  hint: 'Pega preguntas en texto Aiken o CSV, o elige un archivo .txt o .csv (hasta 1 MB y 200 preguntas). Revisa la vista previa y luego importa: las preguntas se agregan al borrador de este cuestionario y llegan a los estudiantes solo cuando se publica.',
   format: 'Formato',
   formats: { aiken: 'Texto Aiken', csv: 'CSV' },
   file: 'Archivo de texto o CSV (opcional)',

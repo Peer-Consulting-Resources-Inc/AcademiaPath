@@ -5,8 +5,8 @@
  */
 const en = {
   heading: 'Content quality',
-  courseIntro: 'Checks the working copy of every section and activity before content is submitted or approved. Nothing is changed.',
-  activityIntro: 'Checks this activity before it is submitted or approved. Nothing is changed.',
+  courseIntro: 'Checks the working copy of every section and activity before content is submitted or published. Nothing is changed.',
+  activityIntro: 'Checks this activity before it is submitted or published. Nothing is changed.',
   run: 'Check content quality',
   runActivity: 'Check this activity',
   rerun: 'Check again',
@@ -21,9 +21,9 @@ const en = {
   allClear: 'No issues found. The content checked is ready for review.',
   nothingToCheck: 'There is no content to check yet. Add sections and activities first.',
   blockingHeading: 'Blocking issues',
-  blockingHelp: 'Content with a blocking issue cannot be submitted for review or approved until it is fixed.',
+  blockingHelp: 'Content with a blocking issue cannot be submitted or published until it is fixed.',
   warningsHeading: 'Warnings',
-  warningsHelp: 'Suggestions to improve the content. They never block submission or approval.',
+  warningsHelp: 'Suggestions to improve the content. They never block submitting or publishing.',
   severity: { blocking: 'Blocking', warning: 'Warning' },
   severityLabel: 'Severity',
   howToFix: 'How to fix',
@@ -126,7 +126,7 @@ const en = {
     COURSE_NO_SECTIONS: { title: () => 'The course has no sections.', fix: 'Ask an administrator to add the course sections.' },
     COURSE_NO_STUDENT_CONTENT: {
       title: () => 'The course is published, but students cannot see any content yet.',
-      fix: 'Submit and approve at least one visible activity in a visible section.',
+      fix: 'Publish at least one visible activity in a visible section.',
     },
   },
 };
@@ -135,8 +135,8 @@ export type QualityMessages = typeof en;
 
 const es: QualityMessages = {
   heading: 'Calidad del contenido',
-  courseIntro: 'Revisa la copia de trabajo de cada sección y actividad antes de enviar o aprobar el contenido. No se modifica nada.',
-  activityIntro: 'Revisa esta actividad antes de enviarla o aprobarla. No se modifica nada.',
+  courseIntro: 'Revisa la copia de trabajo de cada sección y actividad antes de enviar o publicar el contenido. No se modifica nada.',
+  activityIntro: 'Revisa esta actividad antes de enviarla o publicarla. No se modifica nada.',
   run: 'Revisar calidad del contenido',
   runActivity: 'Revisar esta actividad',
   rerun: 'Revisar de nuevo',
@@ -151,9 +151,9 @@ const es: QualityMessages = {
   allClear: 'No se encontraron problemas. El contenido revisado está listo para revisión.',
   nothingToCheck: 'Aún no hay contenido para revisar. Primero agrega secciones y actividades.',
   blockingHeading: 'Problemas bloqueantes',
-  blockingHelp: 'El contenido con un problema bloqueante no se puede enviar a revisión ni aprobar hasta corregirlo.',
+  blockingHelp: 'El contenido con un problema bloqueante no se puede enviar ni publicar hasta corregirlo.',
   warningsHeading: 'Advertencias',
-  warningsHelp: 'Sugerencias para mejorar el contenido. Nunca impiden enviarlo ni aprobarlo.',
+  warningsHelp: 'Sugerencias para mejorar el contenido. Nunca impiden enviarlo ni publicarlo.',
   severity: { blocking: 'Bloqueante', warning: 'Advertencia' },
   severityLabel: 'Gravedad',
   howToFix: 'Cómo corregirlo',

@@ -34,6 +34,7 @@ import {
   type PackageActivity,
 } from '../../src/portability/course-package.js';
 import { futureDate } from '../helpers/dates.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { makeDocx, makePdf, makePptx, multipartBody } from '../helpers/documents.js';
 import { zipEntries } from '../helpers/zip.js';
@@ -135,6 +136,7 @@ describe('course export API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
   before(async () => {
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-export-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     for (const email of [EMAILS.otherInstructor, EMAILS.archiveUser]) {
       const [other] = await database.db.insert(users).values({ email, givenName: 'Other', familyName: 'Instructor' }).returning();

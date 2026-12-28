@@ -93,7 +93,7 @@ function Content() {
         return;
       }
       done += result.processed.length;
-      built += result.processed.filter((entry) => entry.outcome === 'draft').length;
+      built += result.processed.filter((entry) => entry.outcome === 'draft' || entry.outcome === 'published').length;
       failed += result.processed.filter((entry) => entry.outcome === 'failed').length;
       total = done + result.remaining;
       current = await load();

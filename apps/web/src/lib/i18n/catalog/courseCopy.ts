@@ -22,7 +22,7 @@ const en = {
   open: 'Copy content from another offering',
   heading: 'Copy content from another offering',
   intro:
-    'Copies the sections, lessons, links, documents (as new copies of the files), quizzes, assignments with their rubrics, rubric templates, study packs, the certificate policy and, between certification courses, the exam facts of another offering into this course. Approved items stay approved; everything else is copied as a draft and later edits go through review as usual.',
+    'Copies the sections, lessons, links, documents (as new copies of the files), quizzes, assignments with their rubrics, rubric templates, study packs, the certificate policy and, between certification courses, the exam facts of another offering into this course. Published items stay published; everything else is copied as a draft.',
   notCopied: 'Never copied: enrollments, submissions, attempts, grades, progress, notes, flashcard progress, messages, forum posts, recordings, issued certificates and the audit history.',
   source: 'Copy from',
   chooseSource: 'Choose an offering',
@@ -33,7 +33,7 @@ const en = {
   includeEvents: (n: number) => `Also copy calendar events (${n})`,
   append: 'Add after the existing content',
   appendRequired: (n: number) => `This course already has ${n === 1 ? '1 activity' : `${n} activities`}. Tick “Add after the existing content” to copy into it.`,
-  publishedWarning: 'This course is published: approved items will be visible to students as soon as they are copied.',
+  publishedWarning: 'This course is published: published items will be visible to students as soon as they are copied.',
   shift: (days: number, from: string, to: string) =>
     days === 0
       ? 'Both terms start on the same day: dates stay as they are.'
@@ -61,9 +61,9 @@ const en = {
   documentsHeading: 'Documents',
   noDocuments: 'No documents.',
   mainDocument: 'Main study document',
-  approved: 'Approved',
+  approved: 'Published',
   draft: 'Draft',
-  packs: { approved: 'Approved study pack', draft: 'Draft study pack', none: 'No study pack' },
+  packs: { approved: 'Published study pack', draft: 'Draft study pack', none: 'No study pack' },
   size: (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`),
   datesHeading: 'Dates',
   noDates: 'No dates to move.',
@@ -74,7 +74,7 @@ const en = {
     event_start: 'Starts',
     event_end: 'Ends',
   } satisfies Record<DateKind, string>,
-  approvedVersion: '(approved version)',
+  approvedVersion: '(published version)',
   dateChange: (from: string, to: string) => `${from} → ${to}`,
   start: 'Copy content',
   starting: 'Starting…',
@@ -98,7 +98,7 @@ const es: CourseCopyMessages = {
   open: 'Copiar contenido de otra oferta',
   heading: 'Copiar contenido de otra oferta',
   intro:
-    'Copia en este curso las secciones, lecciones, enlaces, documentos (como copias nuevas de los archivos), cuestionarios, tareas con sus rúbricas, plantillas de rúbrica, paquetes de estudio, la política de certificados y, entre cursos de certificación, los datos del examen de otra oferta. Lo aprobado sigue aprobado; lo demás se copia como borrador y los cambios posteriores pasan por revisión como siempre.',
+    'Copia en este curso las secciones, lecciones, enlaces, documentos (como copias nuevas de los archivos), cuestionarios, tareas con sus rúbricas, plantillas de rúbrica, paquetes de estudio, la política de certificados y, entre cursos de certificación, los datos del examen de otra oferta. Lo publicado sigue publicado; lo demás se copia como borrador.',
   notCopied: 'Nunca se copian: matrículas, entregas, intentos, calificaciones, progreso, notas, progreso de tarjetas, mensajes, publicaciones del foro, grabaciones, certificados emitidos ni el historial de auditoría.',
   source: 'Copiar de',
   chooseSource: 'Elige una oferta',
@@ -109,7 +109,7 @@ const es: CourseCopyMessages = {
   includeEvents: (n) => `Copiar también los eventos del calendario (${n})`,
   append: 'Agregar después del contenido existente',
   appendRequired: (n) => `Este curso ya tiene ${n === 1 ? '1 actividad' : `${n} actividades`}. Marca «Agregar después del contenido existente» para copiar en él.`,
-  publishedWarning: 'Este curso está publicado: lo aprobado será visible para los estudiantes en cuanto se copie.',
+  publishedWarning: 'Este curso está publicado: el contenido publicado será visible para los estudiantes en cuanto se copie.',
   shift: (days, from, to) =>
     days === 0
       ? 'Ambos periodos empiezan el mismo día: las fechas no cambian.'
@@ -137,9 +137,9 @@ const es: CourseCopyMessages = {
   documentsHeading: 'Documentos',
   noDocuments: 'No hay documentos.',
   mainDocument: 'Documento de estudio principal',
-  approved: 'Aprobado',
+  approved: 'Publicado',
   draft: 'Borrador',
-  packs: { approved: 'Paquete de estudio aprobado', draft: 'Paquete de estudio en borrador', none: 'Sin paquete de estudio' },
+  packs: { approved: 'Paquete de estudio publicado', draft: 'Paquete de estudio en borrador', none: 'Sin paquete de estudio' },
   size: (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`),
   datesHeading: 'Fechas',
   noDates: 'No hay fechas que mover.',
@@ -150,7 +150,7 @@ const es: CourseCopyMessages = {
     event_start: 'Empieza',
     event_end: 'Termina',
   },
-  approvedVersion: '(versión aprobada)',
+  approvedVersion: '(versión publicada)',
   dateChange: (from, to) => `${from} → ${to}`,
   start: 'Copiar contenido',
   starting: 'Iniciando…',

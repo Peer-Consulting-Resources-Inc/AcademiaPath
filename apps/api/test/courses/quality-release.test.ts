@@ -21,6 +21,7 @@ import { seedDemo, type DemoReport } from '../../scripts/seed-demo.js';
 import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
 import { QUALITY_ACTIVITY_LIMIT } from '../../src/quality/report.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 
 const PASSWORD = randomBytes(18).toString('base64url');
@@ -94,6 +95,7 @@ describe('AP-029 release checks (PostgreSQL, demo dataset)', { skip: testServerU
 
   before(async () => {
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     root = await mkdtemp(join(tmpdir(), 'ap-quality-release-'));
     const env = { NODE_ENV: 'test', APP_ORIGINS: ORIGIN, DOCUMENT_STORAGE_DIR: join(root, 'store') };
     report = await seedDemo(database.db, { password: PASSWORD, env, uploadFilesDir: null });

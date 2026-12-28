@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { syntheticHandbook } from '../apps/api/test/helpers/study-pack-fixtures.ts';
-import { API, apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, type Locale, type Role } from './support.ts';
+import { API, apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, withContentReview, type Locale, type Role } from './support.ts';
 
 const EN = MESSAGES.en.studyPacks;
 const ES = MESSAGES.es.studyPacks;
@@ -54,6 +54,7 @@ async function noHorizontalScroll(page: Page) {
   await page.evaluate(() => (document.body.style.letterSpacing = ''));
 }
 
+withContentReview();
 before(async () => {
   browser = await launch();
   course = await isolatedCourse('STUDY-02-E2E', 'Lighthouse reading', [

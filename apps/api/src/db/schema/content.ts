@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { primaryId, timestamps } from './columns.js';
 import { courses } from './courses.js';
 import { activityReviewStatusEnum, activityTypeEnum } from './enums.js';
@@ -131,4 +131,19 @@ export const activities = pgTable(
     check('activities_returned_comment_check', sql`${t.reviewStatus} <> 'returned' OR ${t.reviewComment} IS NOT NULL`),
     check('activities_submitted_check', sql`${t.reviewStatus} <> 'submitted' OR ${t.submittedAt} IS NOT NULL`),
   ],
+);
+
+/**
+ * AP-REBUILD-01 the institution's "Content review before students see it" setting (administrators only, off by
+ * default; content/review-setting.ts). A single row (id 1); no row means off: staff who may edit publish directly.
+ */
+export const contentReviewSettings = pgTable(
+  'content_review_settings',
+  {
+    id: smallint('id').primaryKey().default(1),
+    required: boolean('required').notNull().default(false),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('content_review_settings_singleton_check', sql`${t.id} = 1`)],
 );

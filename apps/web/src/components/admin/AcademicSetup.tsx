@@ -16,6 +16,7 @@ import { api } from '@/lib/api/endpoints';
 import type { Course, CourseRole, CourseTemplate, Program, ProgramType, Term } from '@/lib/api/types';
 import { ProgramTypeField } from '@/components/courses/ProgramTypeBadge';
 import { localizeTermName, type Messages } from '@/lib/i18n/messages';
+import { ContentReviewCard } from './ContentReviewCard';
 
 /** Lists show the first page only; enough for the demo setup. */
 const LIST_LIMIT = 100;
@@ -96,6 +97,7 @@ function SetupSteps() {
         description={t.setup.setup.intro(LIST_LIMIT)}
       />
       {listError ? <Alert tone="error">{t.setup.setup.listError}</Alert> : null}
+      <ContentReviewCard />
       <ProgramStep onCreated={refresh} />
       <TermStep onCreated={refresh} />
       <TemplateStep programs={lists.programs} onCreated={refresh} />

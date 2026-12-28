@@ -32,6 +32,6 @@ export async function followClassDeletion(ctx: LiveContext, tx: Transaction, row
 }
 
 /** On a page load, every provider imports the recordings of its classes the viewer may see (throttled, never throws). */
-export async function importRecordingsOnVisit(ctx: LiveContext, events: readonly EventRecord[], viewer: { staff: boolean }): Promise<void> {
-  for (const provider of ALL) await provider.importRecordingsOnVisit(ctx, events, viewer);
+export async function importRecordingsOnVisit(ctx: LiveContext, events: readonly EventRecord[]): Promise<void> {
+  for (const provider of ALL) await provider.importRecordingsOnVisit(ctx, events);
 }

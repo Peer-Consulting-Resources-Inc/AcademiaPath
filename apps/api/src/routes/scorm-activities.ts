@@ -31,6 +31,7 @@ import { hasTooLargeHtml, HTML_TOO_LARGE, type PlaybackPlan } from '../scorm/pla
 import type { ScormInspectionReport } from '../scorm/report.js';
 import { scormEnabled } from '../scorm/switch.js';
 import type { ItemStatus, ScormValue } from '../scorm/tracking.js';
+import { assertNotUnderReview } from '../content/review-setting.js';
 import { findActivity, snapshot, toResponse } from './activities.js';
 import { activitySchema, courseActivityParamsSchema, courseSectionParamsSchema } from './activity-schemas.js';
 import {
@@ -68,7 +69,7 @@ const FILE_ROWS = 1000;
 const notFound = (what: string) => new ApiProblem(404, 'NOT_FOUND', `${what} not found.`);
 const forbidden = (detail = 'You do not have permission to perform this action.') => new ApiProblem(403, 'FORBIDDEN', detail);
 const storageUnavailable = () => new ApiProblem(503, 'DOCUMENT_STORAGE_UNAVAILABLE', 'Document storage is temporarily unavailable. Try again later or contact an administrator.');
-const underReview = () => new ApiProblem(409, 'ACTIVITY_UNDER_REVIEW', 'Content that is waiting for review cannot be changed.');
+const UNDER_REVIEW = 'Content that is waiting for review cannot be changed.';
 
 const fieldText = (field: unknown): string | null => (field && typeof field === 'object' && 'value' in field && typeof field.value === 'string' ? field.value.trim() : null);
 const studentStatus = (status: ItemStatus | undefined) => (status === undefined ? ('not_started' as const) : status === 'in_progress' ? ('in_progress' as const) : ('completed' as const));
@@ -309,12 +310,12 @@ export const scormActivityRoutes: FastifyPluginAsync<ScormActivityRouteOptions> 
       const access = await courseAccess(request, request.params.id);
       if (!canInCourse(access, 'content.edit')) throw forbidden();
       const activity = await findScorm(db, access, request.params.activityId);
-      if (activity.reviewStatus === 'submitted') throw underReview();
+      await assertNotUnderReview(db, activity, UNDER_REVIEW);
       const { received, budget } = await receivePackage(request, reply, access, { entityType: 'activity', entityId: activity.id });
 
       const updated = await storePackage(request, budget, received.bytes, async (tx, storageKey) => {
         const current = await findScorm(tx, access, activity.id, true);
-        if (current.reviewStatus === 'submitted') throw underReview();
+        await assertNotUnderReview(tx, current, UNDER_REVIEW);
         const packageId = randomUUID();
         // The approved version students play is untouched until the new one is approved.
         const [row] = await tx

@@ -141,8 +141,7 @@ export const microsoftTeamsProvider: LiveClassProvider = {
     await tx.update(calendarEventTeamsMeetings).set({ cancelledAt: ctx.now() }).where(eq(calendarEventTeamsMeetings.eventId, row.id));
   },
 
-  // Teams recordings are listed only for staff (the spec's "when staff open the class"); students see what was imported.
-  importRecordingsOnVisit: (ctx, events, viewer) => (viewer.staff ? importTeamsOnVisit(ctx, events) : Promise.resolve()),
+  importRecordingsOnVisit: (ctx, events) => importTeamsOnVisit(ctx, events),
 
   checkRecordingsNow: (ctx, event) => checkTeamsNow(ctx, event),
 };

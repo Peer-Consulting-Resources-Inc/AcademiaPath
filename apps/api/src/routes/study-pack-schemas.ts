@@ -481,7 +481,7 @@ export const studyPackBatchResultSchema = strict(['mode', 'processed', 'remainin
       activityId: uuid,
       courseId: uuid,
       title: { type: 'string' },
-      outcome: { type: 'string', enum: ['draft', 'failed', 'skipped'] },
+      outcome: { type: 'string', enum: ['published', 'draft', 'failed', 'skipped'] },
       revision: { type: ['integer', 'null'] },
       failure,
     }),

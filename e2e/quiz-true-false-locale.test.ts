@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
-import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, switchLocale, type Locale, type Role } from './support.ts';
+import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, switchLocale, withContentReview, type Locale, type Role } from './support.ts';
 
 const TAG = randomBytes(3).toString('hex');
 /** The expected presentation (AP-QA-03), stated here rather than read from the catalog under test. */
@@ -59,6 +59,7 @@ async function approvedQuiz(title: string, attemptLimit = 1): Promise<string> {
   return quiz.id;
 }
 
+withContentReview();
 before(async () => {
   browser = await launch();
   ({ courseId, sectionId, cleanup } = await isolatedCourse(`ZZ-QA03-TF-${TAG}`, `True false fixture course ${TAG}`, [

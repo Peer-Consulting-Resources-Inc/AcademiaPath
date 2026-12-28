@@ -13,11 +13,13 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
 2. **Generator boundary.** `StudyPackGenerator` (`apps/api/src/study-packs/types.ts`) has one implementation,
    `rules-v1` (`generator.ts`). Each pack stores `generator` and `generatorVersion`; the JSON schema is
    generator-neutral (same pattern as `documents/summary.ts` and `tutor/provider.ts`). No model generator.
-3. **Human review.** A built pack is a draft. Staff edit or exclude items, submit, and another person approves
-   (`content.review`, no self-approval, a return needs a comment). Students only ever see approved packs. Rebuilding
-   creates a new draft revision; the approved one stays live until the new one is approved.
-4. **Labels (EN/ES).** "Study pack — built from the document by fixed rules, no generative AI · reviewed by the course
-   team". Rewritten items: "edited by the course team". The study assistant keeps "Guided study assistant —
+3. **Publishing (AP-REBUILD-01).** "Content review before students see it" (Administration › Course setup) is off by
+   default: a pack that builds is published at once, with its document when that is uploaded as the module PDF, and staff
+   with `content.edit` publish their later changes. A failed build never replaces a module that has study content. With the
+   review on, a built pack is a draft: staff edit or exclude items, submit, and another person approves (`content.review`,
+   no self-approval, a return needs a comment). Either way students see only the live (`approved`) revision; a new draft
+   leaves it live until it is published or approved.
+4. **Labels (EN/ES).** "Study pack — built from the document by fixed rules, no generative AI". Rewritten items: "edited by the course team". The study assistant keeps "Guided study assistant —
    rule-based, no generative AI".
 5. **Answer keys.** Payloads sent to students never contain the correct option or the explanations; the server checks
    each answer and returns correctness plus explanations. Notes are visible only to their author (Phase 2).
@@ -147,13 +149,15 @@ Table `study_packs` (migration 0048): one row per revision; statuses `draft`, `s
 | `GET study-pack` | `content.viewUnapproved` | working revision with full pack; live revision metadata; permissions |
 | `POST study-pack/build` | `content.edit` | retry/rebuild/restore pages (`restoredPages`); 409 while submitted; 10 per 10 min per person |
 | `PATCH study-pack` | `content.edit` | ≤200 edits on the draft; `revision` must match; marks `edited`; 2 MB cap |
+| `POST study-pack/draft` | `content.edit` | opens a draft copy of the live revision to edit |
+| `POST study-pack/publish` | `content.edit` | review off: the working revision goes live (409 `CONTENT_REVIEW_REQUIRED` while on) |
 | `POST study-pack/submit` | `content.submit` | draft → submitted |
 | `POST study-pack/review` | `content.review` | approve (not the submitter) or return (comment) |
 | `GET study-pack/student` | readers of the document | approved outline; staff `?version=working` preview |
 | `GET study-pack/student/modules/{moduleId}` | same | one module, no answer keys, excluded items left out |
 | `POST study-pack/student/questions/{questionId}/check` | same | correctness + explanations; 120 per minute per person |
 
-Audit actions: `study_pack.built`, `.regenerated`, `.edited`, `.submitted`, `.approved`, `.returned` (ids, counts and
+Audit actions: `study_pack.built`, `.regenerated`, `.edited`, `.submitted`, `.approved`, `.returned`, `.published` (ids, counts and
 field names only; never document text).
 
 **Reader (Phase 2).** Route `/courses/{id}/activities/{activityId}/study` (`?section=m1s2`; `?segment=N` opens the

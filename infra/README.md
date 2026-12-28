@@ -421,12 +421,14 @@ How it works:
   is ever returned, logged or audited. Connecting and disconnecting are audited with the account email.
 - **Create meetings:** an instructor ticks "Create Google Meet automatically" on a live online session. The session is
   saved first, then the API creates a Meet space (`spaces.create`) with the access type below and automatic recording
-  (`artifactConfig.recordingConfig.autoRecordingGeneration = ON`, needs the settings scope), and makes its meeting URI
+  (`artifactConfig.recordingConfig.autoRecordingGeneration = ON`, needs the settings scope; an administrator can switch
+  "Record automatically" off on the same card, and "Apply to upcoming classes"), and makes its meeting URI
   the session's classroom link. If Google fails, the session is kept and the instructor sees why.
 - **Import recordings (no scheduler):** after a Meet-backed session ends, opening the session or the course's Class
   recordings page (staff or student) checks Google, at most once every 10 minutes per session, for 14 days after the
   end. Each recording whose file is generated (`FILE_GENERATED`) is added once as "Recording – YYYY-MM-DD HH:MM", with
-  the Drive link Google returns, and the students of a published session are notified. Staff also have "Check for
+  the Drive link Google returns, and the students of a published session see it and are notified; with
+  Integrations › Class recordings on "After staff publish", staff publish each one first. Staff also have "Check for
   recordings now" in the session's recordings panel.
 - **Not done:** Drive sharing, attendance, transcripts, Calendar invitations, per-instructor accounts.
 - **Students and recordings:** recordings stay in the organizer account's Google Drive. AcademiaPath links to them and
@@ -567,12 +569,14 @@ administrator of the institution's Microsoft 365 tenant.
    account and accept. Back on the page: "Connected", the account, recordings allowed. Only accounts of the configured
    tenant are accepted.
 9. **Choose the platform:** Live class platform › Microsoft Teams › Save (only possible while connected). Test with a
-   live online class: its join button opens Teams; after a recorded meeting, staff open the class or press "Check for
-   recordings now" and the recording appears for course members. If a recording cannot be opened from AcademiaPath,
+   live online class: its join button opens Teams; after a recorded meeting, anyone opens the class (or staff press
+   "Check for recordings now") and the recording appears for course members (after staff publish it, if Integrations ›
+   Class recordings says so). If a recording cannot be opened from AcademiaPath,
    staff edit it and paste its share link.
 
-10. **Lobby and presenters (AP-MEET-06):** on the same card an administrator chooses who skips the lobby (everyone by
-    default) and who can present (the organizer by default) in new Teams meetings; "Apply to upcoming classes" gives the
+10. **Lobby, presenters and recording (AP-MEET-06, AP-REBUILD-01):** on the same card an administrator chooses who skips
+    the lobby (everyone by default), who can present (the organizer by default) and "Record automatically" (on by
+    default; the license and the tenant's recording policy must allow it) in new Teams meetings; "Apply to upcoming classes" gives the
     settings to the meetings of classes that have not started. "Check connection" confirms before a class that Microsoft
     still accepts the connection. Two things to know:
     - The organizer is the Microsoft account that created the meeting. With "Organizer only", a teacher who joins a class

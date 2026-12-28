@@ -103,6 +103,7 @@ describe('database migrations (PostgreSQL)', { skip: testServerUrl ? false : 'TE
         'calendar_event_teams_meetings',
         'calendar_event_units',
         'calendar_events',
+        'content_review_settings',
         'conversation_reads',
         'conversations',
         'course_certificate_policies',

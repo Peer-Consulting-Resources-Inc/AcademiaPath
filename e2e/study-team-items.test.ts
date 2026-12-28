@@ -11,7 +11,7 @@ import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { syllabusPdf } from '../apps/api/test/helpers/syllabus-fixtures.ts';
 import { syntheticHandbook } from '../apps/api/test/helpers/study-pack-fixtures.ts';
-import { API, apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, type Locale, type Role } from './support.ts';
+import { API, apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, withContentReview, type Locale, type Role } from './support.ts';
 
 const TAG = Date.now().toString(36).toUpperCase();
 const TITLE = `Team handbook ${TAG}`;
@@ -35,6 +35,7 @@ async function open(role: Role, path: string, locale: Locale = 'en'): Promise<Pa
 }
 const docPath = () => `/courses/${course.courseId}/activities/${activityId}`;
 
+withContentReview();
 before(async () => {
   browser = await launch();
   course = await isolatedCourse(`ZZ-TEAM-${TAG}`, `Team items ${TAG}`, [

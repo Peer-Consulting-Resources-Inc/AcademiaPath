@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useContentReview } from '@/components/content/useContentReview';
 import { LocalizedCourseStatusBadge as CourseStatusBadge } from '@/components/courses/LocalizedCourseStatusBadge';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useLocalizedState } from '@/components/i18n/useLocalizedState';
@@ -113,6 +114,7 @@ function ManagerContent({ courseId }: { courseId: string }) {
 
 function StatusCard({ data, onChanged }: { data: CourseLifecycle; onChanged: () => void }) {
   const { t, locale } = useLocale();
+  const reviewOn = useContentReview();
   const c = t.courseAdmin;
   const { run, pending, result } = useCsrfAction();
   const [confirming, setConfirming] = useState<'publish' | 'unpublish' | null>(null);
@@ -138,7 +140,7 @@ function StatusCard({ data, onChanged }: { data: CourseLifecycle; onChanged: () 
       <ul className="space-y-1 text-sm text-slate-700">
         <li>{c.visibleToStudents(data.studentVisibleActivityCount)}</li>
         <li>{c.notApproved(data.unapprovedActivityCount)}</li>
-        <li>{c.awaitingReview(data.awaitingReviewCount)}</li>
+        <li>{reviewOn === false ? t.publishing.waiting.count(data.awaitingReviewCount) : c.awaitingReview(data.awaitingReviewCount)}</li>
         <li>{c.activeStudents(activeStudents)}</li>
       </ul>
       <p className="text-xs text-slate-500">

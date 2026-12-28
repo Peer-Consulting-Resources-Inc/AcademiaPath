@@ -1,49 +1,16 @@
 /** AP-MEET-03 Microsoft Teams integration and live-class platform: request and response schemas (openapi.yaml mirrors them). */
 import { LOBBY_BYPASS, PRESENTERS } from '../integrations/microsoft-teams/graph.js';
-import { APPLY_FAILURES } from '../integrations/microsoft-teams/options.js';
+import { RECORDINGS_VISIBILITY } from '../integrations/live-class/provider.js';
 
 const teamsStatus = { type: 'string', enum: ['not_configured', 'disconnected', 'connected', 'reconnect_needed'] } as const;
 const platform = { type: 'string', enum: ['google_meet', 'microsoft_teams', 'zoom', 'other'] } as const;
 
-/** AP-MEET-06: who skips the lobby and who can present in new Teams meetings. */
+/** AP-MEET-06: who skips the lobby and who can present in new Teams meetings; AP-REBUILD-01: whether they record by themselves. */
 export const teamsMeetingOptionsSchema = {
   type: 'object',
-  required: ['lobbyBypass', 'presenters'],
+  required: ['lobbyBypass', 'presenters', 'recordAutomatically'],
   additionalProperties: false,
-  properties: { lobbyBypass: { type: 'string', enum: [...LOBBY_BYPASS] }, presenters: { type: 'string', enum: [...PRESENTERS] } },
-} as const;
-
-/** AP-MEET-06 "Apply to upcoming classes", some at a time: `after` is the previous answer's `next`. */
-export const teamsApplyInputSchema = { type: 'object', additionalProperties: false, properties: { after: { type: ['string', 'null'], format: 'uuid' } } } as const;
-export const teamsApplySchema = {
-  type: 'object',
-  required: ['updated', 'failed', 'next'],
-  additionalProperties: false,
-  properties: {
-    updated: { type: 'integer' },
-    failed: {
-      type: 'array',
-      items: {
-        type: 'object',
-        required: ['eventId', 'title', 'startsAt', 'timeZone', 'course', 'reason'],
-        additionalProperties: false,
-        properties: {
-          eventId: { type: 'string', format: 'uuid' },
-          title: { type: 'string' },
-          startsAt: { type: 'string', format: 'date-time' },
-          timeZone: { type: 'string' },
-          course: {
-            type: 'object',
-            required: ['id', 'code', 'title'],
-            additionalProperties: false,
-            properties: { id: { type: 'string', format: 'uuid' }, code: { type: 'string' }, title: { type: 'string' } },
-          },
-          reason: { type: 'string', enum: [...APPLY_FAILURES] },
-        },
-      },
-    },
-    next: { type: ['string', 'null'], format: 'uuid' },
-  },
+  properties: { lobbyBypass: { type: 'string', enum: [...LOBBY_BYPASS] }, presenters: { type: 'string', enum: [...PRESENTERS] }, recordAutomatically: { type: 'boolean' } },
 } as const;
 
 export const teamsCheckSchema = { type: 'object', required: ['result'], additionalProperties: false, properties: { result: { type: 'string', enum: ['working', 'reconnect_needed'] } } } as const;
@@ -84,3 +51,11 @@ export const livePlatformSchema = {
 } as const;
 
 export const livePlatformInputSchema = { type: 'object', required: ['platform'], additionalProperties: false, properties: { platform } } as const;
+
+/** AP-REBUILD-01: how imported class recordings reach students. */
+export const recordingsVisibilitySchema = {
+  type: 'object',
+  required: ['visibility'],
+  additionalProperties: false,
+  properties: { visibility: { type: 'string', enum: [...RECORDINGS_VISIBILITY] } },
+} as const;

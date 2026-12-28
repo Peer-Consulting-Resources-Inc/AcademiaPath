@@ -26,7 +26,7 @@ describe('AP-TUTOR-02 typed questions over 20 documents of 200 pages (PostgreSQL
   const raw = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await w.database.pool.query(sql, params)).rows as T[];
 
   before(async () => {
-    w = await createWorld();
+    w = await createWorld({ contentReview: true });
     const res = await w.upload('instructor', 'A', { filename: 'template.pdf', data: makePdf([['A short template document for the performance test.']]) }, 'Template');
     const template = (expectStatus(res, 201) as { activityId: string }).activityId;
     await w.approve('A', template);

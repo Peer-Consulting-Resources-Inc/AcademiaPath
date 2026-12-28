@@ -4,7 +4,8 @@
  */
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import type { Browser, BrowserContext, Page } from 'playwright';
+import { after, before } from 'node:test';
+import type { Browser, BrowserContext, Locator, Page } from 'playwright';
 import { MESSAGES, type Locale } from '../apps/web/src/lib/i18n/messages.ts';
 
 export const BASE = process.env.E2E_BASE ?? 'http://localhost:3000';
@@ -71,6 +72,21 @@ export async function apiWrite<T>(role: Role, method: 'POST' | 'PUT' | 'PATCH' |
   });
   if (!res.ok) throw new Error(`${method} ${pathname} as ${role}: ${res.status} ${await res.text()}`);
   return (res.status === 204 ? null : await res.json()) as T;
+}
+
+/** AP-REBUILD-01 the administrators' "Content review before students see it" setting (off by default). */
+export const setContentReview = (required: boolean) => apiWrite<{ required: boolean }>('admin', 'PUT', '/content-review', { required });
+
+/** For the files that test the review flow (submit, then another person approves): on for this file, off again afterwards. */
+export function withContentReview(): void {
+  before(() => setContentReview(true));
+  after(() => setContentReview(false));
+}
+
+/** Opens "Add content" on a section's card and picks one of its choices. */
+export async function addContent(section: Locator, choice: 'module' | 'page' | 'material' | 'link' | 'quiz' | 'assignment' | 'scorm' | 'folder'): Promise<void> {
+  await section.locator('button[aria-expanded="false"]').filter({ hasText: /^(Add content|Agregar contenido)/ }).click();
+  await section.locator(`[data-add-choice="${choice}"]`).click();
 }
 
 /** A browser context in the given interface language, signed in as `role` (or anonymous). */

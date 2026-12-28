@@ -15,7 +15,8 @@ import { connectTeams, liveClass, teamsWorld, visitAs, type TeamsWorld } from '.
 
 const DAY = 24 * 60;
 const SETTINGS = '/integrations/microsoft-teams/meeting-options';
-type Options = { lobbyBypass: string; presenters: string };
+type Options = { lobbyBypass: string; presenters: string; recordAutomatically: boolean };
+const DEFAULTS: Options = { lobbyBypass: 'everyone', presenters: 'organizer', recordAutomatically: true };
 type Applied = { updated: number; failed: Array<{ eventId: string; title: string; startsAt: string; timeZone: string; course: { id: string; code: string; title: string }; reason: string }>; next: string | null };
 type EventView = { id: string; title: string; startsAt: string; endsAt: string; session: { joinUrl: string } };
 
@@ -28,10 +29,10 @@ describe('Teams lobby, presenters and connection check (AP-MEET-06)', { skip: te
   const audits = (action: string) => raw<{ actor_user_id: string; metadata: { before: unknown; after: unknown } }>('SELECT actor_user_id, metadata FROM audit_log WHERE action = $1 ORDER BY created_at', [action]);
   const status = async () => (await w.ok<{ status: string }>('admin', 'GET', '/integrations/microsoft-teams', 200)).status;
   const current = async () => (await w.ok<{ meetingOptions: Options }>('admin', 'GET', '/integrations/microsoft-teams', 200)).meetingOptions;
-  const save = (options: Options) => w.ok<Options>('admin', 'PUT', SETTINGS, 200, { payload: options });
+  const save = (options: Partial<Options>) => w.ok<Options>('admin', 'PUT', SETTINGS, 200, { payload: { ...DEFAULTS, ...options } });
   const check = () => w.ok<{ result: string }>('admin', 'POST', '/integrations/microsoft-teams/check', 200);
   const fakeOf = (view: EventView) => [...w.ms.meetings.values()].find((meeting) => meeting.joinWebUrl === view.session.joinUrl)!;
-  const optionsOf = (view: EventView) => [fakeOf(view).lobbyScope, fakeOf(view).allowedPresenters];
+  const optionsOf = (view: EventView) => [fakeOf(view).lobbyScope, fakeOf(view).allowedPresenters, ...(fakeOf(view).recordAutomatically ? [] : ['no recording'])];
   /** A live class with its Teams meeting, created by `who`. */
   const teamsClass = async (startsInMinutes: number, who: Person = 'admin', title?: string) => {
     number += 1;
@@ -65,7 +66,7 @@ describe('Teams lobby, presenters and connection check (AP-MEET-06)', { skip: te
 
   it('administrators only, with CSRF; other values are refused; without the Microsoft settings nothing can be set or called', async () => {
     const requests = [
-      ['PUT', SETTINGS, { lobbyBypass: 'organizer', presenters: 'everyone' }],
+      ['PUT', SETTINGS, { lobbyBypass: 'organizer', presenters: 'everyone', recordAutomatically: false }],
       ['POST', `${SETTINGS}/apply`, {}],
       ['POST', '/integrations/microsoft-teams/check', undefined],
     ] as const;
@@ -75,12 +76,12 @@ describe('Teams lobby, presenters and connection check (AP-MEET-06)', { skip: te
       expectStatus(await w.call(null, method, path, { payload }), 401);
       expectProblem(await w.call('admin', method, path, { payload, csrf: null }), 403, 'CSRF_TOKEN_INVALID');
     }
-    for (const payload of [{ lobbyBypass: 'invited', presenters: 'organizer' }, { lobbyBypass: 'everyone', presenters: 'organization' }, { lobbyBypass: 'everyone' }]) {
+    for (const payload of [{ ...DEFAULTS, lobbyBypass: 'invited' }, { ...DEFAULTS, presenters: 'organization' }, { ...DEFAULTS, recordAutomatically: 'yes' }, { lobbyBypass: 'everyone', presenters: 'organizer' }]) {
       expectStatus(await w.call('admin', 'PUT', SETTINGS, { payload }), 400);
     }
     expectStatus(await w.call('admin', 'POST', `${SETTINGS}/apply`, { payload: { after: 'x' } }), 400);
     assert.equal(w.ms.calls.length, calls, 'Microsoft was not called');
-    assert.deepEqual(await current(), { lobbyBypass: 'everyone', presenters: 'organizer' });
+    assert.deepEqual(await current(), DEFAULTS);
     const plain: World = await createWorld();
     try {
       for (const [method, path, payload] of requests) expectProblem(await plain.call('admin', method, path, { payload }), 409, 'TEAMS_NOT_CONFIGURED');
@@ -91,14 +92,15 @@ describe('Teams lobby, presenters and connection check (AP-MEET-06)', { skip: te
 
   it('new meetings get the settings of that moment, on the shared account and on a teacher\'s own; saving alone changes no meeting', async () => {
     const first = await teamsClass(DAY);
-    assert.deepEqual(optionsOf(first), ['everyone', 'organizer'], 'by default everyone skips the lobby and only the organizer presents');
+    assert.deepEqual(optionsOf(first), ['everyone', 'organizer'], 'by default everyone skips the lobby, only the organizer presents and it records by itself');
 
-    assert.deepEqual(await save({ lobbyBypass: 'organization', presenters: 'everyone' }), { lobbyBypass: 'organization', presenters: 'everyone' });
-    assert.deepEqual(await current(), { lobbyBypass: 'organization', presenters: 'everyone' });
+    const wide: Options = { lobbyBypass: 'organization', presenters: 'everyone', recordAutomatically: true };
+    assert.deepEqual(await save(wide), wide);
+    assert.deepEqual(await current(), wide);
     await save({ lobbyBypass: 'organization', presenters: 'everyone' });
     const changed = await audits('microsoft_teams.meeting_options_changed');
     assert.deepEqual(changed.map((row) => [row.actor_user_id, row.metadata.before, row.metadata.after]), [
-      [w.userId('admin'), { lobbyBypass: 'everyone', presenters: 'organizer' }, { lobbyBypass: 'organization', presenters: 'everyone' }],
+      [w.userId('admin'), DEFAULTS, wide],
     ], 'audited once: saving the same again changes nothing');
     assert.equal((await w.ok<{ platform: string }>('admin', 'GET', '/integrations/live-class-platform', 200)).platform, 'microsoft_teams', 'the platform stays');
 
@@ -134,11 +136,26 @@ describe('Teams lobby, presenters and connection check (AP-MEET-06)', { skip: te
 
     assert.deepEqual(await apply(), { updated: 3, failed: [], next: null, requests: 1 });
     assert.deepEqual(w.ms.updates.map((update) => update.id).sort(), upcoming.map((view) => fakeOf(view).id).sort());
-    for (const update of w.ms.updates) assert.deepEqual(update.fields, ['allowedPresenters', 'lobbyBypassSettings'], 'only the options are sent');
+    for (const update of w.ms.updates) assert.deepEqual(update.fields, ['allowedPresenters', 'lobbyBypassSettings', 'recordAutomatically'], 'only the options are sent');
     for (const [index, view] of [past, running].entries()) assert.deepEqual(fakeOf(view), before[index]);
     for (const [index, view] of upcoming.entries()) assert.deepEqual(fakeOf(view), { ...before[index + 2]!, lobbyScope: 'everyone', allowedPresenters: 'organizer' });
     const [audit] = await audits('microsoft_teams.meeting_options_applied');
-    assert.deepEqual([audit!.actor_user_id, audit!.metadata.after], [w.userId('admin'), { lobbyBypass: 'everyone', presenters: 'organizer', updated: 3, failed: 0 }]);
+    assert.deepEqual([audit!.actor_user_id, audit!.metadata.after], [w.userId('admin'), { ...DEFAULTS, updated: 3, failed: 0 }]);
+  });
+
+  it('AP-REBUILD-01 recording automatically: off for new meetings and, once applied, for the upcoming ones; on again the same way', async () => {
+    await setAside();
+    const before = await teamsClass(DAY);
+    assert.equal(fakeOf(before).recordAutomatically, true);
+    await save({ recordAutomatically: false });
+    const [shownOnShared, own] = [await teamsClass(DAY), await teamsClass(DAY, 'instructor')];
+    assert.deepEqual([shownOnShared, own, before].map((view) => fakeOf(view).recordAutomatically), [false, false, true]);
+    assert.equal((await apply()).updated, 3);
+    assert.equal(fakeOf(before).recordAutomatically, false);
+    await save({});
+    assert.equal((await apply()).updated, 3);
+    assert.deepEqual([shownOnShared, own, before].map((view) => fakeOf(view).recordAutomatically), [true, true, true]);
+    assert.deepEqual((await audits('microsoft_teams.meeting_options_changed')).slice(-2).map((row) => row.metadata.after), [{ ...DEFAULTS, recordAutomatically: false }, DEFAULTS]);
   });
 
   it('reports each class that could not be updated, and why, and still updates the others', async () => {
@@ -180,7 +197,7 @@ describe('Teams lobby, presenters and connection check (AP-MEET-06)', { skip: te
     Object.assign(w.ms.consent, shared);
     assert.equal(await connectTeams(w), 'connected');
     assert.equal((await apply()).updated, 2, 'connected again: the same meetings can be updated');
-    assert.deepEqual(await current(), { lobbyBypass: 'organizer', presenters: 'everyone' }, 'connecting again keeps the settings');
+    assert.deepEqual(await current(), { lobbyBypass: 'organizer', presenters: 'everyone', recordAutomatically: true }, 'connecting again keeps the settings');
   });
 
   it('many classes are applied over several requests, each class once', async () => {

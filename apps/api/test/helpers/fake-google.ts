@@ -8,7 +8,7 @@
  *   access_type=offline and prompt=consent; redirect URIs must match a registered one exactly. The ID token is an
  *   unsigned JWT-shaped value with Google's claims (iss, aud, sub, email, email_verified, iat, exp).
  * - Google Meet REST API v2 (developers.google.com/workspace/meet/api/reference/rest/v2): spaces.create,
- *   conferenceRecords.list (filter `space.name = "spaces/…"`, newest first, paged) and conferenceRecords.recordings.list.
+ *   spaces.patch (artifactConfig only, with an update mask), conferenceRecords.list (filter `space.name = "spaces/…"`, newest first, paged) and conferenceRecords.recordings.list.
  *   Calls need a valid, unexpired bearer token with the right scope; an account sees only its own spaces' conferences.
  * - Gmail API v1 users.messages.send (AP-MAIL-01): needs the gmail.send scope and a base64url `raw` message; the
  *   decoded messages (headers, recipients, subject, text and HTML parts) are kept for tests. Nothing is delivered.
@@ -26,7 +26,7 @@ export const SCOPE_GMAIL_SEND = 'https://www.googleapis.com/auth/gmail.send';
 /** Google reports the `email` scope under its full name in token responses. */
 export const SCOPE_EMAIL_FULL = 'https://www.googleapis.com/auth/userinfo.email';
 
-export type FakeEndpoint = 'token' | 'refresh' | 'revoke' | 'spaces.create' | 'conferenceRecords.list' | 'recordings.list' | 'gmail.send';
+export type FakeEndpoint = 'token' | 'refresh' | 'revoke' | 'spaces.create' | 'spaces.patch' | 'conferenceRecords.list' | 'recordings.list' | 'gmail.send';
 /** A message Gmail accepted (decoded by the fake). */
 export type SentEmail = { from: string; to: string[]; bcc: string[]; subject: string; headers: Record<string, string>; text: string; html: string; raw: string };
 export type FakeFailure = { status: number; body?: unknown } | 'hang';
@@ -278,6 +278,23 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
     return json(response, 200, space);
   }
 
+  /** AP-REBUILD-01 spaces.patch: only automatic recording, named by the update mask; the account's own spaces only. */
+  async function patchSpace(name: string, url: URL, request: IncomingMessage, response: ServerResponse) {
+    const who = bearer(request, response);
+    if (!who) return;
+    if (injected('spaces.patch', response)) return;
+    const body = JSON.parse((await readBody(request)) || '{}') as { config?: { artifactConfig?: { recordingConfig?: { autoRecordingGeneration?: string } } } };
+    const value = body.config?.artifactConfig?.recordingConfig?.autoRecordingGeneration;
+    if (url.searchParams.get('updateMask') !== 'config.artifactConfig.recordingConfig.autoRecordingGeneration' || !['ON', 'OFF'].includes(value ?? '')) {
+      return googleError(response, 400, 'INVALID_ARGUMENT', 'Invalid update mask or value.');
+    }
+    if (!who.scopes.includes(SCOPE_SETTINGS)) return googleError(response, 403, 'PERMISSION_DENIED', 'Request had insufficient authentication scopes.');
+    const space = spaces.get(name);
+    if (!space || owners.get(name) !== who.sub) return googleError(response, 404, 'NOT_FOUND', 'Space not found.');
+    space.config = { ...space.config, artifactConfig: { recordingConfig: { autoRecordingGeneration: value } } };
+    return json(response, 200, space);
+  }
+
   function listConferences(url: URL, request: IncomingMessage, response: ServerResponse) {
     const who = bearer(request, response);
     if (!who) return;
@@ -389,6 +406,8 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
             ? 'revoke'
             : path === '/v2/spaces'
               ? 'spaces.create'
+              : /^\/v2\/spaces\/[^/]+$/.test(path)
+              ? 'spaces.patch'
               : path === '/v2/conferenceRecords'
                 ? 'conferenceRecords.list'
                 : recordingsMatch
@@ -405,6 +424,7 @@ export async function startFakeGoogle(options: FakeGoogleOptions) {
       if (endpoint === 'token' && method === 'POST') return token(request, response, entry);
       if (endpoint === 'revoke' && method === 'POST') return revoke(request, response);
       if (endpoint === 'spaces.create' && method === 'POST') return createSpace(request, response);
+      if (endpoint === 'spaces.patch' && method === 'PATCH') return patchSpace(path.slice('/v2/'.length), url, request, response);
       if (endpoint === 'conferenceRecords.list' && method === 'GET') return listConferences(url, request, response);
       if (recordingsMatch && method === 'GET') return listRecordings(recordingsMatch[1]!, url, request, response);
       if (endpoint === 'gmail.send' && method === 'POST') return sendEmail(request, response);

@@ -72,7 +72,7 @@ const en = {
   intro:
     'Check the structure of a SCORM 1.2 or SCORM 2004 package (.zip). The package is only inspected: it is not imported, stored or published, and its content is never run.',
   playbackNotice: 'SCORM playback is not available in AcademiaPath yet, so packages cannot be added to a course for now.',
-  addNotice: 'To add a package to the course, choose “Add SCORM package” in the section it belongs to.',
+  addNotice: 'To add a package to the course, choose “Add content” and then “SCORM package” in the section it belongs to.',
   formHeading: 'Choose a package',
   fileLabel: 'SCORM package (.zip)',
   fileHint: 'A .zip file of at most 25 MB with imsmanifest.xml at its root.',
@@ -239,7 +239,7 @@ const es: ScormMessages = {
   intro:
     'Revisa la estructura de un paquete SCORM 1.2 o SCORM 2004 (.zip). El paquete solo se revisa: no se importa, no se guarda ni se publica, y su contenido nunca se ejecuta.',
   playbackNotice: 'La reproducción de SCORM aún no está disponible en AcademiaPath, así que por ahora los paquetes no se pueden agregar a un curso.',
-  addNotice: 'Para agregar un paquete al curso, elige «Agregar paquete SCORM» en la sección que corresponda.',
+  addNotice: 'Para agregar un paquete al curso, elige «Agregar contenido» y luego «Paquete SCORM» en la sección que corresponda.',
   formHeading: 'Elige un paquete',
   fileLabel: 'Paquete SCORM (.zip)',
   fileHint: 'Un archivo .zip de 25 MB como máximo con imsmanifest.xml en su raíz.',

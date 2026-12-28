@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
-import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
+import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, withContentReview, type Locale, type Role } from './support.ts';
 
 const TAG = Date.now().toString(36).toUpperCase();
 const COURSE_TEMPLATE = `Essay rubric ${TAG}`;
@@ -72,6 +72,7 @@ async function applyWithKeyboard(page: Page, locale: Locale, title: string): Pro
   await page.locator('[data-template-notice]').filter({ hasText: m.appliedStored(title) }).waitFor();
 }
 
+withContentReview();
 before(async () => {
   browser = await launch();
   const members: Array<[Role, 'instructor' | 'design_team' | 'student']> = [

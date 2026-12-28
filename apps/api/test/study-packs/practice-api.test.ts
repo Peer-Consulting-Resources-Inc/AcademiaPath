@@ -20,6 +20,7 @@ import { loadConfig } from '../../src/config.js';
 import { studyPackAttempts, studyPacks, userCredentials, users } from '../../src/db/schema/index.js';
 import { STUDY_PACK_ATTEMPT_START_RATE_LIMIT } from '../../src/routes/study-packs.js';
 import type { StudyPack } from '../../src/study-packs/types.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { multipartBody } from '../helpers/documents.js';
 import { syntheticHandbook } from '../helpers/study-pack-fixtures.js';
@@ -86,6 +87,7 @@ describe('study pack flashcards, practice and mock exam API (PostgreSQL)', { ski
   before(async () => {
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-study-practice-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     const [classmate] = await database.db.insert(users).values({ email: EMAILS.classmate, givenName: 'Test', familyName: 'Classmate' }).returning();
     await database.db.insert(userCredentials).values({ userId: classmate!.id, passwordHash: await hashPassword(PASSWORD) });

@@ -13,19 +13,21 @@ import { formatInZone } from '@/components/communications/communicationDisplay';
 import { api } from '@/lib/api/endpoints';
 import type { Activity, ActivityCreate, ActivityProgress, ResourceFolder } from '@/lib/api/types';
 import { CompletionControl } from '@/components/progress/ProgressDisplay';
+import { DocumentUploadForm } from '@/components/documents/DocumentUploadForm';
 import { ScormPackageForm } from '@/components/scorm/ScormPackageForm';
 import { ActivityForm } from './ActivityForm';
-import { ReviewStatusBadge, type ContentAbilities } from './contentDisplay';
+import { AddContentChoices, type AddChoice } from './AddContentChoices';
+import { lessonHref, ReviewStatusBadge, type ContentAbilities } from './contentDisplay';
+import { useContentReview } from './useContentReview';
 
-/** `studentView`: the staff preview, which stays in the student's view from page to page (AP-PROG-02). */
-export const lessonHref = (courseId: string, activityId: string, studentView = false) => `/courses/${courseId}/activities/${activityId}${studentView ? '?view=student' : ''}`;
+export { lessonHref };
 
 /** Reading activities can be filed into folders and shown or hidden (quizzes and assignments cannot). */
 const ORGANIZABLE = new Set<Activity['type']>(['page', 'link', 'file']);
 
 /**
- * Activities of one section grouped into resource folders, plus an "Add content" form and, for course
- * editors, controls to organize them. The API enforces every rule; students only receive approved,
+ * Activities of one section grouped into resource folders, plus "Add content" (a list of everything that can be added,
+ * the module's PDF first) and, for course editors, controls to organize them. The API enforces every rule; students only receive approved,
  * visible content and folders that contain it.
  */
 export function SectionActivities({
@@ -40,6 +42,8 @@ export function SectionActivities({
   dueZone,
   label,
   scormAvailable = false,
+  hasModuleDocument = false,
+  onModuleDocument,
   onChanged,
 }: {
   courseId: string;
@@ -57,18 +61,21 @@ export function SectionActivities({
   label?: string;
   /** AP-SCORM-02: an administrator turned SCORM packages on, so editors can add one. */
   scormAvailable?: boolean;
+  /** AP-REBUILD-01: whether the section has its module PDF, and choosing the file for it (the section card uploads it). */
+  hasModuleDocument?: boolean;
+  onModuleDocument?: () => void;
   onChanged: () => Promise<void>;
 }) {
   const { t, locale } = useLocale();
   const r = t.resources;
-  const [adding, setAdding] = useState(false);
-  const [addingPackage, setAddingPackage] = useState(false);
+  const [adding, setAdding] = useState<'choose' | AddChoice | null>(null);
   const [packageAdded, setPackageAdded] = useLocalizedState<string | null>(null);
-  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [savedOnly, setSavedOnly] = useLocalizedState<string | null>(null);
+  const reviewOn = useContentReview();
   const [folderTitle, setFolderTitle] = useState('');
   const [folderError, setFolderError] = useLocalizedState<string | undefined>(undefined);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
-  const { run, pending, result } = useCsrfAction();
+  const { run, pending, result, clearResult } = useCsrfAction();
   const editor = abilities.edit;
 
   const folderIds = new Set(folders.map((folder) => folder.id));
@@ -80,13 +87,33 @@ export function SectionActivities({
     return value !== null;
   };
 
-  const create = async (value: ActivityCreate) => {
+  const open = (next: typeof adding) => {
+    clearResult();
+    setPackageAdded(null);
+    setSavedOnly(null);
+    setAdding(next);
+  };
+  const choose = (choice: AddChoice) => {
+    // The module's PDF is uploaded on the section card, which shows its progress.
+    if (choice === 'module') onModuleDocument?.();
+    open(choice === 'module' ? null : choice);
+  };
+
+  /** Saves the activity and, when asked, publishes it. One that cannot be published yet stays as a draft, with the reason. */
+  const create = async (value: ActivityCreate, publish: boolean) => {
+    setSavedOnly(null);
+    const saved: { draft: Activity | null } = { draft: null };
     const created = await run(
-      (csrf) => api.createActivity(courseId, sectionId, value, csrf),
-      (activity) => t.content.section.savedDraft(activity.title),
+      async (csrf) => {
+        const draft = await api.createActivity(courseId, sectionId, value, csrf);
+        saved.draft = draft;
+        return publish ? api.publishActivity(courseId, draft.id, csrf) : draft;
+      },
+      (activity) => (publish ? t.publishing.panel.publishedItem(activity.title) : t.content.section.savedDraft(activity.title)),
     );
-    if (created) setAdding(false);
-    return after(created);
+    if (!created && saved.draft) setSavedOnly((m) => m.publishing.panel.savedNotPublished(value.title));
+    if (created ?? saved.draft) setAdding(null);
+    return after(created ?? saved.draft);
   };
 
   /** Swaps an activity with its neighbour inside the same group; the API stores the whole section order. */
@@ -116,7 +143,7 @@ export function SectionActivities({
     const created = await run((csrf) => api.createResourceFolder(courseId, sectionId, folderTitle.trim(), csrf), (folder) => r.folderCreated(folder.title));
     if (created) {
       setFolderTitle('');
-      setCreatingFolder(false);
+      setAdding(null);
     }
     await after(created);
   };
@@ -293,10 +320,36 @@ export function SectionActivities({
         );
       })}
 
+      {savedOnly ? <p className="text-sm font-medium text-slate-800">{savedOnly}</p> : null}
       {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
       {packageAdded ? <Alert tone="success">{packageAdded}</Alert> : null}
 
-      {editor && creatingFolder ? (
+      {!editor ? null : adding === null ? (
+        <Button variant="secondary" size="sm" aria-expanded={false} onClick={() => open('choose')}>
+          {t.content.section.addContent}
+          <span className="sr-only">: {sectionTitle}</span>
+        </Button>
+      ) : adding === 'choose' ? (
+        <AddContentChoices
+          sectionTitle={sectionTitle}
+          choices={[...(onModuleDocument ? (['module'] as const) : []), 'page', 'material', 'link', 'quiz', 'assignment', ...(scormAvailable ? (['scorm'] as const) : []), 'folder']}
+          moduleHint={hasModuleDocument ? t.publishing.add.moduleReplaceHint : undefined}
+          onChoose={choose}
+          onClose={() => open(null)}
+        />
+      ) : adding === 'scorm' ? (
+        <ScormPackageForm
+          courseId={courseId}
+          sectionId={sectionId}
+          sectionTitle={sectionTitle}
+          onAdded={async (activity) => {
+            setAdding(null);
+            setPackageAdded((m) => m.scormPlayback.add.added(activity.title));
+            await onChanged();
+          }}
+          onCancel={() => open('choose')}
+        />
+      ) : adding === 'folder' ? (
         <form noValidate onSubmit={createFolder} aria-label={`${r.newFolder}: ${sectionTitle}`} className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-end">
           <TextField
             id={`new-folder-${sectionId}`}
@@ -311,66 +364,35 @@ export function SectionActivities({
             <Button type="submit" size="sm" disabled={pending}>
               {r.createFolder}
             </Button>
-            <Button size="sm" variant="ghost" disabled={pending} onClick={() => setCreatingFolder(false)}>
+            <Button size="sm" variant="ghost" disabled={pending} onClick={() => open('choose')}>
               {r.cancel}
             </Button>
           </div>
         </form>
-      ) : null}
-
-      {editor ? (
-        addingPackage ? (
-          <ScormPackageForm
+      ) : adding === 'material' ? (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <DocumentUploadForm courseId={courseId} sections={[]} sectionsWithMain={new Set()} material={{ sectionId, onCancel: () => open(null) }} onUploaded={onChanged} />
+        </div>
+      ) : adding === 'module' ? null : (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <h4 className="mb-3 text-sm font-semibold text-slate-900">
+            {t.publishing.add.choices[adding]}
+            <span className="sr-only">: {sectionTitle}</span>
+          </h4>
+          <ActivityForm
+            idPrefix={`new-${sectionId}`}
             courseId={courseId}
-            sectionId={sectionId}
-            sectionTitle={sectionTitle}
-            onAdded={async (activity) => {
-              setAddingPackage(false);
-              setPackageAdded((m) => m.scormPlayback.add.added(activity.title));
-              await onChanged();
-            }}
-            onCancel={() => setAddingPackage(false)}
+            fixedType={adding}
+            submitLabel={t.content.section.saveDraft}
+            // A quiz has no questions yet, so there is nothing to publish.
+            publishLabel={reviewOn === false && adding !== 'quiz' ? t.publishing.panel.publish : undefined}
+            pending={pending}
+            folders={folders}
+            onSubmit={create}
+            onCancel={() => open('choose')}
           />
-        ) : adding ? (
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-            <h4 className="mb-3 text-sm font-semibold text-slate-900">{t.content.section.addTo(sectionTitle)}</h4>
-            <ActivityForm
-              idPrefix={`new-${sectionId}`}
-              courseId={courseId}
-              submitLabel={t.content.section.saveDraft}
-              pending={pending}
-              folders={folders}
-              onSubmit={create}
-              onCancel={() => setAdding(false)}
-            />
-          </div>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
-              {t.content.section.addContent}
-            </Button>
-            {scormAvailable ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setPackageAdded(null);
-                  setAddingPackage(true);
-                }}
-              >
-                {t.scormPlayback.add.button}
-                <span className="sr-only">: {sectionTitle}</span>
-              </Button>
-            ) : null}
-            {creatingFolder ? null : (
-              <Button variant="secondary" size="sm" onClick={() => setCreatingFolder(true)}>
-                {r.newFolder}
-                <span className="sr-only">: {sectionTitle}</span>
-              </Button>
-            )}
-          </div>
-        )
-      ) : null}
+        </div>
+      )}
     </div>
   );
 }

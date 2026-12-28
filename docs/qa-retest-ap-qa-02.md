@@ -11,6 +11,9 @@ person who ran the check. This document does not change the spreadsheet.
 - Record what you observed. When something looks wrong, note the account, course code, page, the exact message and the
   item's status badge.
 
+- Content review is off by default since AP-REBUILD-01, and editors publish directly. TC-18, TC-19 and TC-20 describe the
+  review: they need **Course setup → Content review before students see it** turned on by an administrator.
+
 **When to retest**
 - TC-14, TC-20 and TC-24 were fixed in AP-QA-02. Retest them after AP-QA-02 is merged and deployed.
 - TC-05, TC-12, TC-18, TC-19, TC-22 and TC-25 need no application change. Retest them now with the corrected steps.

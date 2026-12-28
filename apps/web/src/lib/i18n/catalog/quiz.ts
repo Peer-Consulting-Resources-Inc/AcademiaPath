@@ -13,7 +13,7 @@ const en = {
   bank: {
     heading: 'Questions and answer key',
     staffOnly: 'Visible to course staff only. Students never receive the answer key; the server grades every attempt.',
-    revisionNote: 'Changing questions starts a new revision. Students keep the approved questions until the revision is reviewed and approved.',
+    revisionNote: 'Changing questions starts a new revision. Students keep the published questions until the revision is published.',
     loading: 'Loading questions…',
     empty: 'No questions yet. Add at least one question before submitting the quiz for review.',
     remove: 'Remove',
@@ -136,7 +136,7 @@ const es: QuizMessages = {
   bank: {
     heading: 'Preguntas y clave de respuestas',
     staffOnly: 'Visible solo para el personal del curso. Los estudiantes nunca reciben la clave de respuestas; el servidor califica cada intento.',
-    revisionNote: 'Cambiar las preguntas inicia una nueva revisión. Los estudiantes conservan las preguntas aprobadas hasta que la revisión se revise y apruebe.',
+    revisionNote: 'Cambiar las preguntas inicia una nueva revisión. Los estudiantes conservan las preguntas publicadas hasta que se publique la revisión.',
     loading: 'Cargando preguntas…',
     empty: 'Aún no hay preguntas. Agrega al menos una antes de enviar el cuestionario a revisión.',
     remove: 'Quitar',

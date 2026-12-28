@@ -91,7 +91,12 @@ import type {
   EmailSendResult,
   EmailSender,
   EmailSenderProvider,
+  ContentReviewSetting,
   LiveClassPlatform,
+  LiveClassRecordings,
+  MeetingOptionsApplyResult,
+  ModuleDocumentList,
+  GoogleMeetMeetingOptions,
   MeetingAccountConnect,
   MeetingAccountList,
   MeetingAccountOverlap,
@@ -99,7 +104,6 @@ import type {
   MeetingAccountRemoved,
   MyMeetingAccount,
   LivePlatform,
-  MicrosoftTeamsApplyResult,
   MicrosoftTeamsAvailability,
   MicrosoftTeamsCheck,
   MicrosoftTeamsConnect,
@@ -425,6 +429,11 @@ export const api = {
     apiRequest<Activity>('POST', `${activity(courseId, activityId)}/submit`, { csrfToken }),
   reviewActivity: (courseId: string, activityId: string, body: ActivityReviewDecision, csrfToken: string) =>
     apiRequest<Activity>('POST', `${activity(courseId, activityId)}/review`, { body, csrfToken }),
+  // AP-REBUILD-01: publishing without a second person while content review is off, and each module's main document.
+  contentReview: () => apiRequest<ContentReviewSetting>('GET', '/content-review'),
+  setContentReview: (required: boolean, csrfToken: string) => apiRequest<ContentReviewSetting>('PUT', '/content-review', { body: { required }, csrfToken }),
+  publishActivity: (courseId: string, activityId: string, csrfToken: string) => apiRequest<Activity>('POST', `${activity(courseId, activityId)}/publish`, { csrfToken }),
+  moduleDocuments: (courseId: string) => apiRequest<ModuleDocumentList>('GET', `${course(courseId)}/module-documents`),
 
   // Quizzes. Question lists (with answer keys) and results are staff-only; the API grades every attempt.
   listQuizQuestions: (courseId: string, quizId: string) => apiRequest<QuizQuestionList>('GET', `${activity(courseId, quizId)}/questions`),
@@ -569,7 +578,17 @@ export const api = {
   setMicrosoftTeamsMeetingOptions: (options: MicrosoftTeamsMeetingOptions, csrfToken: string) =>
     apiRequest<MicrosoftTeamsMeetingOptions>('PUT', '/integrations/microsoft-teams/meeting-options', { csrfToken, body: options }),
   applyMicrosoftTeamsMeetingOptions: (after: string | null, csrfToken: string) =>
-    apiRequest<MicrosoftTeamsApplyResult>('POST', '/integrations/microsoft-teams/meeting-options/apply', { csrfToken, body: { after } }),
+    apiRequest<MeetingOptionsApplyResult>('POST', '/integrations/microsoft-teams/meeting-options/apply', { csrfToken, body: { after } }),
+  // AP-REBUILD-01: automatic recording in Google Meet, and how recordings reach students.
+  setGoogleMeetMeetingOptions: (options: GoogleMeetMeetingOptions, csrfToken: string) =>
+    apiRequest<GoogleMeetMeetingOptions>('PUT', '/integrations/google-meet/meeting-options', { csrfToken, body: options }),
+  applyGoogleMeetMeetingOptions: (after: string | null, csrfToken: string) =>
+    apiRequest<MeetingOptionsApplyResult>('POST', '/integrations/google-meet/meeting-options/apply', { csrfToken, body: { after } }),
+  liveClassRecordings: () => apiRequest<LiveClassRecordings>('GET', '/integrations/live-class-recordings'),
+  setLiveClassRecordings: (visibility: LiveClassRecordings['visibility'], csrfToken: string) =>
+    apiRequest<LiveClassRecordings>('PUT', '/integrations/live-class-recordings', { csrfToken, body: { visibility } }),
+  setRecordingVisibility: (eventId: string, recordingId: string, visibleToStudents: boolean, csrfToken: string) =>
+    apiRequest<SessionRecording>('PUT', `/calendar/events/${encodeURIComponent(eventId)}/recordings/${encodeURIComponent(recordingId)}/visibility`, { csrfToken, body: { visibleToStudents } }),
   checkMicrosoftTeams: (csrfToken: string) => apiRequest<MicrosoftTeamsCheck>('POST', '/integrations/microsoft-teams/check', { csrfToken }),
   createSessionTeams: (eventId: string, csrfToken: string) => apiRequest<CalendarEvent>('POST', `/calendar/events/${encodeURIComponent(eventId)}/teams`, { csrfToken }),
   // AP-MEET-04 people's own meeting accounts: the caller's, whether the hosting account is busy, and the administrators' list.
@@ -743,13 +762,20 @@ export const api = {
   },
 
   // Documents: uploaded and validated by the API, which extracts the text and creates mock summaries.
-  uploadDocument: (courseId: string, sectionId: string, file: File, title: string, csrfToken: string, mainStudyDocument?: boolean) => {
+  uploadDocument: (
+    courseId: string,
+    sectionId: string,
+    file: File,
+    options: { title?: string; mainStudyDocument?: boolean; publish?: boolean; onProgress?: (percent: number) => void },
+    csrfToken: string,
+  ) => {
     const form = new FormData();
-    // The title (and AP-STUDY-07A the main-document choice) must precede the file part.
-    if (title.trim()) form.append('title', title.trim());
-    if (mainStudyDocument !== undefined) form.append('mainStudyDocument', String(mainStudyDocument));
+    // The settings must precede the file part.
+    if (options.title?.trim()) form.append('title', options.title.trim());
+    if (options.mainStudyDocument !== undefined) form.append('mainStudyDocument', String(options.mainStudyDocument));
+    if (options.publish !== undefined) form.append('publish', String(options.publish));
     form.append('file', file);
-    return apiUpload<DocumentDetail>(`${course(courseId)}/sections/${encodeURIComponent(sectionId)}/documents`, form, csrfToken);
+    return apiUpload<DocumentDetail>(`${course(courseId)}/sections/${encodeURIComponent(sectionId)}/documents`, form, csrfToken, 'POST', options.onProgress);
   },
   getDocument: (courseId: string, activityId: string) => apiRequest<DocumentDetail>('GET', `${activity(courseId, activityId)}/document`),
   /** AP-033B: dry-run SCORM package inspection. The API stores nothing and never runs the package. */
@@ -802,6 +828,9 @@ export const api = {
   editStudyPack: (courseId: string, activityId: string, revision: number, edits: StudyPackEdit[], csrfToken: string) =>
     apiRequest<StudyPackStaffView>('PATCH', `${activity(courseId, activityId)}/study-pack`, { csrfToken, body: { revision, edits } }),
   submitStudyPack: (courseId: string, activityId: string, csrfToken: string) => apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/study-pack/submit`, { csrfToken }),
+  // AP-REBUILD-01: a draft of the published content to change, and publishing it (while content review is off).
+  openStudyPackDraft: (courseId: string, activityId: string, csrfToken: string) => apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/study-pack/draft`, { csrfToken }),
+  publishStudyPack: (courseId: string, activityId: string, csrfToken: string) => apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/study-pack/publish`, { csrfToken }),
   reviewStudyPack: (courseId: string, activityId: string, decision: 'approve' | 'return', comment: string, csrfToken: string) =>
     apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/study-pack/review`, { csrfToken, body: comment ? { decision, comment } : { decision } }),
   /** Student view (no answer keys); staff preview the working revision with `version: 'working'`. */

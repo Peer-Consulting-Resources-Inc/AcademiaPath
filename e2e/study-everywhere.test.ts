@@ -11,7 +11,7 @@ import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { makePdf } from '../apps/api/test/helpers/documents.ts';
 import { syntheticHandbook } from '../apps/api/test/helpers/study-pack-fixtures.ts';
-import { API, apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, type Locale, type Role } from './support.ts';
+import { API, apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, withContentReview, type Locale, type Role } from './support.ts';
 
 const TAG = Date.now().toString(36).toUpperCase();
 const CODE = `ZZ-SPE-${TAG}`;
@@ -61,6 +61,7 @@ async function upload(sectionId: string, fileName: string, data: Buffer, title: 
 const withoutPack = (activityId: string) => sql('DELETE FROM study_packs WHERE activity_id = $1', [activityId]);
 const docPath = (activityId: string) => `/courses/${course.courseId}/activities/${activityId}`;
 
+withContentReview();
 before(async () => {
   browser = await launch();
   course = await isolatedCourse(CODE, TITLE, [

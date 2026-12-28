@@ -209,6 +209,8 @@ describe('file pickers and deadlines', () => {
     // phrases of the other language, so its title and text deliberately contain none from either catalog.
     const title = 'Apuntes sintéticos AP-I18N (borrador)';
     await page.locator('#document-title').fill(title);
+    // AP-REBUILD-01: shown to students at once unless this is unticked.
+    await form.getByLabel(MESSAGES.es.publishing.upload.showNow).uncheck();
     await form.locator('button[type="submit"]').click();
     await page.getByText(MESSAGES.es.documents.library.uploadedDraft(title)).waitFor({ timeout: 30_000 });
     assert.deepEqual(await leaks(page, 'es'), []);

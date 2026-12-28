@@ -49,16 +49,16 @@ describe('AP-MEET-06 upgrade from 0059 (PostgreSQL)', { skip: testServerUrl ? fa
   });
 
   it('adds the defaults and changes nothing else', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 61);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 62);
     assert.deepEqual(await existing(), earlier);
-    assert.deepEqual(await meetingOptions(database.db), { lobbyBypass: 'everyone', presenters: 'organizer' });
+    assert.deepEqual(await meetingOptions(database.db), { lobbyBypass: 'everyone', presenters: 'organizer', recordAutomatically: true });
   });
 
   it('accepts only the offered choices; without a row the defaults apply', async () => {
     await assert.rejects(raw("UPDATE live_class_settings SET teams_lobby_bypass = 'invited'"), { code: '23514' });
     await assert.rejects(raw("UPDATE live_class_settings SET teams_presenters = 'organization'"), { code: '23514' });
     await raw('DELETE FROM live_class_settings');
-    assert.deepEqual(await meetingOptions(database.db), { lobbyBypass: 'everyone', presenters: 'organizer' });
+    assert.deepEqual(await meetingOptions(database.db), { lobbyBypass: 'everyone', presenters: 'organizer', recordAutomatically: true });
     await raw("INSERT INTO live_class_settings (id, platform, updated_by_user_id) VALUES (1, 'microsoft_teams', $1)", [ids.user]);
   });
 
@@ -66,6 +66,6 @@ describe('AP-MEET-06 upgrade from 0059 (PostgreSQL)', { skip: testServerUrl ? fa
     await raw("UPDATE live_class_settings SET teams_lobby_bypass = 'organization', teams_presenters = 'everyone'");
     await migrate(database.db, { migrationsFolder });
     for (const statement of (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint')) await raw(statement);
-    assert.deepEqual(await meetingOptions(database.db), { lobbyBypass: 'organization', presenters: 'everyone' });
+    assert.deepEqual(await meetingOptions(database.db), { lobbyBypass: 'organization', presenters: 'everyone', recordAutomatically: true });
   });
 });

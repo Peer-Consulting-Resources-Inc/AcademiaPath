@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useContentReview } from '@/components/content/useContentReview';
 import { WhoCanApprove } from '@/components/content/WhoCanApprove';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useSession } from '@/components/session/SessionProvider';
@@ -32,7 +33,8 @@ function useSourceLabel() {
 
 /**
  * AP-STUDY-01 staff panel on the document page: the study pack's status, quality stats, removed pages (with Restore),
- * a student preview, item edits and exclusions, rebuild, and the review flow (submit, then another person approves).
+ * a student preview, item edits and exclusions, rebuild, and publishing: at once without a content review (AP-REBUILD-01),
+ * else the review flow (submit, then another person approves).
  * Every text shown is the document's own; only labels are interface wording. AP-STUDY-07A: only the section's main
  * study document has a pack (a material offers "Make this the main study document"); a main document without a pack
  * gets its draft built as soon as a content editor opens it; the extracted text is here, closed, to check against.
@@ -41,11 +43,15 @@ export function StudyPackPanel({
   courseId,
   activityId,
   segments,
+  version,
   onMainChanged,
 }: {
   courseId: string;
   activityId: string;
   segments: DocumentDetail['document']['segments'];
+  /** Changes when the document's own status does: publishing the document publishes its study content too. */
+  version: string;
+  /** The document or its place in the section changed (it became the main one, or was published with its content). */
   onMainChanged: () => void;
 }) {
   const { session, handleUnauthorized } = useSession();
@@ -69,7 +75,12 @@ export function StudyPackPanel({
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, version]);
+
+  // AP-REBUILD-01: without a review, a build is published at once and edits are published by whoever makes them.
+  const reviewOn = useContentReview();
+  const direct = reviewOn === false;
+  const p = t.publishing.pack;
 
   const apply = (view: StudyPackStaffView | null) => {
     if (view) setState({ status: 'ready', view });
@@ -77,9 +88,18 @@ export function StudyPackPanel({
   };
   const rebuild = async (restoredPages?: number[]) => {
     setBuilding(true);
-    apply(await run((csrf) => api.buildStudyPack(courseId, activityId, restoredPages, csrf), (view) => s.rebuilt(view.working?.revision ?? 0)));
+    const built = await run(
+      (csrf) => api.buildStudyPack(courseId, activityId, restoredPages, csrf),
+      (view) => (view.working || !view.live ? s.rebuilt(view.working?.revision ?? 0) : p.publishedMessage(view.live.revision)),
+    );
+    apply(built);
     setBuilding(false);
+    if (built && direct) onMainChanged();
   };
+  const publish = async () => {
+    if (apply(await run((csrf) => api.publishStudyPack(courseId, activityId, csrf), (view) => p.publishedMessage(view.live?.revision ?? 0)))) onMainChanged();
+  };
+  const openDraft = async () => apply(await run((csrf) => api.openStudyPackDraft(courseId, activityId, csrf), () => p.editing));
   const submit = async () => apply(await run((csrf) => api.submitStudyPack(courseId, activityId, csrf), () => s.submitted));
   const makeMain = async () => {
     setBuilding(true);
@@ -143,7 +163,7 @@ export function StudyPackPanel({
               {s.main.makeMain}
             </Button>
             <p id="study-pack-main-hint" className="text-xs text-slate-500">
-              {s.main.makeMainHint}
+              {direct ? p.makeMainHint : s.main.makeMainHint}
             </p>
           </div>
         ) : null}
@@ -180,7 +200,7 @@ export function StudyPackPanel({
           <div className="flex flex-wrap items-center gap-2">
             {working ? (
               <Badge tone={STATUS_TONES[working.status]} wrap>
-                {`${s.working(working.revision)} · ${s.status[working.status]}`}
+                {`${s.working(working.revision)} · ${(direct ? p.status : s.status)[working.status]}`}
               </Badge>
             ) : null}
             {live ? (
@@ -192,7 +212,7 @@ export function StudyPackPanel({
             )}
           </div>
         </div>
-        <p className="text-sm text-slate-600">{s.intro}</p>
+        <p className="text-sm text-slate-600">{direct ? p.intro : s.intro}</p>
         {live ? (
           <Link href={`/courses/${courseId}/activities/${activityId}/study`} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
             {s.reader.previewApproved}
@@ -226,28 +246,38 @@ export function StudyPackPanel({
             ) : null}
           </Alert>
         ) : null}
-        {working?.status === 'draft' && working.reviewComment ? <Alert tone="info">{s.returned(working.reviewComment)}</Alert> : null}
+        {reviewOn && working?.status === 'draft' && working.reviewComment ? <Alert tone="info">{s.returned(working.reviewComment)}</Alert> : null}
 
         {working && working.status !== 'failed' ? (
           <div className="space-y-3">
-            <div className="flex flex-wrap gap-2">
-              {permissions.submit && working.status === 'draft' ? (
+            <div className="flex flex-wrap gap-2 empty:hidden">
+              {direct && permissions.edit ? (
+                <Button size="sm" onClick={() => void publish()} disabled={pending} data-pack-publish>
+                  {p.publish}
+                </Button>
+              ) : null}
+              {direct && permissions.edit && working.status === 'submitted' ? (
+                <Button size="sm" variant="secondary" onClick={() => void openDraft()} disabled={pending}>
+                  {p.edit}
+                </Button>
+              ) : null}
+              {reviewOn && permissions.submit && working.status === 'draft' ? (
                 <Button size="sm" onClick={() => void submit()} disabled={pending}>
                   {s.submit}
                 </Button>
               ) : null}
               {permissions.edit && working.status === 'draft' ? (
                 <Button size="sm" variant="secondary" onClick={() => void rebuild()} disabled={pending} aria-describedby="study-pack-rebuild-hint">
-                  {s.rebuild}
+                  {direct ? p.rebuild : s.rebuild}
                 </Button>
               ) : null}
             </div>
             {permissions.edit && working.status === 'draft' ? (
               <p id="study-pack-rebuild-hint" className="text-xs text-slate-500">
-                {s.rebuildHint}
+                {direct ? p.rebuildHint : s.rebuildHint}
               </p>
             ) : null}
-            {permissions.review ? (
+            {reviewOn && permissions.review ? (
               <div className="space-y-2 rounded-lg border border-slate-200 p-3">
                 <label htmlFor={commentId} className="block text-sm font-medium text-slate-800">
                   {s.comment}
@@ -276,15 +306,27 @@ export function StudyPackPanel({
             ) : null}
           </div>
         ) : null}
-        {working?.status === 'submitted' && session.status === 'authenticated' && working.submittedByUserId === session.user.id ? <WhoCanApprove courseId={courseId} /> : null}
-        {!working && live && permissions.edit ? (
-          <div className="space-y-1">
-            <Button size="sm" variant="secondary" onClick={() => void rebuild()} disabled={pending} aria-describedby="study-pack-rebuild-hint">
-              {s.rebuild}
-            </Button>
-            <p id="study-pack-rebuild-hint" className="text-xs text-slate-500">
-              {s.rebuildHint}
-            </p>
+        {reviewOn && working?.status === 'submitted' && session.status === 'authenticated' && working.submittedByUserId === session.user.id ? <WhoCanApprove courseId={courseId} /> : null}
+        {live && permissions.edit && (!working || (direct && working.status === 'failed')) ? (
+          <div className="space-y-3">
+            {direct ? (
+              <div className="space-y-1">
+                <Button size="sm" onClick={() => void openDraft()} disabled={pending} aria-describedby="study-pack-edit-hint" data-pack-edit>
+                  {p.edit}
+                </Button>
+                <p id="study-pack-edit-hint" className="text-xs text-slate-500">
+                  {p.editHint}
+                </p>
+              </div>
+            ) : null}
+            <div className="space-y-1">
+              <Button size="sm" variant="secondary" onClick={() => void rebuild()} disabled={pending} aria-describedby="study-pack-rebuild-hint">
+                {direct ? p.rebuild : s.rebuild}
+              </Button>
+              <p id="study-pack-rebuild-hint" className="text-xs text-slate-500">
+                {direct ? p.rebuildHint : s.rebuildHint}
+              </p>
+            </div>
           </div>
         ) : null}
 

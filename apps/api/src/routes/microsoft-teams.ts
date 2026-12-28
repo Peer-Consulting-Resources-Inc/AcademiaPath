@@ -15,7 +15,8 @@
  * the availability is the caller's: connected as well while only their own account is.
  *
  * AP-MEET-06: administrators choose who skips the lobby and who can present in new Teams meetings (audited), apply that to
- * the classes that have not started (audited), and check that the connection still works.
+ * the classes that have not started (audited), and check that the connection still works. AP-REBUILD-01: also whether the
+ * meetings record by themselves, and how recordings found at Google or Microsoft reach students.
  */
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit, recordAuditAs } from '../audit.js';
@@ -26,18 +27,26 @@ import { isWellFormedSessionToken } from '../auth/tokens.js';
 import { clientAddress } from '../http/client-address.js';
 import { ApiProblem } from '../http/errors.js';
 import { isPersonalState } from '../integrations/live-class/accounts.js';
-import { currentPlatform, LIVE_PLATFORMS, savePlatform, type LivePlatform } from '../integrations/live-class/provider.js';
+import {
+  currentPlatform,
+  LIVE_PLATFORMS,
+  recordingsVisibility,
+  savePlatform,
+  saveRecordingsVisibility,
+  type LivePlatform,
+  type RecordingsVisibility,
+} from '../integrations/live-class/provider.js';
 import { PROVIDERS } from '../integrations/live-class/registry.js';
 import { checkTeamsConnection, loadTeamsConnection, requireTeamsConfig, teamsRecordingsGranted, teamsRedirectUris, teamsStatusOf } from '../integrations/microsoft-teams/connection.js';
 import type { MeetingOptions } from '../integrations/microsoft-teams/graph.js';
 import { applyMeetingOptions, meetingOptions, saveMeetingOptions } from '../integrations/microsoft-teams/options.js';
 import { microsoftTeamsProvider } from '../integrations/microsoft-teams/provider.js';
 import { finishPersonalConnection, meetingAvailability } from './meeting-accounts.js';
+import { applyInputSchema, applyReportSchema } from './live-class-schemas.js';
 import {
   livePlatformInputSchema,
   livePlatformSchema,
-  teamsApplyInputSchema,
-  teamsApplySchema,
+  recordingsVisibilitySchema,
   teamsAvailabilitySchema,
   teamsCheckSchema,
   teamsConnectSchema,
@@ -116,11 +125,11 @@ export const microsoftTeamsRoutes: FastifyPluginAsync = async (app) => {
     { ...adminWrite, schema: { body: teamsMeetingOptionsSchema, response: { 200: teamsMeetingOptionsSchema } } },
     async (request) => {
       requireTeamsConfig(app);
-      const { lobbyBypass, presenters } = request.body;
+      const { lobbyBypass, presenters, recordAutomatically } = request.body;
       return db.transaction(async (tx) => {
         const before = await meetingOptions(tx);
-        const after = { lobbyBypass, presenters };
-        if (before.lobbyBypass === lobbyBypass && before.presenters === presenters) return before;
+        const after = { lobbyBypass, presenters, recordAutomatically };
+        if (before.lobbyBypass === lobbyBypass && before.presenters === presenters && before.recordAutomatically === recordAutomatically) return before;
         await saveMeetingOptions(tx, after, getAuth(request).user.id, app.now());
         await recordAudit(tx, request, { action: 'microsoft_teams.meeting_options_changed', entityType: 'integration', entityId: TEAMS_ENTITY_ID, before, after });
         return after;
@@ -130,7 +139,7 @@ export const microsoftTeamsRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Body: { after?: string | null } }>(
     '/integrations/microsoft-teams/meeting-options/apply',
-    { ...adminWrite, schema: { body: teamsApplyInputSchema, response: { 200: teamsApplySchema } } },
+    { ...adminWrite, schema: { body: applyInputSchema, response: { 200: applyReportSchema } } },
     async (request) => {
       const options = await meetingOptions(db);
       const { updated, failed, next } = await applyMeetingOptions(app, options, request.body.after ?? null);
@@ -180,6 +189,29 @@ export const microsoftTeamsRoutes: FastifyPluginAsync = async (app) => {
         });
       }
       return { platform: await currentPlatform(db), choices: await choices() };
+    },
+  );
+
+  // ---- AP-REBUILD-01: how imported recordings reach students ----
+
+  app.get('/integrations/live-class-recordings', { preValidation: [app.requireAuth, app.requireAdministrator], schema: { response: { 200: recordingsVisibilitySchema } } }, async () => ({
+    visibility: await recordingsVisibility(db),
+  }));
+
+  /** Applies to recordings found from now on: those already here keep the visibility they have. */
+  app.put<{ Body: { visibility: RecordingsVisibility } }>(
+    '/integrations/live-class-recordings',
+    { ...adminWrite, schema: { body: recordingsVisibilitySchema, response: { 200: recordingsVisibilitySchema } } },
+    async (request) => {
+      const { visibility } = request.body;
+      return db.transaction(async (tx) => {
+        const before = await recordingsVisibility(tx);
+        if (before !== visibility) {
+          await saveRecordingsVisibility(tx, visibility, getAuth(request).user.id, app.now());
+          await recordAudit(tx, request, { action: 'live_class.recordings_visibility_changed', entityType: 'integration', entityId: PLATFORM_ENTITY_ID, before: { visibility: before }, after: { visibility } });
+        }
+        return { visibility };
+      });
     },
   );
 };

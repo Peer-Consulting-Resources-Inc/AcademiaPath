@@ -56,7 +56,7 @@ describe('AP-QA-07 role matrix: grades, submissions, attempts and unapproved con
   const pdf = () => ({ filename: 'reading.pdf', data: makePdf([['A reading for the role matrix.', 'It has a second line of text.']]) });
 
   before(async () => {
-    w = await createWorld();
+    w = await createWorld({ contentReview: true });
     // Content: an approved lesson, an unapproved draft lesson and an unapproved (never approved) document.
     ids.page = await w.page('A', 'Approved lesson', 'An approved lesson.', { approved: true });
     ids.draft = await draftPage();

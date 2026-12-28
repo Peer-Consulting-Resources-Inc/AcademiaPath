@@ -21,6 +21,7 @@ import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
 import { auditLog, studyPacks, userCredentials, users } from '../../src/db/schema/index.js';
 import type { Module, StudyPack } from '../../src/study-packs/types.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { multipartBody } from '../helpers/documents.js';
 import { syntheticHandbook } from '../helpers/study-pack-fixtures.js';
@@ -117,6 +118,7 @@ describe('AP-STUDY-07B course-team terms and questions (PostgreSQL)', { skip: te
   before(async () => {
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-study-team-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     const [outsider] = await database.db.insert(users).values({ email: EMAILS.outsider, givenName: 'Test', familyName: 'Outsider' }).returning();
     await database.db.insert(userCredentials).values({ userId: outsider!.id, passwordHash: await hashPassword(PASSWORD) });

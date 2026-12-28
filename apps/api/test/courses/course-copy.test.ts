@@ -50,6 +50,7 @@ import {
 } from '../../src/db/schema/index.js';
 import { LocalDocumentStorage } from '../../src/documents/storage.js';
 import type { StudyPack } from '../../src/study-packs/types.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { multipartBody } from '../helpers/documents.js';
 import { syntheticHandbook } from '../helpers/study-pack-fixtures.js';
@@ -166,6 +167,7 @@ describe('AP-TERM-01 copy a course into a new term', { skip: !testServerUrl }, (
   before(async () => {
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-course-copy-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     const [outsider] = await database.db.insert(users).values({ email: EMAILS.outsider, givenName: 'Test', familyName: 'Outsider' }).returning();
     await database.db.insert(userCredentials).values({ userId: outsider!.id, passwordHash: await hashPassword(PASSWORD) });

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { makePdf } from '../apps/api/test/helpers/documents.ts';
-import { API, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, type Locale } from './support.ts';
+import { API, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, withContentReview, type Locale } from './support.ts';
 
 const TAG = Date.now().toString(36).toUpperCase();
 const TITLE = `Operations manual ${TAG}`;
@@ -41,6 +41,7 @@ async function upload(fileName: string, data: Buffer, title: string): Promise<st
   return ((await res.json()) as { activityId: string }).activityId;
 }
 
+withContentReview();
 before(async () => {
   browser = await launch();
   course = await isolatedCourse(`ZZ-TUT-${TAG}`, `Tutor documents ${TAG}`, [

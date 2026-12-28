@@ -16,13 +16,13 @@ Labels are in English with the Spanish ones in parentheses. Use one browser prof
 
 | Account | Does | Clicks · page loads |
 | --- | --- | --- |
-| Administrator, `admin@academiapath.example` | Steps 1, 2 and 4: course, people, approval | 27 · 7 |
-| Instructor, `instructor@academiapath.example` | Steps 3 and 5: document, lesson, class | 23 · 5 |
-| Student, `student@academiapath.example` | Step 6: study and join | 7 · 5 |
+| Administrator, `admin@academiapath.example` | Steps 1 and 2: course, people | 20 · 3 |
+| Instructor, `instructor@academiapath.example` | Steps 3 and 4: module PDF, lesson, class | 15 · 2 |
+| Student, `student@academiapath.example` | Step 5: study and join | 7 · 5 |
 
-**Content needs two people.** Whoever submits content cannot approve it, so the instructor submits and the administrator
-approves. The design team account (`reviewer@academiapath.example`) can do step 3 instead of the instructor once it is
-enrolled, but it cannot create classes.
+**Nobody has to approve content.** What the instructor adds is published at once, as long as **Course setup**
+(Configuración de cursos) › **Content review before students see it** is **Off** (the default). The design team account
+(`reviewer@academiapath.example`) can do step 3 instead of the instructor once it is enrolled, but it cannot create classes.
 
 **The day before:** administrator › **Integrations** › Microsoft Teams: **Who skips the lobby** (Quién entra sin pasar por
 la sala de espera) is **Everyone** (Todos) and **Who can present** (Quién puede presentar) as you need it: with **Organizer
@@ -57,24 +57,19 @@ guest: the Teams policies of the Microsoft 365 tenant can still make guests wait
    instructor's email as **Instructor** (Docente), then the student's as **Student** (Estudiante) › **Enroll** each time.
    Leave this window here.
 3. **Instructor: the content.** Reload **Home** (Inicio) and open the course.
-   - **Upload a document** (Subir un documento): the first section and **Main study document for this section** are
-     already chosen. Title, file › **Upload and extract text** (Subir y extraer texto) › **Open the document** (Abrir el
-     documento).
-   - The study pack is already built. Click **Submit for review** (Enviar a revisión) **twice**: in **Study pack**
-     (Paquete de estudio) and in **Review** (Revisión). The page names who can approve.
-   - Back to the course › first section › **Add content** (Agregar contenido): a title and a text › **Save draft**
-     (Guardar borrador) › open the lesson › **Submit for review**.
-4. **Administrator: the approval.** **Open** (Abrir) › **Waiting for review** (Pendiente de revisión):
-   - The document › **Approve** (Aprobar) **twice**: in **Study pack** and in **Review**.
-   - Back to the course › the lesson › **Approve**.
-5. **Instructor: the class.** **Live classes** (Clases en vivo). Live online, 1 hour and **Create a Microsoft Teams
+   - First section › **Choose the module PDF** (Elegir el PDF del módulo), or drop the file on the section. The card shows
+     the upload and then "The study content is published. Students see it now." with **View as student** (Ver como
+     estudiante).
+   - Same section › **Add content** (Agregar contenido) › **Text lesson** (Lección de texto): a title and a text ›
+     **Publish** (Publicar).
+4. **Instructor: the class.** **Live classes** (Clases en vivo). Live online, 1 hour and **Create a Microsoft Teams
    meeting automatically** (Crear una reunión de Microsoft Teams automáticamente) are already set.
    - Title, and **today's date** (the form starts on tomorrow's).
    - Start time in **America/Lima**: East Africa Time minus 8 hours, so 19:15 EAT is 11:15 AM. Start within 15
      minutes, or the student's button does not show yet.
    - **Visibility** (Visibilidad): **Published** › **Add event** (Agregar evento). Expected: "Event saved. Microsoft
      Teams meeting created; its link is the classroom link."
-6. **Student.** Reload **Home** and open the course. It has the tabs **Overview**, **Cheat sheet**, **Chapters**, **Mock
+5. **Student.** Reload **Home** and open the course. It has the tabs **Overview**, **Cheat sheet**, **Chapters**, **Mock
    exam** and **Study assistant** (Resumen, Hoja de repaso, Capítulos, Simulacro de examen, Asistente de estudio).
    - **Chapters**: open the lesson, then **Start studying** (Empezar a estudiar) on the study pack.
    - **Live classes** › **Join Microsoft Teams** (Unirse a Microsoft Teams).
@@ -103,15 +98,15 @@ then reload the page. The faulty change must be reverted before the next merge. 
 # Full walkthrough: the seven use cases (AP-DEMO-07)
 
 A click-by-click guide to the university demo script, with the interface in **Spanish** (English labels in parentheses).
-It uses Google Meet, which the deployed server is **not** set up for (see "Deployed-demo data"); there, do UC4 as in step 5
+It uses Google Meet, which the deployed server is **not** set up for (see "Deployed-demo data"); there, do UC4 as in step 4
 of the short demo.
 
 ## Accounts by role
 
 | Role | Sign-in email | Used for |
 | --- | --- | --- |
-| Administrator | `admin@academiapath.example` | Integrations, academic structure, users, approval, publication, audit log |
-| Design team | `reviewer@academiapath.example` | Lesson, assignment, document approval |
+| Administrator | `admin@academiapath.example` | Integrations, academic structure, users, publication, audit log |
+| Design team | `reviewer@academiapath.example` | Lesson, assignment |
 | Instructor | `instructor@academiapath.example` | Live session, recordings, documents, grading, at-risk, certificate |
 | Student | `student@academiapath.example` | Join button, recordings, study packs, tutor, submission, grades |
 
@@ -222,18 +217,16 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 7. In a private window, open the link. Enter **Nueva contraseña** twice › **Activar cuenta** › **Ir a iniciar sesión** ›
    sign in.
 
-## UC3 — Content, review, publication (administrator and design team, 7 min)
+## UC3 — Content and publication (administrator and design team, 6 min)
 
 1. The shared rubric: create it as in "Prepare" step 4, or show the one created there.
-2. (Design team) Open the course › **Unidad 1** › **Agregar contenido**. The type is **Lección de texto** (Text lesson).
+2. (Design team) Open the course › **Unidad 1** › **Agregar contenido** › **Lección de texto** (Text lesson).
    - Title, then the toolbar **Título** (Heading) and **Negrita** (Bold).
-   - **Vista previa** › **Guardar borrador**.
-3. **Agregar contenido** › type **Tarea (entrega de texto)** (Assignment (text submission)):
+   - **Vista previa** › **Publicar** (Publish). Students see it once the course is published.
+3. **Agregar contenido** › **Tarea** (Assignment):
    - Title, instructions, **Fecha y hora de entrega** (a week ahead).
-   - **Aplicar plantilla** › choose the template › **Aplicar** › **Guardar borrador**.
-4. Open each item › **Enviar a revisión** (Submit for review). The page says another reviewer must approve it.
-5. (Administrator) Open each item › **Aprobar**. Expected: "Aprobado. Los estudiantes ya pueden leer este contenido."
-6. **Cursos y matrículas** › **Gestionar** on the course › **Publicar curso** › **Confirmar**. Expected: "Curso
+   - **Aplicar plantilla** › choose the template › **Aplicar** › **Publicar**.
+4. (Administrator) **Cursos y matrículas** › **Gestionar** on the course › **Publicar curso** › **Confirmar**. Expected: "Curso
    publicado. Los estudiantes matriculados ya pueden abrirlo."
 
 ## UC4 — Live class with an automatic Google Meet (instructor, then student, 4 min)
@@ -251,7 +244,7 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 3. **Fallback:** if Google Meet is not connected, the automatic box is off. Paste a Meet link into **Enlace del
    aula virtual (opcional)** (Virtual classroom link). Any other link shows **Unirse a la clase** (**Join class**).
 
-## UC5 — Recordings, documents and study packs (instructor, design team, student, 10 min)
+## UC5 — Recordings, documents and study packs (instructor, student, 8 min)
 
 1. **Recording import.** Once the session has ended and Google has produced the recording:
    - Opening **Clases en vivo** › **Grabaciones** (**Live classes** › **Recordings**) imports it as "Recording – <date and
@@ -259,31 +252,23 @@ Students have **no Google accounts**, which is why recordings must be shared by 
    - The student sees it under Session 1, and the bell (**Notificaciones**) shows the notification.
    - Staff can force a check: **Gestionar grabaciones (n/10)** › **Buscar grabaciones ahora**.
    - Remember to share the recording by link ("Prepare" step 3).
-2. (Instructor) Course page › **Subir un documento** › section, title, file › **Subir y extraer texto**. Do this for the
-   PDF, then the DOCX, in the same section:
-   - Each section has one main study document, the only one that gets a study pack. For the PDF, **Documento principal
-     de estudio de esta sección (crea el paquete de estudio)** is ticked (the section has none yet); for the DOCX it is
-     not: the DOCX is a material that students open or download.
-   - Then **Enviar a revisión** on each.
-3. (Design team) Open each document › **Aprobar**. Students see nothing until this.
-4. (Student) Open the PDF: its file (**Descargar original**) and "**Paquete de estudio próximamente**" (Study pack coming
-   soon), until its study pack is approved in step 6. Open the DOCX: its file only. Students never see the raw extracted
-   text or a summary on a document page.
-   - **Preguntar al tutor guiado sobre este documento** answers by quoting the approved document. The tutor is labelled
+2. (Instructor) Course page › **Unidad 1** › **Elegir el PDF del módulo** (Choose the module PDF), or drop the PDF on the
+   section. The card shows the upload, builds the study pack and publishes it: "El contenido de estudio está publicado."
+   Each section has one module PDF, the only document with a study pack.
+3. (Instructor) Same section › **Agregar contenido** › **Otro documento** (Other document): the DOCX, which students open or
+   download.
+4. (Student) Open the DOCX: its file only. Students never see the raw extracted text or a summary on a document page.
+   - **Preguntar al tutor guiado sobre este documento** answers by quoting the published document. The tutor is labelled
      "Asistente de estudio guiado — basado en reglas, sin IA generativa"
      (Guided study assistant — rule-based, no generative AI).
-5. (Instructor) The PDF's page › **Paquete de estudio** (Study pack), built automatically at upload:
-   - Show the quality figures, **Eliminado del documento** (removed pages, with **Restaurar página**) and **Vista previa
-     como estudiante**.
-   - **Contrastar con el texto original** (closed by default) shows the extracted text, to check the pack against it.
-     Only staff see it.
-   - **Simulacro de examen**: questions, **Tiempo límite (minutos)** and **Nota mínima (%)** › **Guardar**.
-   - **Enviar a revisión**.
-   - The DOCX's page says it is a material; **Marcar como documento principal de estudio** would make it the main one
-     (do not click it in the demo).
-6. (Design team) The PDF's page › **Paquete de estudio** › **Aprobar**. The label reads "Paquete de estudio — creado a
-   partir del documento con reglas fijas, sin IA generativa · revisado por el equipo del curso".
-7. (Student) The PDF's page, or **Inicio del curso** › **Capítulos** (an academic course lists its sessions without
+5. (Instructor, optional) The PDF's page › **Paquete de estudio** (Study pack). The label reads "Paquete de estudio — creado
+   a partir del documento con reglas fijas, sin IA generativa".
+   - Show the quality figures and **Contrastar con el texto original** (closed by default): the extracted text, to check
+     the pack against it. Only staff see it.
+   - **Hacer cambios** (Make changes) opens a copy to edit, with **Eliminado del documento** (removed pages, with
+     **Restaurar página**) and **Simulacro de examen** (questions, **Tiempo límite (minutos)**, **Nota mínima (%)**).
+     Students keep the published version until **Publicar**.
+6. (Student) The PDF's page, or **Inicio del curso** › **Capítulos** (an academic course lists its sessions without
    tabs): "0 / n módulos dominados" and each module with its state (**Sin empezar · Leyendo · Practicando ·
    Dominado**; on the course home, open **Módulos**). **Empezar a estudiar** opens the reader:
    - a key term › **Preguntar al asistente de estudio**; a **Comprobación rápida** (it marks the section as read);
@@ -294,12 +279,12 @@ Students have **no Google accounts**, which is why recordings must be shared by 
      settings; a course whose study packs have no exam questions shows them once the instructor fills in **El examen**
      on the course page), **Hoja de repaso** (key points and terms), **Capítulos**, **Simulacro de examen** and
      **Asistente de estudio**. Staff see the same page with **Ver como estudiante**.
-8. (Instructor) The PDF's page › **Estadísticas del paquete de estudio**: students who started and mastered each module,
+7. (Instructor) The PDF's page › **Estadísticas del paquete de estudio**: students who started and mastered each module,
    the average best practice score and the most-missed questions.
-9. (Administrator, optional) **Paquetes de estudio** (**Study packs**, under administration): every main study document
-   of every course with its pack status. **Crear los paquetes que faltan** builds drafts for existing courses a few at a
-   time, with a progress bar, **Detener** and **Continuar**; failures show **Reintentar**. Each draft is then reviewed
-   and approved on its document page, as in steps 5–6.
+8. (Administrator, optional) **Paquetes de estudio** (**Study packs**, under administration): every main study document
+   of every course with its pack status. **Crear los paquetes que faltan** builds them for existing courses a few at a
+   time, with a progress bar, **Detener** and **Continuar**; failures show **Reintentar**. The pack of a published document
+   is published as soon as it is built.
 
 ## UC6 — Submission, grading, release (student, then instructor, 4 min)
 
@@ -321,7 +306,7 @@ Students have **no Google accounts**, which is why recordings must be shared by 
    (tabs **Foro**, **Mensajes**, **Grupos**) and **Mis grupos** in the profile menu. Show them in
    `ITIL4-F-2026-2-A`, which has the seeded and prepared content.
 3. (Administrator) **Registro de auditoría**:
-   - Filter by the course and the actions **Contenido aprobado**, **Curso publicado** and **Calificaciones
+   - Filter by the course and the actions **Contenido publicado**, **Curso publicado** and **Calificaciones
      publicadas**.
    - Each entry shows who and when; **Detalles** opens the recorded data.
 4. Open the `/verify/…` link from "Prepare" step 6 in a private window. Expected: "Este certificado es válido." with
@@ -332,10 +317,10 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 
 - **Google Meet not connected or failing:** paste a Meet link (UC4 step 3). If Meet itself fails, any `https://`
   meeting link works with **Unirse a la clase**. Recordings can still be added by hand in **Gestionar grabaciones**.
-- **Study packs and the tutor are not generative AI.** They select and quote approved material and say so. A scanned
+- **Study packs and the tutor are not generative AI.** They select and quote published material and say so. A scanned
   document without text has no study pack ("No se pudo crear el paquete de estudio").
-- **A document page shows no text to students:** that is intended. Students read the main document's study pack once it
-  is approved, and open or download every file.
+- **A document page shows no text to students:** that is intended. Students read the module PDF's study pack and
+  open or download every other file.
 - **A PDF yields few flashcards or questions:** the study pack only uses clear definitions ("X es…", "se define como…").
   Use a PDF with a glossary or definitions; the pack still offers the reader without them.
 - **A page shows an error:** reload once. If it persists, go on and note the time for Sagar.
@@ -373,13 +358,13 @@ deployed database or GCP.
 ## Rehearsal (automated)
 
 `e2e/demo-new-program.test.ts` runs the short demo in English and in Spanish (there the design team does step 3) with a fake
-Microsoft and no term covering today. It checks the click and page-load counts above, that nobody approves their own
-content, that the student sees nothing unapproved, and both answers to "If Teams fails".
+Microsoft and no term covering today. It checks the click and page-load counts above, that the module PDF and
+the lesson reach the student without an approval, that a draft does not, and both answers to "If Teams fails".
 
 `e2e/demo-rehearsal.test.ts` runs ENV and UC1–UC7 in Spanish on a disposable database with the synthetic seed and a
-fake Google. It covers connect → automatic Meet → recording imported → student notified, the PDF's study pack reviewed,
-approved, started from the course home and shown in **Lo que sigue**, the staff insights, the audit entries of its own
-approvals, publication and grade release, a certificate and its verification page, and the course page at 390 px.
+fake Google. It covers connect → automatic Meet → recording imported → student notified, the module PDF published
+at upload, started from the course home and shown in **Lo que sigue**, the staff insights, the audit entries of its own
+publications and grade release, a certificate and its verification page, and the course page at 390 px.
 
 ```bash
 E2E_PG_ADMIN_URL=postgresql://postgres@127.0.0.1:5432/postgres bash e2e/run.sh test e2e/demo-new-program.test.ts e2e/demo-rehearsal.test.ts

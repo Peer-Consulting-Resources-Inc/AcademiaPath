@@ -13,7 +13,9 @@ import { ApiProblem } from '../http/errors.js';
 import { clientAddress } from '../http/client-address.js';
 import { buildInWorker, studyPackInput } from '../study-packs/build.js';
 import { applyEdits, StudyPackEditError, type StudyPackEdit } from '../study-packs/edits.js';
-import { buildAudit, insertRevision, packRevisions, type StudyPackRow } from '../study-packs/store.js';
+import { buildAudit, draftFromLive, insertRevision, packRevisions, type StudyPackRow } from '../study-packs/store.js';
+import { publishActivity, publishPack, publishStudyContent } from '../content/publish.js';
+import { contentReviewRequired, reviewRequired } from '../content/review-setting.js';
 import { storeMainBuild } from '../study-packs/main-document.js';
 import { PACK_LIMITS, type SourceRef, type StudyPack } from '../study-packs/types.js';
 import { checkAnswer, EXAM_BANK_MODULE, practiceIndex, studentModule, studentOutline, studentQuestion, visibleSectionIds } from '../study-packs/views.js';
@@ -92,6 +94,9 @@ const notAvailable = () => new ApiProblem(404, 'STUDY_PACK_NOT_AVAILABLE', 'No s
 /** AP-STUDY-07A: only a section's main study document gets a study pack. */
 const notMainDocument = () =>
   new ApiProblem(409, 'STUDY_PACK_NOT_MAIN_DOCUMENT', "Only the section's main study document has a study pack. Make this document the main study document first.");
+const waitingForReview = () => new ApiProblem(409, 'INVALID_REVIEW_STATE', 'A study pack waiting for review cannot be rebuilt. Approve or return it first.');
+/** AP-REBUILD-01: while content review is off, a document without usable study content never replaces one that has it. */
+const notUsable = (reason: string) => new ApiProblem(422, 'STUDY_PACK_NOT_USABLE', `No study content can be built from this document, so the module keeps its current one. ${reason}`.trim());
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
 
 function presentRevision(row: StudyPackRow | null, includePack: boolean) {
@@ -215,7 +220,7 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       const { user } = getAuth(request);
       if (!activity.studyMain) throw notMainDocument();
       const { working: before } = await packRevisions(db, activity.id);
-      if (before?.status === 'submitted') throw new ApiProblem(409, 'INVALID_REVIEW_STATE', 'A study pack waiting for review cannot be rebuilt. Approve or return it first.');
+      if (before?.status === 'submitted' && (await contentReviewRequired(db))) throw waitingForReview();
       const [document] = await db
         .select()
         .from(courseDocuments)
@@ -227,12 +232,16 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       await db.transaction(async (tx) => {
         const locked = await findActivity(tx, access, activity.id, true);
         if (!locked.studyMain) throw notMainDocument();
-        const { working } = await packRevisions(tx, activity.id, true);
-        if (working?.status === 'submitted') throw new ApiProblem(409, 'INVALID_REVIEW_STATE', 'A study pack waiting for review cannot be rebuilt. Approve or return it first.');
+        const { working, live } = await packRevisions(tx, activity.id, true);
+        const review = await contentReviewRequired(tx);
+        if (working?.status === 'submitted' && review) throw waitingForReview();
         const [prior] = await tx.select({ id: studyPacks.id }).from(studyPacks).where(eq(studyPacks.activityId, activity.id)).limit(1);
         if (working) await tx.update(studyPacks).set({ status: 'superseded', updatedAt: new Date() }).where(eq(studyPacks.id, working.id));
         const row = await insertRevision(tx, { activityId: activity.id, documentId: document.id, outcome, restoredPages, userId: user.id });
         await recordAudit(tx, request, { action: prior ? 'study_pack.regenerated' : 'study_pack.built', entityType: 'activity', entityId: activity.id, before: working ? { revision: working.revision, status: working.status } : null, after: buildAudit(row) });
+        // AP-REBUILD-01: while content review is off, study content that builds is published. A document staff never
+        // published stays a draft until they publish it.
+        if (!review && row.status === 'draft') await publishPack(tx, request, row, live, app.now());
       });
       return reply.code(201).send(await staffView(request, access, activity.id, document.id));
     },
@@ -271,8 +280,16 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
           .from(activities)
           .where(and(eq(activities.sectionId, current.sectionId), eq(activities.studyMain, true)))
           .limit(1);
+        const direct = !(await contentReviewRequired(tx));
+        if (direct && previous) {
+          // Built just now, or by an earlier upload or choice (a failed build is kept with its reason).
+          const own = await packRevisions(tx, current.id);
+          const problem = outcome ? (outcome.ok ? null : outcome.message) : (own.working?.pack ?? own.live) ? null : (own.working?.failureMessage ?? '');
+          const kept = await packRevisions(tx, previous.id);
+          if (problem !== null && (kept.working?.pack ?? kept.live)) throw notUsable(problem);
+        }
         if (previous) await tx.update(activities).set({ studyMain: false }).where(eq(activities.id, previous.id));
-        await tx.update(activities).set({ studyMain: true }).where(eq(activities.id, current.id));
+        const [main] = await tx.update(activities).set({ studyMain: true }).where(eq(activities.id, current.id)).returning();
         await recordAudit(tx, request, {
           action: 'study_pack.main_document_set',
           entityType: 'activity',
@@ -290,6 +307,62 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
             stillWanted: (working, live) => !working && !live,
           });
         }
+        // AP-REBUILD-01: choosing the module's document puts it in front of students, with its study content.
+        if (direct && main) {
+          const revisions = await packRevisions(tx, main.id, true);
+          if (revisions.working?.pack || revisions.live) await publishActivity(tx, request, access, main, app.now());
+        }
+      });
+      return staffView(request, access, activity.id, pointer.documentId);
+    },
+  );
+
+  // ---- AP-REBUILD-01 publishing without a second person (while content review is off) ----
+
+  /**
+   * Opens the published study content for changes: a draft copy, while students keep the published revision. A draft that
+   * exists is used as it is; one left "in review" when content review was turned off becomes a draft again.
+   */
+  app.post<{ Params: Params }>(
+    '/courses/:id/activities/:activityId/study-pack/draft',
+    { ...authenticatedWrite, schema: { params: courseActivityParamsSchema, response: { 200: studyPackStaffViewSchema } } },
+    async (request) => {
+      const { access, activity, pointer } = await staffDocument(request, request.params, 'content.edit');
+      const { user } = getAuth(request);
+      await db.transaction(async (tx) => {
+        await findActivity(tx, access, activity.id, true);
+        const { working, live } = await packRevisions(tx, activity.id, true);
+        if (working?.status === 'draft') return;
+        const before = working ? { revision: working.revision, status: working.status } : null;
+        let draft: Pick<StudyPackRow, 'revision'>;
+        if (working?.status === 'submitted') {
+          if (await contentReviewRequired(tx)) throw waitingForReview();
+          await tx.update(studyPacks).set({ status: 'draft', updatedAt: app.now() }).where(eq(studyPacks.id, working.id));
+          draft = working;
+        } else {
+          if (!live?.pack) throw notAvailable();
+          if (working) await tx.update(studyPacks).set({ status: 'superseded', updatedAt: app.now() }).where(eq(studyPacks.id, working.id));
+          draft = await draftFromLive(tx, live, user.id);
+        }
+        await recordAudit(tx, request, { action: 'study_pack.draft_opened', entityType: 'activity', entityId: activity.id, before, after: { revision: draft.revision, status: 'draft', liveRevision: live?.revision ?? null } });
+      });
+      return staffView(request, access, activity.id, pointer.documentId);
+    },
+  );
+
+  /** Publishes the working study content, and its document when students cannot open that yet. */
+  app.post<{ Params: Params }>(
+    '/courses/:id/activities/:activityId/study-pack/publish',
+    { ...authenticatedWrite, schema: { params: courseActivityParamsSchema, response: { 200: studyPackStaffViewSchema } } },
+    async (request) => {
+      const { access, activity, pointer } = await staffDocument(request, request.params, 'content.edit');
+      await db.transaction(async (tx) => {
+        if (await contentReviewRequired(tx)) throw reviewRequired();
+        const current = await findActivity(tx, access, activity.id, true);
+        if (!current.studyMain) throw notMainDocument();
+        const { working, live } = await packRevisions(tx, activity.id, true);
+        if (!working?.pack) throw new ApiProblem(409, 'INVALID_REVIEW_STATE', 'There is no study content waiting to be published.');
+        await publishStudyContent(tx, request, access, current, { working, live }, app.now());
       });
       return staffView(request, access, activity.id, pointer.documentId);
     },

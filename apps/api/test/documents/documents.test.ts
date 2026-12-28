@@ -21,6 +21,7 @@ import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
 import { auditLog, courseDocuments, documentSummaries, userCredentials, users } from '../../src/db/schema/index.js';
 import { noMalwareScanner, type MalwareScanner } from '../../src/documents/scanner.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { docxEntries, makeDocx, makePdf, makePptx, makeZip, multipartBody, type FormPart } from '../helpers/documents.js';
 
@@ -172,6 +173,7 @@ describe('course documents and mock summaries (PostgreSQL)', { skip: testServerU
     }
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-documents-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     const passwordHash = await hashPassword(PASSWORD);
     for (const person of ['assistant', 'otherInstructor'] as const) {

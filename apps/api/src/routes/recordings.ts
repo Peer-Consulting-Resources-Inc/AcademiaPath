@@ -29,7 +29,7 @@ import { importRecordingsOnVisit } from '../integrations/live-class/registry.js'
 import { microsoftTeamsProvider } from '../integrations/microsoft-teams/provider.js';
 import { opensThroughTeams, resolveTeamsRecording, TEAMS_RECORDING_URL, teamsOpenPath } from '../integrations/microsoft-teams/recordings.js';
 import { withdrawNotifications } from '../messaging/notify.js';
-import { courseRecordingsSchema, eventParamsSchema, recordingCheckSchema, recordingInputSchema, recordingListSchema, recordingOrderSchema, recordingParamsSchema, recordingSchema } from './communication-schemas.js';
+import { courseRecordingsSchema, eventParamsSchema, recordingCheckSchema, recordingInputSchema, recordingListSchema, recordingOrderSchema, recordingParamsSchema, recordingSchema, recordingVisibilitySchema } from './communication-schemas.js';
 import { courseParamsSchema } from './grading-schemas.js';
 
 type EventRecord = typeof calendarEvents.$inferSelect;
@@ -59,8 +59,9 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     const access = await getCourseAccess(db, getAuth(request).user, row.courseId);
     if (!access) throw sessionNotFound();
     const manage = canInCourse(access, 'calendar.manage');
-    if (!recordingsVisible(manage || canInCourse(access, 'calendar.viewAll'), row.status)) throw sessionNotFound();
-    return { row, access, manage };
+    const staff = manage || canInCourse(access, 'calendar.viewAll');
+    if (!recordingsVisible(staff, row.status)) throw sessionNotFound();
+    return { row, access, manage, staff };
   }
 
   /** A write: the locked event, which the caller manages and which is a teaching session. */
@@ -92,10 +93,10 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     '/calendar/events/:eventId/recordings',
     { ...authenticated, schema: { params: eventParamsSchema, response: { 200: recordingListSchema } } },
     async (request) => {
-      const { row, access } = await sessionAccess(db, request, request.params.eventId, false);
+      const { row, staff } = await sessionAccess(db, request, request.params.eventId, false);
       if (!row.sessionMode) throw sessionNotFound();
-      await importRecordingsOnVisit(app, [row], { staff: canInCourse(access, 'calendar.viewAll') });
-      return { items: await listOf(db, row.id) };
+      await importRecordingsOnVisit(app, [row]);
+      return { items: (await listOf(db, row.id)).filter((item) => staff || item.visibleToStudents) };
     },
   );
 
@@ -107,8 +108,7 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
       const access = await getCourseAccess(db, getAuth(request).user, request.params.id);
       if (!access) throw new ApiProblem(404, 'NOT_FOUND', 'Course not found.');
       const seesAllEvents = canInCourse(access, 'calendar.viewAll');
-      // AP-MEET-02/03: sessions of this course with a meeting that the caller may see are checked first (throttled; Teams
-      // meetings only for staff).
+      // AP-MEET-02/03: sessions of this course with a meeting that the caller may see are checked first (throttled).
       const meetingSessions = await db
         .select()
         .from(calendarEvents)
@@ -119,7 +119,7 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
               OR EXISTS (SELECT 1 FROM ${calendarEventTeamsMeetings} tm WHERE tm.event_id = ${calendarEvents.id}))`,
           ),
         );
-      await importRecordingsOnVisit(app, meetingSessions.filter((row) => recordingsVisible(seesAllEvents, row.status)), { staff: seesAllEvents });
+      await importRecordingsOnVisit(app, meetingSessions.filter((row) => recordingsVisible(seesAllEvents, row.status)));
       const rows = (
         await db
           .select()
@@ -209,6 +209,37 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  /**
+   * AP-REBUILD-01: shows a recording to the class's students (an imported one that waited for it; they are told once) or
+   * hides it from them again (its notification is withdrawn). Staff always see it.
+   */
+  app.put<{ Params: { eventId: string; recordingId: string }; Body: { visibleToStudents: boolean } }>(
+    '/calendar/events/:eventId/recordings/:recordingId/visibility',
+    { ...authenticatedWrite, schema: { params: recordingParamsSchema, body: recordingVisibilitySchema, response: { 200: recordingSchema } } },
+    async (request) => {
+      const { visibleToStudents } = request.body;
+      const updated = await db.transaction(async (tx) => {
+        const { row: event, access } = await managed(tx, request, request.params.eventId);
+        const current = await loadRecording(tx, event.id, request.params.recordingId);
+        if (current.visibleToStudents === visibleToStudents) return current;
+        const at = app.now();
+        const [row] = await tx.update(sessionRecordings).set({ visibleToStudents, updatedAt: at }).where(eq(sessionRecordings.id, current.id)).returning();
+        if (!row) throw recordingNotFound();
+        await recordAudit(tx, request, {
+          action: visibleToStudents ? 'recording.published' : 'recording.hidden',
+          entityType: 'session_recording',
+          entityId: row.id,
+          before: { visibleToStudents: current.visibleToStudents },
+          after: { ...auditView(row), visibleToStudents },
+        });
+        if (visibleToStudents) await notifyStudents(tx, access, event, row, at);
+        else await withdrawNotifications(tx, recordingDedupeKey(row.id), at);
+        return row;
+      });
+      return recordingView(updated);
+    },
+  );
+
   app.delete<{ Params: { eventId: string; recordingId: string } }>(
     '/calendar/events/:eventId/recordings/:recordingId',
     { ...authenticatedWrite, schema: { params: recordingParamsSchema } },
@@ -256,8 +287,9 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     '/calendar/events/:eventId/recordings/:recordingId/open',
     { ...authenticated, schema: { params: recordingParamsSchema } },
     async (request, reply) => {
-      const { row: event } = await sessionAccess(db, request, request.params.eventId, false);
+      const { row: event, staff } = await sessionAccess(db, request, request.params.eventId, false);
       const recording = await loadRecording(db, event.id, request.params.recordingId);
+      if (!staff && !recording.visibleToStudents) throw recordingNotFound();
       reply.header('cache-control', 'no-store');
       reply.header('referrer-policy', 'no-referrer');
       if (!opensThroughTeams(recording)) return reply.redirect(recording.url, 302);

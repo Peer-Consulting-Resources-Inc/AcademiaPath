@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { syntheticHandbook } from '../apps/api/test/helpers/study-pack-fixtures.ts';
-import { API, apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, type Locale, type Role } from './support.ts';
+import { API, apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, withContentReview, type Locale, type Role } from './support.ts';
 
 const EN = MESSAGES.en.studyPacks;
 const ES = MESSAGES.es.studyPacks;
@@ -65,6 +65,7 @@ async function takePractice(testId: string, wrong: string[] = []) {
   await apiWrite('student', 'POST', `${me()}/attempts/${attempt.id}/finish`);
 }
 
+withContentReview();
 before(async () => {
   browser = await launch();
   course = await isolatedCourse('STUDY-04-E2E', 'Lighthouse home', [
@@ -161,7 +162,11 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
     const next = page.getByTestId('whats-next');
     await next.getByRole('heading', { name: MESSAGES.en.dashboard.whatsNext.heading }).waitFor();
     for (const tile of ['next-class', 'next-deadline', 'flashcards-due', 'continue-module']) await next.getByTestId(tile).waitFor();
-    assert.equal(await next.getByTestId('flashcards-due').locator('[data-due-cards]').getAttribute('data-due-cards'), String(item.dueCards));
+    // Across the student's courses: an earlier test file may have left study content in a demo course.
+    const mine = (await apiGet<{ items: Array<{ id: string; viewerRole: string | null }> }>('student', '/courses?limit=100')).items.filter((entry) => entry.viewerRole === 'student');
+    const packs = (await Promise.all(mine.map((entry) => apiGet<Summary>('student', `/courses/${entry.id}/study-packs/me`)))).flatMap((entry) => entry.items);
+    assert.ok(packs.some((entry) => entry.dueCards === item.dueCards));
+    assert.equal(await next.getByTestId('flashcards-due').locator('[data-due-cards]').getAttribute('data-due-cards'), String(packs.reduce((sum, entry) => sum + entry.dueCards, 0)));
     const module = item.modules.find((entry) => entry.id === item.continue!.moduleId)!;
     const resume = next.getByTestId('continue-module');
     assert.match(await resume.innerText(), new RegExp(module.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));

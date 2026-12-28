@@ -14,6 +14,7 @@ import { buildApp } from '../../src/app.js';
 import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
 import { auditLog, quizAttempts, userCredentials, users } from '../../src/db/schema/index.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 
 const PASSWORD = randomBytes(18).toString('base64url');
@@ -128,6 +129,7 @@ describe('quizzes and server-side grading (PostgreSQL)', { skip: testServerUrl ?
 
   before(async () => {
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     const passwordHash = await hashPassword(PASSWORD);
     for (const person of ['assistant', 'otherStudent', 'outsider', 'otherDesigner'] as const) {

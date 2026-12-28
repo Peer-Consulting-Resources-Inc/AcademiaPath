@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
-import { apiGet, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, switchLocale, type Locale, type Role } from './support.ts';
+import { addContent, apiGet, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, switchLocale, withContentReview, type Locale, type Role } from './support.ts';
 
 const TAG = randomBytes(3).toString('hex');
 let browser: Browser;
@@ -39,6 +39,7 @@ async function addQuestion(page: Page, locale: Locale) {
   await page.getByText(MESSAGES[locale].quiz.bank.added).waitFor();
 }
 
+withContentReview();
 before(async () => {
   browser = await launch();
   ({ courseId, sectionId, cleanup } = await isolatedCourse(`ZZ-QA02-REV-${TAG}`, `Review fixture course ${TAG}`, [
@@ -62,8 +63,7 @@ describe('quiz review messages and the instructor → Design Team → student fl
 
       // 1. The instructor creates an empty quiz in the interface.
       const page = await open('instructor', locale, `/courses/${courseId}`);
-      await page.getByRole('button', { name: m.content.section.addContent }).click();
-      await page.locator(`#new-${sectionId}-type`).selectOption('quiz');
+      await addContent(page.locator(`#section-${sectionId}`), 'quiz');
       await page.locator(`#new-${sectionId}-title`).fill(title);
       await page.getByRole('button', { name: m.content.section.saveDraft }).click();
       await page.getByText(m.content.section.savedDraft(title)).waitFor();

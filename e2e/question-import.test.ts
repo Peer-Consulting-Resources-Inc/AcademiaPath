@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Locator, Page } from 'playwright';
-import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
+import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, withContentReview, type Locale, type Role } from './support.ts';
 
 const TAG = randomBytes(3).toString('hex');
 let browser: Browser;
@@ -70,6 +70,7 @@ const importSection = (page: Page) => page.locator('section[aria-labelledby="tex
 const reviewCard = (page: Page) => page.locator('section[aria-labelledby="review-heading"]');
 const question = (page: Page, fragment: string): Locator => page.locator('fieldset').filter({ hasText: fragment });
 
+withContentReview();
 before(async () => {
   browser = await launch();
   ({ courseId, sectionId, cleanup } = await isolatedCourse(`ZZ-QUIZ02-${TAG}`, `Question import fixture course ${TAG}`, [

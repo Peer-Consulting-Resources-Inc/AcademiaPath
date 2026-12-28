@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.68.0
+  version: 0.69.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -3255,6 +3255,130 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/content-review:
+    get:
+      operationId: getContentReview
+      summary: Whether content waits for a second person before students see it
+      description: |
+        AP-REBUILD-01. Any signed-in person (the staff pages follow it). Off (`required: false`) by default: staff who may
+        edit a course's content publish it themselves, and study content built from a module's document is published at
+        once. On: content is submitted (`submitActivityForReview`, `submitStudyPack`) and approved by another person.
+      tags: [Content]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The setting.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContentReviewSetting"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      operationId: setContentReview
+      summary: Turn content review on or off (administrators)
+      description: |
+        AP-REBUILD-01. Administrators only. Changes no content: what students see stays. Items still "in review" when it
+        is turned off can be published (`publishActivity`, `publishStudyPack`) or edited again by anyone who may edit the
+        course's content. A change is audited (`content_review.changed`).
+      tags: [Content]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContentReviewSetting"
+      responses:
+        "200":
+          description: The setting after the change.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContentReviewSetting"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/courses/{id}/module-documents:
+    get:
+      operationId: listModuleDocuments
+      summary: Each section's main study document and whether it reaches students (staff)
+      description: |
+        AP-REBUILD-01. Requires `content.viewUnapproved` (every staff role of the course) or the administrator role. In
+        section order, only sections with a main study document. Students see a module when its document is published and
+        the study content built from it is too (and neither the section nor the document is hidden): `state` says what is
+        missing.
+      tags: [Content]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: The module documents.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModuleDocumentList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/courses/{id}/activities/{activityId}/publish:
+    post:
+      operationId: publishActivity
+      summary: Publish an activity without a second person (while content review is off)
+      description: |
+        AP-REBUILD-01. Requires `content.edit` (instructor, design team) or the administrator role. Makes the working copy
+        (`draft`, `returned` or still `submitted`) the version students see. For a section's main study document, its
+        study content waiting to be published goes live with it. What is already published stays: asking again changes
+        nothing. While content review is on: `409 CONTENT_REVIEW_REQUIRED`. The same checks as an approval: a quiz needs
+        questions (`422 QUIZ_HAS_NO_QUESTIONS`) and no blocking quality finding (`422 QUALITY_CHECK_BLOCKED`). Audited as
+        `activity.published` (and `study_pack.published`). Send no request body.
+      tags: [Content]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200":
+          description: The published activity.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Activity"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
   /api/v1/courses/{id}/activities/{activityId}/submit:
     post:
       operationId: submitActivityForReview
@@ -3428,6 +3552,14 @@ paths:
         draft built right away (audited as `study_pack.built`); when it replaces the section's previous main document
         (audited as `study_pack.main_document_set`), that document's pack stays stored but is no longer shown to
         students. Other uploads are plain materials: no study pack is built.
+
+        Publishing (AP-REBUILD-01), while content review is off: a main upload whose study content was built is published
+        at once, document and study content together (`activity.published`, `study_pack.published`), unless `publish` is
+        `false` or a blocking quality finding is open (it then stays a draft); a material is published only with
+        `publish` `true`. A main upload no study content can be built from never takes the place of a main document that
+        has it: it is kept as a draft next to it, with the failed build and its reason (`listModuleDocuments` shows it as
+        `refusedUpload`), and `mainStudyDocument` is `false` in the answer. While content review is on, `publish` is
+        ignored: everything starts as a draft.
 
         When the storage directory is missing (or, with `DOCUMENT_STORAGE_MOUNT_CHECK=enforce`, storage is not ready;
         see `GET /api/v1/system/storage`), or the file cannot be stored, the upload is refused with
@@ -3793,6 +3925,9 @@ paths:
         pack yet, a draft is built from its stored extracted text (the approved pack of a document that had one stays
         live). Making the current main document main again changes nothing. Send no request body. Rate limited per
         person like building (`429`). Audited as `study_pack.main_document_set` (and `study_pack.built` for a build).
+        AP-REBUILD-01, while content review is off: the document and its study content are published in the same step, and
+        a document without usable study content never replaces one that has it (`422 STUDY_PACK_NOT_USABLE`, nothing
+        changes).
       tags:
         - Study packs
       security:
@@ -3817,6 +3952,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
         "429":
           $ref: "#/components/responses/RateLimited"
   /api/v1/courses/{id}/activities/{activityId}/study-pack/build:
@@ -3833,7 +3970,9 @@ paths:
         `study_pack.regenerated`. AP-STUDY-07A: only the section's main study document gets a study pack; for any other
         document this answers `409 STUDY_PACK_NOT_MAIN_DOCUMENT`. AP-STUDY-07B: every build keeps the items the course
         team added to the latest revision: each goes to the module with the same number, else the same title, else to
-        `unplaced`; the mock-exam bank stays as it was.
+        `unplaced`; the mock-exam bank stays as it was. AP-REBUILD-01: while content review is off, a build that succeeds
+        is published at once (`study_pack.published`), also over a `submitted` revision; a document that was never
+        published stays a draft.
       tags:
         - Study packs
       security:
@@ -4052,6 +4191,80 @@ paths:
                 $ref: "#/components/schemas/StudyPackStaffView"
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/draft:
+    post:
+      operationId: openStudyPackDraft
+      summary: Open the published study content for changes
+      description: |
+        AP-REBUILD-01. Requires `content.edit` or the administrator role. Copies the live revision into a new `draft`
+        revision, which the edit endpoints change while students keep the live one; publish it (`publishStudyPack`) or
+        submit it for review. An existing draft is used as it is; a `submitted` revision becomes a draft again while
+        content review is off (`409 INVALID_REVIEW_STATE` while it is on). `404 STUDY_PACK_NOT_AVAILABLE` without a
+        revision to edit. Audited as `study_pack.draft_opened`. Send no request body.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200":
+          description: The study pack as staff see it.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStaffView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/courses/{id}/activities/{activityId}/study-pack/publish:
+    post:
+      operationId: publishStudyPack
+      summary: Publish the working study content without a second person (while content review is off)
+      description: |
+        AP-REBUILD-01. Requires `content.edit` or the administrator role. The working revision (`draft` or still
+        `submitted`) becomes the live one and the earlier one `superseded`; its document is published too when students
+        cannot open it yet. `409 CONTENT_REVIEW_REQUIRED` while content review is on, `409 INVALID_REVIEW_STATE` when
+        nothing waits to be published, `409 STUDY_PACK_NOT_MAIN_DOCUMENT` for a material. Audited as
+        `study_pack.published` (and `activity.published`). Send no request body.
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200":
+          description: The study pack as staff see it.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackStaffView"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -8494,7 +8707,8 @@ paths:
       summary: Choose who skips the lobby and who can present (administrators)
       description: |
         AP-MEET-06. Administrators only. Every Teams meeting created from now on gets them, on the institution's account
-        and on people's own ones (Graph `lobbyBypassSettings.scope` and `allowedPresenters`). Meetings that exist keep
+        and on people's own ones (Graph `lobbyBypassSettings.scope`, `allowedPresenters` and, AP-REBUILD-01,
+        `recordAutomatically`). Meetings that exist keep
         theirs, also when their class changes, until an administrator applies the settings
         (`applyMicrosoftTeamsMeetingOptions`). Audited (`microsoft_teams.meeting_options_changed`). The institution's own
         Teams policies can still be stricter. `409 TEAMS_NOT_CONFIGURED` without the settings of the server.
@@ -8543,14 +8757,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/MicrosoftTeamsApplyInput"
+              $ref: "#/components/schemas/MeetingOptionsApplyInput"
       responses:
         "200":
           description: What was updated and what failed in this request.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MicrosoftTeamsApplyResult"
+                $ref: "#/components/schemas/MeetingOptionsApplyResult"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -8920,6 +9134,123 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/live-class-recordings:
+    get:
+      operationId: getLiveClassRecordings
+      summary: How class recordings reach students (administrators)
+      description: AP-REBUILD-01. Administrators only.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveClassRecordings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setLiveClassRecordings
+      summary: Choose how class recordings reach students (administrators)
+      description: |
+        AP-REBUILD-01. Administrators only. Applies to recordings found from now on; those already here keep the
+        visibility they have. Recordings staff add by hand are always visible. Audited
+        (`live_class.recordings_visibility_changed`).
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LiveClassRecordings"
+      responses:
+        "200":
+          description: The setting after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveClassRecordings"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/integrations/google-meet/meeting-options:
+    put:
+      operationId: setGoogleMeetMeetingOptions
+      summary: Choose whether Google Meet classes record by themselves (administrators)
+      description: |
+        AP-REBUILD-01. Administrators only. On by default. New meetings are created with Google's automatic recording
+        while it is on and the account allowed it (`meetings.space.settings`); meetings that exist keep theirs until an
+        administrator applies the setting (`applyGoogleMeetMeetingOptions`). Audited
+        (`google_meet.meeting_options_changed`). `409 MEET_NOT_CONFIGURED` without the settings of the server.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GoogleMeetMeetingOptions"
+      responses:
+        "200":
+          description: The setting after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoogleMeetMeetingOptions"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/google-meet/meeting-options/apply:
+    post:
+      operationId: applyGoogleMeetMeetingOptions
+      summary: Apply automatic recording to upcoming Google Meet classes (administrators)
+      description: |
+        AP-REBUILD-01. Administrators only. As `applyMicrosoftTeamsMeetingOptions`, for Google Meet (`spaces.patch`): the
+        classes that have not started and are not cancelled, at most 12 per request, each on the account that hosts it.
+        Audited (`google_meet.meeting_options_applied`, with the counts). `409 MEET_NOT_CONFIGURED` without the settings
+        of the server.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MeetingOptionsApplyInput"
+      responses:
+        "200":
+          description: What was updated and what failed in this request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingOptionsApplyResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /api/v1/integrations/google-meet/availability:
     get:
       operationId: getGoogleMeetAvailability
@@ -9139,6 +9470,42 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/calendar/events/{eventId}/recordings/{recordingId}/visibility:
+    put:
+      operationId: setSessionRecordingVisibility
+      summary: Publish a recording to students, or hide it from them
+      description: |
+        AP-REBUILD-01. Same permission as adding. Publishing tells the students of a published session (once per
+        publication); hiding withdraws that notification. Staff always see and open it. Audited (`recording.published`,
+        `recording.hidden`); the same value again changes nothing.
+      tags: [Calendar]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/RecordingId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionRecordingVisibility"
+      responses:
+        "200":
+          description: The recording.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionRecording"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/courses/{id}/recordings:
     get:
       operationId: listCourseRecordings
@@ -9148,7 +9515,8 @@ paths:
         others `404`. Lists only sessions with recordings the caller may see (see `CourseRecordings`).
         AP-MEET-02: the course's sessions with a Google Meet that the caller may see and that ended at most 14 days
         ago are checked for recordings first (throttled per session as for `listSessionRecordings`; at most 5 per
-        request).
+        request). AP-REBUILD-01: so are those with a Microsoft Teams meeting, whoever opens the page; students never
+        receive a recording that waits for staff to publish it.
       tags: [Calendar]
       security:
         - sessionCookie: []
@@ -11973,6 +12341,7 @@ components:
             - INVALID_URL
             - CONTENT_TYPE_MISMATCH
             - ACTIVITY_UNDER_REVIEW
+            - CONTENT_REVIEW_REQUIRED
             - INVALID_REVIEW_STATE
             - SELF_REVIEW_NOT_ALLOWED
             - REVIEW_COMMENT_REQUIRED
@@ -14455,6 +14824,118 @@ components:
           minimum: 1
         version:
           $ref: "#/components/schemas/CourseTemplateVersion"
+    ContentReviewSetting:
+      type: object
+      description: AP-REBUILD-01. Whether a second person approves content before students see it.
+      required: [required]
+      additionalProperties: false
+      properties:
+        required:
+          type: boolean
+    ModuleBuildFailure:
+      type: object
+      description: Why no study content could be built (`code` as in a study pack's failed revision).
+      required: [code, message]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    ModuleDocument:
+      type: object
+      description: |
+        AP-REBUILD-01. A section's main study document. `published`: students can open the module (unless it is hidden);
+        `in_review`, `draft`: the document or its study content waits; `failed`: no study content could be built;
+        `none`: none was built yet.
+      required: [activityId, title, fileName, uploadedAt, state, pendingChanges, failure, visibleToStudents, hiddenBecause, counts]
+      additionalProperties: false
+      properties:
+        activityId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        fileName:
+          type: string
+        uploadedAt:
+          type: string
+          format: date-time
+        state:
+          type: string
+          enum: [published, draft, in_review, failed, none]
+        pendingChanges:
+          type: boolean
+          description: Published, with newer changes students do not see yet.
+        failure:
+          oneOf:
+            - $ref: "#/components/schemas/ModuleBuildFailure"
+            - type: "null"
+        visibleToStudents:
+          type: boolean
+        hiddenBecause:
+          type: [string, "null"]
+          description: Why a published module is not visible.
+          enum: [section_hidden, document_hidden, null]
+        counts:
+          description: What the study content students see (or the newest, while none is published) holds.
+          oneOf:
+            - type: object
+              required: [sections, terms, flashcards, questions]
+              additionalProperties: false
+              properties:
+                sections:
+                  type: integer
+                  minimum: 0
+                terms:
+                  type: integer
+                  minimum: 0
+                flashcards:
+                  type: integer
+                  minimum: 0
+                questions:
+                  type: integer
+                  minimum: 0
+            - type: "null"
+    ModuleDocumentList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [sectionId, main, refusedUpload]
+            additionalProperties: false
+            properties:
+              sectionId:
+                type: string
+                format: uuid
+              main:
+                $ref: "#/components/schemas/ModuleDocument"
+              refusedUpload:
+                description: |
+                  The newest upload meant for the module that no study content could be built from, while the module kept
+                  its earlier document.
+                oneOf:
+                  - type: object
+                    required: [activityId, title, fileName, uploadedAt, failure]
+                    additionalProperties: false
+                    properties:
+                      activityId:
+                        type: string
+                        format: uuid
+                      title:
+                        type: string
+                      fileName:
+                        type: string
+                      uploadedAt:
+                        type: string
+                        format: date-time
+                      failure:
+                        $ref: "#/components/schemas/ModuleBuildFailure"
+                  - type: "null"
     DocumentUpload:
       type: object
       required: [file]
@@ -14470,6 +14951,12 @@ components:
             AP-STUDY-07A (send before `file`): `true` makes the upload the section's main study document (the one with
             a study pack), replacing the current one; `false` keeps it a plain material. Without it, the upload becomes
             the main study document only when the section has none.
+        publish:
+          type: string
+          enum: ["true", "false"]
+          description: |
+            AP-REBUILD-01 (send before `file`), while content review is off: whether students see the upload at once. By
+            default a main study document is published when its study content was built, and a material is not.
         file:
           type: string
           contentMediaType: application/octet-stream
@@ -16923,8 +17410,8 @@ components:
                 type: string
               outcome:
                 type: string
-                enum: [draft, failed, skipped]
-                description: "`skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt)."
+                enum: [published, draft, failed, skipped]
+                description: "`published` (AP-REBUILD-01): built and published, while content review is off. `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt)."
               revision:
                 type: [integer, "null"]
               failure:
@@ -19437,8 +19924,10 @@ components:
         Microsoft Teams meeting; `platform` is the live-class platform the session was created with (null for sessions
         created before AP-MEET-03 without a Meet: they follow the current setting). AP-MEET-04: `linkOnly` says the
         personal account that hosted its meeting was disconnected, so nothing is updated or imported any more (always
-        false for callers without `calendar.viewAll`).
-      required: [number, deliveryMode, joinUrl, units, activity, recordings, googleMeet, teamsMeeting, platform, linkOnly]
+        false for callers without `calendar.viewAll`). AP-REBUILD-01: `hostEmail` is the Microsoft account that organizes
+        the Teams meeting and can start it as host; null for callers without `calendar.viewAll`, other platforms and
+        accounts no longer connected.
+      required: [number, deliveryMode, joinUrl, units, activity, recordings, googleMeet, teamsMeeting, platform, linkOnly, hostEmail]
       additionalProperties: false
       properties:
         number:
@@ -19487,6 +19976,25 @@ components:
           enum: [google_meet, microsoft_teams, zoom, other, null]
         linkOnly:
           type: boolean
+        hostEmail:
+          type: [string, "null"]
+    SessionRecordingVisibility:
+      type: object
+      required: [visibleToStudents]
+      additionalProperties: false
+      properties:
+        visibleToStudents:
+          type: boolean
+    LiveClassRecordings:
+      type: object
+      description: AP-REBUILD-01. How recordings found at Google or Microsoft reach the students of a published class.
+      required: [visibility]
+      additionalProperties: false
+      properties:
+        visibility:
+          type: string
+          description: "`automatic` (the default): as soon as they are found; `after_publish`: once staff publish each one."
+          enum: [automatic, after_publish]
     SessionRecordingCheck:
       type: object
       description: AP-MEET-02 "Check for recordings now".
@@ -19537,8 +20045,10 @@ components:
           $ref: "#/components/schemas/MicrosoftTeamsMeetingOptions"
     MicrosoftTeamsMeetingOptions:
       type: object
-      description: AP-MEET-06. Who joins without waiting in the lobby, and who can present, in new Teams meetings.
-      required: [lobbyBypass, presenters]
+      description: |
+        AP-MEET-06. Who joins without waiting in the lobby, and who can present, in new Teams meetings; AP-REBUILD-01: and
+        whether they record by themselves.
+      required: [lobbyBypass, presenters, recordAutomatically]
       additionalProperties: false
       properties:
         lobbyBypass:
@@ -19551,7 +20061,10 @@ components:
           type: string
           description: "`organizer` (the default): only the account that hosts the meeting, or `everyone`."
           enum: [organizer, everyone]
-    MicrosoftTeamsApplyInput:
+        recordAutomatically:
+          type: boolean
+          description: True by default. Teams starts recording when the meeting starts.
+    MeetingOptionsApplyInput:
       type: object
       additionalProperties: false
       properties:
@@ -19559,7 +20072,7 @@ components:
           type: [string, "null"]
           format: uuid
           description: The previous answer's `next`; omit it (or null) for the first request.
-    MicrosoftTeamsApplyResult:
+    MeetingOptionsApplyResult:
       type: object
       required: [updated, failed, next]
       additionalProperties: false
@@ -19600,9 +20113,10 @@ components:
                 type: string
                 description: |
                   `account_disconnected`: the account that hosts it is no longer connected; `reconnect_needed`: that
-                  account must be connected again; `not_found`: Microsoft has no such meeting for that account;
-                  `unavailable`: Microsoft refused or did not answer.
-                enum: [account_disconnected, reconnect_needed, not_found, unavailable]
+                  account must be connected again; `not_allowed` (Google Meet): it did not allow AcademiaPath to change
+                  meeting settings; `not_found`: Google or Microsoft has no such meeting for that account;
+                  `unavailable`: Google or Microsoft refused or did not answer.
+                enum: [account_disconnected, reconnect_needed, not_allowed, not_found, unavailable]
         next:
           type: [string, "null"]
           format: uuid
@@ -19821,9 +20335,16 @@ components:
         `connected`; `reconnect_needed`: Google refused the stored grant (revoked, expired or unreadable) until an
         administrator connects again.
       enum: [not_configured, disconnected, connected, reconnect_needed]
+    GoogleMeetMeetingOptions:
+      type: object
+      required: [recordAutomatically]
+      additionalProperties: false
+      properties:
+        recordAutomatically:
+          type: boolean
     GoogleMeetIntegration:
       type: object
-      required: [status, accountEmail, connectedAt, autoRecording, accessType, redirectUris]
+      required: [status, accountEmail, connectedAt, autoRecording, recordAutomatically, accessType, redirectUris]
       additionalProperties: false
       properties:
         status:
@@ -19835,7 +20356,10 @@ components:
           format: date-time
         autoRecording:
           type: boolean
-          description: New meetings are recorded automatically (the account granted meetings.space.settings).
+          description: The account allows automatic recording (it granted meetings.space.settings).
+        recordAutomatically:
+          type: boolean
+          description: AP-REBUILD-01. The administrators' choice for new meetings (true by default).
         accessType:
           type: [string, "null"]
           enum: [OPEN, TRUSTED, RESTRICTED, null]
@@ -19945,7 +20469,7 @@ components:
         Microsoft Teams meeting has `url` `/api/v1/calendar/events/{eventId}/recordings/{recordingId}/open` (relative to
         the web origin; the browser is sent on to Microsoft) and `host` `teams.microsoft.com`, until staff paste a share
         link instead.
-      required: [id, eventId, title, url, host, position, createdAt, updatedAt]
+      required: [id, eventId, title, url, host, position, visibleToStudents, createdAt, updatedAt]
       additionalProperties: false
       properties:
         id:
@@ -19964,6 +20488,11 @@ components:
           type: integer
           minimum: 0
           maximum: 9
+        visibleToStudents:
+          type: boolean
+          description: |
+            AP-REBUILD-01. False while an imported recording waits for staff to publish it (setLiveClassRecordings,
+            setSessionRecordingVisibility): students neither receive nor open it. Always true for the others.
         createdAt:
           type: string
           format: date-time
@@ -21099,6 +21628,7 @@ components:
         - activity.completion_unmarked
         - activity.created
         - activity.organized
+        - activity.published
         - activity.reordered
         - activity.returned
         - activity.submitted
@@ -21121,6 +21651,7 @@ components:
         - certificate.issued
         - certificate.revoked
         - certificate_policy.updated
+        - content_review.changed
         - conversation.locked
         - conversation.unlocked
         - course.archive_exported
@@ -21160,6 +21691,8 @@ components:
         - forum.topic.unpinned
         - google_meet.connected
         - google_meet.disconnected
+        - google_meet.meeting_options_applied
+        - google_meet.meeting_options_changed
         - google_meet.space_created
         - grade.recorded
         - grade.released
@@ -21174,6 +21707,7 @@ components:
         - group.restored
         - group.updated
         - live_class.platform_changed
+        - live_class.recordings_visibility_changed
         - meeting_account.connected
         - meeting_account.disconnected
         - meeting_account.revoked
@@ -21195,7 +21729,9 @@ components:
         - quiz.question_updated
         - quiz.questions_imported
         - recording.added
+        - recording.hidden
         - recording.imported
+        - recording.published
         - recording.removed
         - recording.updated
         - resource_folder.created
@@ -21218,8 +21754,10 @@ components:
         - storage.write_recovery_failed
         - study_pack.approved
         - study_pack.built
+        - study_pack.draft_opened
         - study_pack.edited
         - study_pack.main_document_set
+        - study_pack.published
         - study_pack.regenerated
         - study_pack.returned
         - study_pack.submitted

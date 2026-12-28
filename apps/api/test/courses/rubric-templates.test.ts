@@ -65,7 +65,7 @@ describe('rubric templates (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_
   const assignment = (title: string, rubric: unknown = [{ title: 'Original', maxPoints: 10 }]) => ({ type: 'assignment', title, instructions: `${title}: escribe.`, dueAt: due(), rubric });
 
   before(async () => {
-    w = await createWorld();
+    w = await createWorld({ contentReview: true });
   });
   after(async () => {
     await w?.close();

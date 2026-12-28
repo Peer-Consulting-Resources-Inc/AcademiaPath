@@ -1556,6 +1556,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether content waits for a second person before students see it
+         * @description AP-REBUILD-01. Any signed-in person (the staff pages follow it). Off (`required: false`) by default: staff who may
+         *     edit a course's content publish it themselves, and study content built from a module's document is published at
+         *     once. On: content is submitted (`submitActivityForReview`, `submitStudyPack`) and approved by another person.
+         */
+        get: operations["getContentReview"];
+        /**
+         * Turn content review on or off (administrators)
+         * @description AP-REBUILD-01. Administrators only. Changes no content: what students see stays. Items still "in review" when it
+         *     is turned off can be published (`publishActivity`, `publishStudyPack`) or edited again by anyone who may edit the
+         *     course's content. A change is audited (`content_review.changed`).
+         */
+        put: operations["setContentReview"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/module-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each section's main study document and whether it reaches students (staff)
+         * @description AP-REBUILD-01. Requires `content.viewUnapproved` (every staff role of the course) or the administrator role. In
+         *     section order, only sections with a main study document. Students see a module when its document is published and
+         *     the study content built from it is too (and neither the section nor the document is hidden): `state` says what is
+         *     missing.
+         */
+        get: operations["listModuleDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish an activity without a second person (while content review is off)
+         * @description AP-REBUILD-01. Requires `content.edit` (instructor, design team) or the administrator role. Makes the working copy
+         *     (`draft`, `returned` or still `submitted`) the version students see. For a section's main study document, its
+         *     study content waiting to be published goes live with it. What is already published stays: asking again changes
+         *     nothing. While content review is on: `409 CONTENT_REVIEW_REQUIRED`. The same checks as an approval: a quiz needs
+         *     questions (`422 QUIZ_HAS_NO_QUESTIONS`) and no blocking quality finding (`422 QUALITY_CHECK_BLOCKED`). Audited as
+         *     `activity.published` (and `study_pack.published`). Send no request body.
+         */
+        post: operations["publishActivity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/activities/{activityId}/submit": {
         parameters: {
             query?: never;
@@ -1688,6 +1764,14 @@ export interface paths {
          *     draft built right away (audited as `study_pack.built`); when it replaces the section's previous main document
          *     (audited as `study_pack.main_document_set`), that document's pack stays stored but is no longer shown to
          *     students. Other uploads are plain materials: no study pack is built.
+         *
+         *     Publishing (AP-REBUILD-01), while content review is off: a main upload whose study content was built is published
+         *     at once, document and study content together (`activity.published`, `study_pack.published`), unless `publish` is
+         *     `false` or a blocking quality finding is open (it then stays a draft); a material is published only with
+         *     `publish` `true`. A main upload no study content can be built from never takes the place of a main document that
+         *     has it: it is kept as a draft next to it, with the failed build and its reason (`listModuleDocuments` shows it as
+         *     `refusedUpload`), and `mainStudyDocument` is `false` in the answer. While content review is on, `publish` is
+         *     ignored: everything starts as a draft.
          *
          *     When the storage directory is missing (or, with `DOCUMENT_STORAGE_MOUNT_CHECK=enforce`, storage is not ready;
          *     see `GET /api/v1/system/storage`), or the file cannot be stored, the upload is refused with
@@ -1891,6 +1975,9 @@ export interface paths {
          *     pack yet, a draft is built from its stored extracted text (the approved pack of a document that had one stays
          *     live). Making the current main document main again changes nothing. Send no request body. Rate limited per
          *     person like building (`429`). Audited as `study_pack.main_document_set` (and `study_pack.built` for a build).
+         *     AP-REBUILD-01, while content review is off: the document and its study content are published in the same step, and
+         *     a document without usable study content never replaces one that has it (`422 STUDY_PACK_NOT_USABLE`, nothing
+         *     changes).
          */
         post: operations["setMainStudyDocument"];
         delete?: never;
@@ -1919,7 +2006,9 @@ export interface paths {
          *     `study_pack.regenerated`. AP-STUDY-07A: only the section's main study document gets a study pack; for any other
          *     document this answers `409 STUDY_PACK_NOT_MAIN_DOCUMENT`. AP-STUDY-07B: every build keeps the items the course
          *     team added to the latest revision: each goes to the module with the same number, else the same title, else to
-         *     `unplaced`; the mock-exam bank stays as it was.
+         *     `unplaced`; the mock-exam bank stays as it was. AP-REBUILD-01: while content review is off, a build that succeeds
+         *     is published at once (`study_pack.published`), also over a `submitted` revision; a document that was never
+         *     published stays a draft.
          */
         post: operations["buildStudyPack"];
         delete?: never;
@@ -2018,6 +2107,54 @@ export interface paths {
          *     Audited as `study_pack.edited`.
          */
         post: operations["moveStudyPackUnplacedItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the published study content for changes
+         * @description AP-REBUILD-01. Requires `content.edit` or the administrator role. Copies the live revision into a new `draft`
+         *     revision, which the edit endpoints change while students keep the live one; publish it (`publishStudyPack`) or
+         *     submit it for review. An existing draft is used as it is; a `submitted` revision becomes a draft again while
+         *     content review is off (`409 INVALID_REVIEW_STATE` while it is on). `404 STUDY_PACK_NOT_AVAILABLE` without a
+         *     revision to edit. Audited as `study_pack.draft_opened`. Send no request body.
+         */
+        post: operations["openStudyPackDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{id}/activities/{activityId}/study-pack/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish the working study content without a second person (while content review is off)
+         * @description AP-REBUILD-01. Requires `content.edit` or the administrator role. The working revision (`draft` or still
+         *     `submitted`) becomes the live one and the earlier one `superseded`; its document is published too when students
+         *     cannot open it yet. `409 CONTENT_REVIEW_REQUIRED` while content review is on, `409 INVALID_REVIEW_STATE` when
+         *     nothing waits to be published, `409 STUDY_PACK_NOT_MAIN_DOCUMENT` for a material. Audited as
+         *     `study_pack.published` (and `activity.published`). Send no request body.
+         */
+        post: operations["publishStudyPack"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4682,7 +4819,8 @@ export interface paths {
         /**
          * Choose who skips the lobby and who can present (administrators)
          * @description AP-MEET-06. Administrators only. Every Teams meeting created from now on gets them, on the institution's account
-         *     and on people's own ones (Graph `lobbyBypassSettings.scope` and `allowedPresenters`). Meetings that exist keep
+         *     and on people's own ones (Graph `lobbyBypassSettings.scope`, `allowedPresenters` and, AP-REBUILD-01,
+         *     `recordAutomatically`). Meetings that exist keep
          *     theirs, also when their class changes, until an administrator applies the settings
          *     (`applyMicrosoftTeamsMeetingOptions`). Audited (`microsoft_teams.meeting_options_changed`). The institution's own
          *     Teams policies can still be stricter. `409 TEAMS_NOT_CONFIGURED` without the settings of the server.
@@ -4989,6 +5127,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/live-class-recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How class recordings reach students (administrators)
+         * @description AP-REBUILD-01. Administrators only.
+         */
+        get: operations["getLiveClassRecordings"];
+        /**
+         * Choose how class recordings reach students (administrators)
+         * @description AP-REBUILD-01. Administrators only. Applies to recordings found from now on; those already here keep the
+         *     visibility they have. Recordings staff add by hand are always visible. Audited
+         *     (`live_class.recordings_visibility_changed`).
+         */
+        put: operations["setLiveClassRecordings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/google-meet/meeting-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose whether Google Meet classes record by themselves (administrators)
+         * @description AP-REBUILD-01. Administrators only. On by default. New meetings are created with Google's automatic recording
+         *     while it is on and the account allowed it (`meetings.space.settings`); meetings that exist keep theirs until an
+         *     administrator applies the setting (`applyGoogleMeetMeetingOptions`). Audited
+         *     (`google_meet.meeting_options_changed`). `409 MEET_NOT_CONFIGURED` without the settings of the server.
+         */
+        put: operations["setGoogleMeetMeetingOptions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/google-meet/meeting-options/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply automatic recording to upcoming Google Meet classes (administrators)
+         * @description AP-REBUILD-01. Administrators only. As `applyMicrosoftTeamsMeetingOptions`, for Google Meet (`spaces.patch`): the
+         *     classes that have not started and are not cancelled, at most 12 per request, each on the account that hosts it.
+         *     Audited (`google_meet.meeting_options_applied`, with the counts). `409 MEET_NOT_CONFIGURED` without the settings
+         *     of the server.
+         */
+        post: operations["applyGoogleMeetMeetingOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations/google-meet/availability": {
         parameters: {
             query?: never;
@@ -5145,6 +5355,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendar/events/{eventId}/recordings/{recordingId}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Publish a recording to students, or hide it from them
+         * @description AP-REBUILD-01. Same permission as adding. Publishing tells the students of a published session (once per
+         *     publication); hiding withdraws that notification. Staff always see and open it. Audited (`recording.published`,
+         *     `recording.hidden`); the same value again changes nothing.
+         */
+        put: operations["setSessionRecordingVisibility"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/recordings": {
         parameters: {
             query?: never;
@@ -5158,7 +5390,8 @@ export interface paths {
          *     others `404`. Lists only sessions with recordings the caller may see (see `CourseRecordings`).
          *     AP-MEET-02: the course's sessions with a Google Meet that the caller may see and that ended at most 14 days
          *     ago are checked for recordings first (throttled per session as for `listSessionRecordings`; at most 5 per
-         *     request).
+         *     request). AP-REBUILD-01: so are those with a Microsoft Teams meeting, whoever opens the page; students never
+         *     receive a recording that waits for staff to publish it.
          */
         get: operations["listCourseRecordings"];
         put?: never;
@@ -6533,7 +6766,7 @@ export interface components {
              * @description Application-specific error code.
              * @enum {string}
              */
-            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "INVALID_RUBRIC_LEVELS" | "INVALID_LESSON_MARKDOWN" | "RUBRIC_TEMPLATE_NOT_APPLICABLE" | "RUBRIC_TEMPLATE_LIMIT" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "IMPORT_HEADER_INVALID" | "EXPORT_TOO_LARGE" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "QUESTION_IMPORT_HAS_ERRORS" | "QUESTION_IMPORT_TOO_MANY" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "SCORM_PACKAGE_INVALID" | "SCORM_SESSION_REPLACED" | "SCORM_SESSION_EXPIRED" | "SCORM_ATTEMPT_OPEN" | "SCORM_NO_ATTEMPT" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
+            code: "VALIDATION_ERROR" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "CSRF_TOKEN_INVALID" | "ORIGIN_NOT_ALLOWED" | "FORBIDDEN" | "RATE_LIMITED" | "BAD_REQUEST" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "REQUEST_ERROR" | "INTERNAL_ERROR" | "INVALID_CURSOR" | "PROGRAM_CODE_TAKEN" | "TERM_CODE_TAKEN" | "COURSE_CODE_TAKEN" | "ENROLLMENT_EXISTS" | "TEMPLATE_VERSION_CONFLICT" | "INVALID_TERM_DATES" | "PROGRAM_NOT_FOUND" | "PROGRAM_INACTIVE" | "TERM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "TEMPLATE_VERSION_NOT_FOUND" | "TEMPLATE_PROGRAM_MISMATCH" | "USER_NOT_FOUND" | "USER_INACTIVE" | "INVALID_URL" | "CONTENT_TYPE_MISMATCH" | "ACTIVITY_UNDER_REVIEW" | "CONTENT_REVIEW_REQUIRED" | "INVALID_REVIEW_STATE" | "SELF_REVIEW_NOT_ALLOWED" | "REVIEW_COMMENT_REQUIRED" | "QUIZ_HAS_NO_QUESTIONS" | "QUALITY_CHECK_BLOCKED" | "QUALITY_REPORT_TOO_LARGE" | "COURSE_EXPORT_TOO_LARGE" | "IMPORT_PACKAGE_INVALID" | "IMPORT_VERSION_UNSUPPORTED" | "IMPORT_HASH_MISMATCH" | "IMPORT_ACKNOWLEDGEMENT_REQUIRED" | "IMPORT_DUE_DATE_REQUIRED" | "QUIZ_QUESTION_LIMIT" | "INVALID_ANSWER_KEY" | "INVALID_ANSWER" | "ATTEMPT_LIMIT_REACHED" | "ATTEMPT_NOT_IN_PROGRESS" | "ATTEMPT_EXPIRED" | "ATTEMPT_CONFLICT" | "SUBMISSION_EXISTS" | "SUBMISSION_CLOSED" | "INVALID_DUE_DATE" | "INVALID_RUBRIC_SCORES" | "INVALID_RUBRIC_LEVELS" | "INVALID_LESSON_MARKDOWN" | "RUBRIC_TEMPLATE_NOT_APPLICABLE" | "RUBRIC_TEMPLATE_LIMIT" | "TERM_YEAR_MISMATCH" | "TEMPLATE_CODE_TAKEN" | "UNSUPPORTED_FILE_TYPE" | "FILE_SIGNATURE_MISMATCH" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_MALFORMED" | "DOCUMENT_LIMITS_EXCEEDED" | "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "EMAIL_TAKEN" | "EMAIL_LOCKED" | "LAST_ADMINISTRATOR" | "SELF_ACCOUNT_CHANGE" | "INVITATIONS_DISABLED" | "INVITATION_SYNTHETIC_ONLY" | "INVITATION_CONFIRMATION_REQUIRED" | "IMPORT_HEADER_INVALID" | "EXPORT_TOO_LARGE" | "ACCOUNT_ALREADY_ACTIVATED" | "INVITATION_INVALID" | "PASSWORD_TOO_WEAK" | "COURSE_NOT_FOUND" | "DUPLICATE_COURSE" | "ENROLLMENT_HAS_STUDENT_WORK" | "IMPORT_HAS_ERRORS" | "IMPORT_TOO_LARGE" | "IMPORT_CONFLICT" | "COURSE_VERSION_CONFLICT" | "INVALID_COURSE_TRANSITION" | "COURSE_CODE_LOCKED" | "SECTION_ORDER_STALE" | "INVALID_SECTION_ORDER" | "ENROLLMENT_HAS_HISTORY" | "PROGRAM_MANAGER_EXISTS" | "SECTION_LOCKED" | "COMPLETION_AUTOMATIC" | "PREREQUISITE_SELF" | "PREREQUISITE_SECTION_NOT_FOUND" | "PREREQUISITE_CYCLE" | "RESOURCE_FOLDER_NOT_FOUND" | "RESOURCE_FOLDER_NOT_EMPTY" | "RESOURCE_ORDER_STALE" | "RESOURCE_NOT_ORGANIZABLE" | "QUIZ_POOL_TOO_SMALL" | "QUIZ_POOL_POINTS_MIXED" | "QUIZ_SOURCE_INVALID" | "QUESTION_IMPORT_HAS_ERRORS" | "QUESTION_IMPORT_TOO_MANY" | "FEEDBACK_NOT_AVAILABLE" | "GRADE_CATEGORY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_DUPLICATE" | "GRADE_CATEGORY_ACTIVITY_INVALID" | "GRADE_WEIGHTS_INVALID" | "GRADE_RELEASE_DUPLICATE" | "SCORM_PACKAGE_INVALID" | "SCORM_SESSION_REPLACED" | "SCORM_SESSION_EXPIRED" | "SCORM_ATTEMPT_OPEN" | "SCORM_NO_ATTEMPT" | "GRADING_POLICY_CONFLICT" | "CERTIFICATE_POLICY_INVALID" | "CERTIFICATE_POLICY_CONFLICT" | "CERTIFICATE_NOT_ELIGIBLE" | "CERTIFICATE_ALREADY_REVOKED" | "CERTIFICATE_REVOKED" | "CERTIFICATE_NOT_FOUND" | "ANNOUNCEMENT_ARCHIVED" | "ANNOUNCEMENT_NOT_SCHEDULED" | "PUBLISH_AT_INVALID" | "EVENT_TIME_INVALID" | "INVALID_TIME_ZONE" | "RANGE_INVALID" | "EVENT_CANCELLED" | "EVENT_WAS_PUBLISHED" | "DOCUMENT_FILE_MISSING" | "DOCUMENT_FILE_CORRUPT" | "DOCUMENT_STORAGE_UNAVAILABLE";
         };
         /**
          * @description What a link points to. Every kind is only a link opened in a new tab; nothing is embedded, fetched or executed.
@@ -7686,6 +7919,66 @@ export interface components {
             addedCount: number;
             version: components["schemas"]["CourseTemplateVersion"];
         };
+        /** @description AP-REBUILD-01. Whether a second person approves content before students see it. */
+        ContentReviewSetting: {
+            required: boolean;
+        };
+        /** @description Why no study content could be built (`code` as in a study pack's failed revision). */
+        ModuleBuildFailure: {
+            code: string;
+            message: string;
+        };
+        /**
+         * @description AP-REBUILD-01. A section's main study document. `published`: students can open the module (unless it is hidden);
+         *     `in_review`, `draft`: the document or its study content waits; `failed`: no study content could be built;
+         *     `none`: none was built yet.
+         */
+        ModuleDocument: {
+            /** Format: uuid */
+            activityId: string;
+            title: string;
+            fileName: string;
+            /** Format: date-time */
+            uploadedAt: string;
+            /** @enum {string} */
+            state: "published" | "draft" | "in_review" | "failed" | "none";
+            /** @description Published, with newer changes students do not see yet. */
+            pendingChanges: boolean;
+            failure: components["schemas"]["ModuleBuildFailure"] | null;
+            visibleToStudents: boolean;
+            /**
+             * @description Why a published module is not visible.
+             * @enum {string|null}
+             */
+            hiddenBecause: "section_hidden" | "document_hidden" | null;
+            /** @description What the study content students see (or the newest, while none is published) holds. */
+            counts: {
+                sections: number;
+                terms: number;
+                flashcards: number;
+                questions: number;
+            } | null;
+        };
+        ModuleDocumentList: {
+            items: {
+                /** Format: uuid */
+                sectionId: string;
+                main: components["schemas"]["ModuleDocument"];
+                /**
+                 * @description The newest upload meant for the module that no study content could be built from, while the module kept
+                 *     its earlier document.
+                 */
+                refusedUpload: {
+                    /** Format: uuid */
+                    activityId: string;
+                    title: string;
+                    fileName: string;
+                    /** Format: date-time */
+                    uploadedAt: string;
+                    failure: components["schemas"]["ModuleBuildFailure"];
+                } | null;
+            }[];
+        };
         DocumentUpload: {
             /** @description Optional display title (send before `file`). Defaults to the file name without its extension. */
             title?: string;
@@ -7696,6 +7989,12 @@ export interface components {
              * @enum {string}
              */
             mainStudyDocument?: "true" | "false";
+            /**
+             * @description AP-REBUILD-01 (send before `file`), while content review is off: whether students see the upload at once. By
+             *     default a main study document is published when its study content was built, and a material is not.
+             * @enum {string}
+             */
+            publish?: "true" | "false";
             /** @description One PDF, DOCX or PPTX file. */
             file: string;
         };
@@ -8818,10 +9117,10 @@ export interface components {
                 courseId: string;
                 title: string;
                 /**
-                 * @description `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt).
+                 * @description `published` (AP-REBUILD-01): built and published, while content review is off. `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt).
                  * @enum {string}
                  */
-                outcome: "draft" | "failed" | "skipped";
+                outcome: "published" | "draft" | "failed" | "skipped";
                 revision: number | null;
                 failure: {
                     code: string;
@@ -10047,7 +10346,9 @@ export interface components {
          *     Microsoft Teams meeting; `platform` is the live-class platform the session was created with (null for sessions
          *     created before AP-MEET-03 without a Meet: they follow the current setting). AP-MEET-04: `linkOnly` says the
          *     personal account that hosted its meeting was disconnected, so nothing is updated or imported any more (always
-         *     false for callers without `calendar.viewAll`).
+         *     false for callers without `calendar.viewAll`). AP-REBUILD-01: `hostEmail` is the Microsoft account that organizes
+         *     the Teams meeting and can start it as host; null for callers without `calendar.viewAll`, other platforms and
+         *     accounts no longer connected.
          */
         TeachingSession: {
             number: number;
@@ -10072,7 +10373,19 @@ export interface components {
             /** @enum {string|null} */
             platform: "google_meet" | "microsoft_teams" | "zoom" | "other" | null;
             linkOnly: boolean;
+            hostEmail: string | null;
         } | null;
+        SessionRecordingVisibility: {
+            visibleToStudents: boolean;
+        };
+        /** @description AP-REBUILD-01. How recordings found at Google or Microsoft reach the students of a published class. */
+        LiveClassRecordings: {
+            /**
+             * @description `automatic` (the default): as soon as they are found; `after_publish`: once staff publish each one.
+             * @enum {string}
+             */
+            visibility: "automatic" | "after_publish";
+        };
         /** @description AP-MEET-02 "Check for recordings now". */
         SessionRecordingCheck: {
             /** @enum {string} */
@@ -10098,7 +10411,10 @@ export interface components {
             redirectUris: string[];
             meetingOptions: components["schemas"]["MicrosoftTeamsMeetingOptions"];
         };
-        /** @description AP-MEET-06. Who joins without waiting in the lobby, and who can present, in new Teams meetings. */
+        /**
+         * @description AP-MEET-06. Who joins without waiting in the lobby, and who can present, in new Teams meetings; AP-REBUILD-01: and
+         *     whether they record by themselves.
+         */
         MicrosoftTeamsMeetingOptions: {
             /**
              * @description `everyone` (the default), `organization`: people of the organizer's Microsoft 365 organization, or
@@ -10111,15 +10427,17 @@ export interface components {
              * @enum {string}
              */
             presenters: "organizer" | "everyone";
+            /** @description True by default. Teams starts recording when the meeting starts. */
+            recordAutomatically: boolean;
         };
-        MicrosoftTeamsApplyInput: {
+        MeetingOptionsApplyInput: {
             /**
              * Format: uuid
              * @description The previous answer's `next`; omit it (or null) for the first request.
              */
             after?: string | null;
         };
-        MicrosoftTeamsApplyResult: {
+        MeetingOptionsApplyResult: {
             updated: number;
             failed: {
                 /** Format: uuid */
@@ -10136,11 +10454,12 @@ export interface components {
                 };
                 /**
                  * @description `account_disconnected`: the account that hosts it is no longer connected; `reconnect_needed`: that
-                 *     account must be connected again; `not_found`: Microsoft has no such meeting for that account;
-                 *     `unavailable`: Microsoft refused or did not answer.
+                 *     account must be connected again; `not_allowed` (Google Meet): it did not allow AcademiaPath to change
+                 *     meeting settings; `not_found`: Google or Microsoft has no such meeting for that account;
+                 *     `unavailable`: Google or Microsoft refused or did not answer.
                  * @enum {string}
                  */
-                reason: "account_disconnected" | "reconnect_needed" | "not_found" | "unavailable";
+                reason: "account_disconnected" | "reconnect_needed" | "not_allowed" | "not_found" | "unavailable";
             }[];
             /**
              * Format: uuid
@@ -10259,13 +10578,18 @@ export interface components {
          * @enum {string}
          */
         GoogleMeetStatus: "not_configured" | "disconnected" | "connected" | "reconnect_needed";
+        GoogleMeetMeetingOptions: {
+            recordAutomatically: boolean;
+        };
         GoogleMeetIntegration: {
             status: components["schemas"]["GoogleMeetStatus"];
             accountEmail: string | null;
             /** Format: date-time */
             connectedAt: string | null;
-            /** @description New meetings are recorded automatically (the account granted meetings.space.settings). */
+            /** @description The account allows automatic recording (it granted meetings.space.settings). */
             autoRecording: boolean;
+            /** @description AP-REBUILD-01. The administrators' choice for new meetings (true by default). */
+            recordAutomatically: boolean;
             /** @enum {string|null} */
             accessType: "OPEN" | "TRUSTED" | "RESTRICTED" | null;
             redirectUris: string[];
@@ -10326,6 +10650,11 @@ export interface components {
             url: string;
             host: string;
             position: number;
+            /**
+             * @description AP-REBUILD-01. False while an imported recording waits for staff to publish it (setLiveClassRecordings,
+             *     setSessionRecordingVisibility): students neither receive nor open it. Always true for the others.
+             */
+            visibleToStudents: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -10884,7 +11213,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_exam_facts.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "meeting_account.connected" | "meeting_account.disconnected" | "meeting_account.revoked" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "microsoft_teams.meeting_options_applied" | "microsoft_teams.meeting_options_changed" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "scorm.attempt_reset" | "scorm.disabled" | "scorm.enabled" | "scorm.package_rejected" | "scorm.package_uploaded" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.published" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "content_review.changed" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_exam_facts.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.meeting_options_applied" | "google_meet.meeting_options_changed" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "live_class.recordings_visibility_changed" | "meeting_account.connected" | "meeting_account.disconnected" | "meeting_account.revoked" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "microsoft_teams.meeting_options_applied" | "microsoft_teams.meeting_options_changed" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.hidden" | "recording.imported" | "recording.published" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "scorm.attempt_reset" | "scorm.disabled" | "scorm.enabled" | "scorm.package_rejected" | "scorm.package_uploaded" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.draft_opened" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.published" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -14932,6 +15261,111 @@ export interface operations {
             422: components["responses"]["UnprocessableContent"];
         };
     };
+    getContentReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setting. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentReviewSetting"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    setContentReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentReviewSetting"];
+            };
+        };
+        responses: {
+            /** @description The setting after the change. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentReviewSetting"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listModuleDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The module documents. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModuleDocumentList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    publishActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The published activity. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
     submitActivityForReview: {
         parameters: {
             query?: never;
@@ -15322,6 +15756,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableContent"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -15490,6 +15925,63 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    openStudyPackDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The study pack as staff see it. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStaffView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    publishStudyPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The study pack as staff see it. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackStaffView"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -19118,7 +19610,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MicrosoftTeamsApplyInput"];
+                "application/json": components["schemas"]["MeetingOptionsApplyInput"];
             };
         };
         responses: {
@@ -19128,7 +19620,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MicrosoftTeamsApplyResult"];
+                    "application/json": components["schemas"]["MeetingOptionsApplyResult"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -19426,6 +19918,111 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    getLiveClassRecordings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveClassRecordings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setLiveClassRecordings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveClassRecordings"];
+            };
+        };
+        responses: {
+            /** @description The setting after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveClassRecordings"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setGoogleMeetMeetingOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleMeetMeetingOptions"];
+            };
+        };
+        responses: {
+            /** @description The setting after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleMeetMeetingOptions"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    applyGoogleMeetMeetingOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetingOptionsApplyInput"];
+            };
+        };
+        responses: {
+            /** @description What was updated and what failed in this request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingOptionsApplyResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     getGoogleMeetAvailability: {
         parameters: {
             query?: never;
@@ -19600,6 +20197,37 @@ export interface operations {
                 };
                 content?: never;
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setSessionRecordingVisibility: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+                recordingId: components["parameters"]["RecordingId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionRecordingVisibility"];
+            };
+        };
+        responses: {
+            /** @description The recording. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionRecording"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

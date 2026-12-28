@@ -108,7 +108,7 @@ const sessionInput = {
 // AP-MEET-01 class recordings (links hosted elsewhere) of a teaching session.
 const recordingView = {
   type: 'object',
-  required: ['id', 'eventId', 'title', 'url', 'host', 'position', 'createdAt', 'updatedAt'],
+  required: ['id', 'eventId', 'title', 'url', 'host', 'position', 'visibleToStudents', 'createdAt', 'updatedAt'],
   additionalProperties: false,
   properties: {
     id: uuid,
@@ -117,13 +117,15 @@ const recordingView = {
     url: { type: 'string' },
     host: { type: 'string' },
     position: { type: 'integer', minimum: 0, maximum: 9 },
+    /** AP-REBUILD-01: false while an imported recording waits for staff to publish it (students never receive those). */
+    visibleToStudents: { type: 'boolean' },
     createdAt: dateTime,
     updatedAt: dateTime,
   },
 } as const;
 const sessionView = {
   type: ['object', 'null'],
-  required: ['number', 'deliveryMode', 'joinUrl', 'units', 'activity', 'recordings', 'googleMeet', 'teamsMeeting', 'platform', 'linkOnly'],
+  required: ['number', 'deliveryMode', 'joinUrl', 'units', 'activity', 'recordings', 'googleMeet', 'teamsMeeting', 'platform', 'linkOnly', 'hostEmail'],
   additionalProperties: false,
   properties: {
     number: { type: 'integer' },
@@ -145,6 +147,8 @@ const sessionView = {
     platform: { type: ['string', 'null'], enum: ['google_meet', 'microsoft_teams', 'zoom', 'other', null] },
     /** AP-MEET-04: the account that hosted its meeting was disconnected: nothing is updated or imported (staff only). */
     linkOnly: { type: 'boolean' },
+    /** AP-REBUILD-01: the Teams account that starts the meeting as host (staff only; null otherwise). */
+    hostEmail: { type: ['string', 'null'] },
   },
 } as const;
 
@@ -257,6 +261,13 @@ export const recordingOrderSchema = {
 } as const;
 
 export const recordingSchema = recordingView;
+
+export const recordingVisibilitySchema = {
+  type: 'object',
+  required: ['visibleToStudents'],
+  additionalProperties: false,
+  properties: { visibleToStudents: { type: 'boolean' } },
+} as const;
 
 export const recordingListSchema = {
   type: 'object',

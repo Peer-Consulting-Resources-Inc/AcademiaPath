@@ -4,7 +4,7 @@
  *
  * - OAuth 2.0 for web server applications (developers.google.com/identity/protocols/oauth2/web-server): the token
  *   endpoint (authorization code with the PKCE verifier; refresh token) and the revoke endpoint.
- * - Google Meet REST API v2 (developers.google.com/workspace/meet/api/reference/rest/v2): spaces.create,
+ * - Google Meet REST API v2 (developers.google.com/workspace/meet/api/reference/rest/v2): spaces.create, spaces.patch,
  *   conferenceRecords.list (filtered by space) and conferenceRecords.recordings.list.
  * - Gmail API v1 users.messages.send (AP-MAIL-01, developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send)
  *   with the optional gmail.send scope: notification emails from the connected account.
@@ -184,6 +184,19 @@ export async function createSpace(config: GoogleMeetConfig, accessToken: string,
   const meetingUri = text(body?.meetingUri, MEETING_URI);
   if (!name || !meetingUri) throw new GoogleRequestError('malformed', status);
   return { name, meetingUri };
+}
+
+/** AP-REBUILD-01 spaces.patch: only whether the meeting records by itself (needs meetings.space.settings). */
+export async function updateAutoRecording(config: GoogleMeetConfig, accessToken: string, spaceName: string, on: boolean): Promise<void> {
+  if (!SPACE_NAME.test(spaceName)) throw new GoogleRequestError('malformed');
+  const url = new URL(`${config.endpoints.meet}/${spaceName}`);
+  url.searchParams.set('updateMask', 'config.artifactConfig.recordingConfig.autoRecordingGeneration');
+  const { status, body } = await call(config, url.toString(), {
+    method: 'PATCH',
+    headers: { ...bearer(accessToken), 'content-type': 'application/json' },
+    body: JSON.stringify({ config: { artifactConfig: { recordingConfig: { autoRecordingGeneration: on ? 'ON' : 'OFF' } } } }),
+  });
+  if (status !== 200) meetFailure(status, body);
 }
 
 async function pages<T>(config: GoogleMeetConfig, accessToken: string, url: URL, field: string, read: (item: unknown) => T | null): Promise<T[]> {

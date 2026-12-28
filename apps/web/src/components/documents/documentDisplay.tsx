@@ -1,6 +1,11 @@
 import type { DocumentFormat, DocumentSegment } from '@/lib/api/types';
 import type { Messages } from '@/lib/i18n/messages';
 
+/** The names of files the API reads (it checks the content itself). */
+export const ACCEPTED_DOCUMENTS = /\.(pdf|docx|pptx)$/i;
+export const DOCUMENT_ACCEPT =
+  '.pdf,.docx,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
 /** "3 pages", "1 slide", "7 paragraphs" in the interface language. */
 export function segmentCount(t: Messages, format: DocumentFormat, count: number): string {
   const kind = format === 'pdf' ? 'page' : format === 'pptx' ? 'slide' : 'paragraph';

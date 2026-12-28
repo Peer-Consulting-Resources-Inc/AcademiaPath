@@ -1,6 +1,7 @@
 import { and, asc, count, eq, max, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
+import { assertNotUnderReview } from '../content/review-setting.js';
 import { canInCourse, getCourseAccess, hasCoursePermission, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
 import type { Database } from '../db/client.js';
@@ -132,10 +133,8 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
   /** Question edits are blocked during review; editing an approved quiz starts a hidden draft revision. */
   async function beginQuestionChange(tx: Executor, access: CourseAccess, activityId: string) {
     const quiz = await loadQuiz(tx, access, activityId, true);
-    if (quiz.reviewStatus === 'submitted') {
-      throw new ApiProblem(409, 'ACTIVITY_UNDER_REVIEW', 'Questions cannot change while the quiz is waiting for review.');
-    }
-    if (quiz.reviewStatus === 'approved') {
+    await assertNotUnderReview(tx, quiz, 'Questions cannot change while the quiz is waiting for review.');
+    if (quiz.reviewStatus === 'approved' || quiz.reviewStatus === 'submitted') {
       await tx.update(activities).set({ reviewStatus: 'draft' }).where(eq(activities.id, quiz.id));
     }
     return quiz;

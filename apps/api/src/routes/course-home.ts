@@ -126,7 +126,7 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
         const recorded = await tx
           .select()
           .from(calendarEvents)
-          .where(and(published, sql`EXISTS (SELECT 1 FROM session_recordings sr WHERE sr.event_id = ${calendarEvents.id})`, sql`EXISTS (SELECT 1 FROM ${calendarEventUnits} cu WHERE cu.event_id = ${calendarEvents.id})`))
+          .where(and(published, sql`EXISTS (SELECT 1 FROM session_recordings sr WHERE sr.event_id = ${calendarEvents.id} AND sr.visible_to_students)`, sql`EXISTS (SELECT 1 FROM ${calendarEventUnits} cu WHERE cu.event_id = ${calendarEvents.id})`))
           .orderBy(asc(calendarEvents.sessionNumber), asc(calendarEvents.startsAt), asc(calendarEvents.id));
         const sessions = await sessionViews(tx, [...new Map([...(next ? [next] : []), ...recorded].map((row) => [row.id, row])).values()], () => viewer);
 

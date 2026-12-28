@@ -26,6 +26,8 @@ import type {
   MicrosoftTeamsCheck,
   MicrosoftTeamsIntegration,
 } from '@/lib/api/types';
+import { MeetRecordingOptions } from './MeetRecordingOptions';
+import { RecordingsVisibilityCard } from './RecordingsVisibilityCard';
 import { ScormSwitchCard } from './ScormSwitchCard';
 import { TeamsMeetingOptions } from './TeamsMeetingOptions';
 
@@ -44,6 +46,7 @@ const PLATFORMS: readonly LivePlatform[] = ['google_meet', 'microsoft_teams', 'z
  * the account and its tokens is decided by the API; this page shows what the API says. AP-MAIL-01 adds the email
  * notifications card (sent from the same account once it granted gmail.send and an administrator turned email on).
  * AP-MEET-03 adds the live-class platform setting and the Microsoft Teams connection (`?microsoftTeams=<result>`).
+ * AP-REBUILD-01 adds automatic recording and when students see the recordings.
  * AP-MEET-04 lists the accounts people connected for their own classes. AP-SCORM-02 adds the SCORM packages switch.
  */
 export function IntegrationsView() {
@@ -143,6 +146,7 @@ function Content() {
             }}
             onKeep={() => setConfirming(false)}
             onDisconnect={() => void disconnect()}
+            onChanged={() => void load()}
           />
         )}
         {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
@@ -153,6 +157,7 @@ function Content() {
           setEmailVersion((value) => value + 1);
         }}
       />
+      <RecordingsVisibilityCard />
       <PersonalAccountsCard />
       <EmailCard version={emailVersion} />
       <ScormSwitchCard />
@@ -314,6 +319,7 @@ function MeetDetails({
   onAskDisconnect,
   onKeep,
   onDisconnect,
+  onChanged,
 }: {
   data: GoogleMeetIntegration;
   pending: boolean;
@@ -322,6 +328,7 @@ function MeetDetails({
   onAskDisconnect: () => void;
   onKeep: () => void;
   onDisconnect: () => void;
+  onChanged: () => void;
 }) {
   const { t, locale } = useLocale();
   const g = t.integrations.meet;
@@ -340,7 +347,7 @@ function MeetDetails({
           <dt className="font-medium text-slate-800">{g.connectedAt}</dt>
           <dd className="text-slate-700">{data.connectedAt ? formatInZone(data.connectedAt, DEFAULT_TIME_ZONE, locale) : ''}</dd>
           <dt className="font-medium text-slate-800">{g.autoRecording}</dt>
-          <dd className="text-slate-700">{data.autoRecording ? g.autoRecordingOn : g.autoRecordingOff}</dd>
+          <dd className="text-slate-700">{!data.autoRecording ? g.autoRecordingOff : data.recordAutomatically ? g.autoRecordingOn : g.autoRecordingSwitchedOff}</dd>
         </dl>
       ) : null}
       {data.accessType ? (
@@ -377,6 +384,7 @@ function MeetDetails({
           </div>
         </div>
       ) : null}
+      {data.status !== 'not_configured' ? <MeetRecordingOptions initial={data.recordAutomatically} onSaved={onChanged} onReconnectNeeded={onChanged} /> : null}
       <div className="space-y-2 border-t border-slate-200 pt-3 text-xs text-slate-600">
         <p>{g.drive}</p>
         <p>{g.scopes}</p>

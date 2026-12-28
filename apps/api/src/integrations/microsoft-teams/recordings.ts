@@ -1,7 +1,7 @@
 /**
- * AP-MEET-03: Microsoft Teams recordings become class recordings, like Meet's (AP-MEET-02) but listed only when staff
- * open the class or its course's recordings (or press "Check for recordings now"): the class's meeting recordings are
- * listed through Graph (OnlineMeetingRecording.Read.All) within 14 days after the class ended, at most once every 10
+ * AP-MEET-03: Microsoft Teams recordings become class recordings, like Meet's (AP-MEET-02), when anyone who may see the
+ * class opens it or its course's recordings after it ended (AP-REBUILD-01: students too), or when staff press "Check for
+ * recordings now": the class's meeting recordings are listed through Graph (OnlineMeetingRecording.Read.All) within 14 days after the class ended, at most once every 10
  * minutes per class, and each new one is added once as "Recording – <date and time>" (at most 10 per class); the
  * students of a published class are told as for any new recording.
  *
@@ -20,7 +20,7 @@ import { calendarEvents, calendarEventTeamsMeetings, courses, sessionRecordings 
 import { ApiProblem } from '../../http/errors.js';
 import { CHECK_INTERVAL_MS, IMPORT_WINDOW_MS, recordingTitle } from '../google-meet/recordings-import.js';
 import { accountKey, hostOf, hostsOf, linkOnly, SHARED, type AccountRef } from '../live-class/accounts.js';
-import type { EventRecord, LiveContext, RecordingCheck } from '../live-class/provider.js';
+import { recordingsVisibility, type EventRecord, type LiveContext, type RecordingCheck } from '../live-class/provider.js';
 import { loadTeamsAccount, requireTeamsConfig, teamsFilesGranted, teamsRecordingsGranted, withTeamsToken } from './connection.js';
 import { driveItemRedirect, getMeetingRecording, listMeetingRecordings, listRecordingFiles, recordingRedirect, type DriveFile, type TeamsRecording } from './graph.js';
 
@@ -76,6 +76,7 @@ async function store(ctx: LiveContext, eventId: string, meeting: MeetingRecord, 
     const [{ n } = { n: 0 }] = await tx.select({ n: count() }).from(sessionRecordings).where(eq(sessionRecordings.eventId, event.id));
     let position = n;
     const at = ctx.now();
+    const visibleToStudents = (await recordingsVisibility(tx)) === 'automatic';
     const inserted: RecordingRecord[] = [];
     for (const recording of found) {
       if (known.has(recording.id)) continue;
@@ -90,6 +91,7 @@ async function store(ctx: LiveContext, eventId: string, meeting: MeetingRecord, 
           position,
           createdByUserId: meeting.createdByUserId,
           teamsRecordingId: recording.id,
+          visibleToStudents,
           createdAt: at,
           updatedAt: at,
         })
@@ -103,7 +105,7 @@ async function store(ctx: LiveContext, eventId: string, meeting: MeetingRecord, 
         entityType: 'session_recording',
         entityId: row.id,
         before: null,
-        after: { eventId: row.eventId, title: row.title, host: 'teams.microsoft.com', position: row.position, source: 'microsoft_teams' },
+        after: { eventId: row.eventId, title: row.title, host: 'teams.microsoft.com', position: row.position, source: 'microsoft_teams', visibleToStudents },
       });
     }
     if (inserted.length) {
@@ -114,7 +116,7 @@ async function store(ctx: LiveContext, eventId: string, meeting: MeetingRecord, 
   });
 }
 
-/** Checks the given classes (already filtered to those the staff viewer sees) on a page load. Never throws. */
+/** Checks the given classes (already filtered to those the viewer may see) on a page load. Never throws. */
 export async function importTeamsOnVisit(ctx: LiveContext, events: readonly EventRecord[]): Promise<void> {
   if (!ctx.config.microsoftTeams) return;
   try {

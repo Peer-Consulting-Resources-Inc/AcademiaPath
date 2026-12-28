@@ -6,11 +6,10 @@
  *   - before the demo: Integrations shows Microsoft Teams Connected and Teams is the live class platform;
  *   - administrator: New course (a certification program, a subject with three sections, a published offering) and the
  *     course's people;
- *   - course team: a made-up PDF as the first section's main study document, its study pack and a lesson, all sent for
- *     review (EN: the instructor, as in the runbook; ES: the design team, who can review but not their own work);
- *   - student: nothing of that shows before the administrator approves it;
- *   - instructor: a live online class with its Teams meeting; student: the certification tabs, the approved lesson and
- *     study pack and "Join Microsoft Teams", and still no unapproved lesson or unpublished class;
+ *   - course team: a made-up PDF as the first section's module PDF, whose study content is built and published at once,
+ *     and a published lesson (EN: the instructor, as in the runbook; ES: the design team);
+ *   - instructor: a live online class with its Teams meeting; student: the certification tabs, the lesson, the module's
+ *     study content and "Join Microsoft Teams", and no draft lesson or unpublished class;
  *   - when Teams fails: the class just saved gets a pasted link; or the platform is set to "Other" for the next classes.
  *
  * As on the deployed demo, no term covers today: every term is made to end before today, and put back at the end with
@@ -38,7 +37,7 @@ const TEXT = {
     document: 'Mooring handbook',
     lesson: 'Before your first class',
     body: 'Read the handbook and bring one question about mooring lines.',
-    draft: 'Notes the team has not approved',
+    draft: 'Notes the team has not published',
     session: 'Opening class',
     hidden: 'Class the team has not published',
     pages: [
@@ -54,7 +53,7 @@ const TEXT = {
     document: 'Manual de amarre',
     lesson: 'Antes de tu primera clase',
     body: 'Lee el manual y trae una pregunta sobre los cabos de amarre.',
-    draft: 'Notas que el equipo no ha aprobado',
+    draft: 'Notas que el equipo no ha publicado',
     session: 'Clase inaugural',
     hidden: 'Clase que el equipo no ha publicado',
     pages: [
@@ -68,8 +67,8 @@ const TEXT = {
 /** Clicks and page loads from the page shown after signing in. EN is the runbook's flow; ES adds the design team. */
 type Count = { clicks: number; pageLoads: number };
 const COUNTS: Record<Locale, Partial<Record<Role, Count>>> = {
-  en: { admin: { clicks: 27, pageLoads: 7 }, instructor: { clicks: 23, pageLoads: 5 }, student: { clicks: 7, pageLoads: 5 } },
-  es: { admin: { clicks: 31, pageLoads: 7 }, reviewer: { clicks: 16, pageLoads: 4 }, instructor: { clicks: 8, pageLoads: 2 }, student: { clicks: 7, pageLoads: 5 } },
+  en: { admin: { clicks: 20, pageLoads: 3 }, instructor: { clicks: 15, pageLoads: 2 }, student: { clicks: 7, pageLoads: 5 } },
+  es: { admin: { clicks: 24, pageLoads: 3 }, reviewer: { clicks: 8, pageLoads: 1 }, instructor: { clicks: 8, pageLoads: 2 }, student: { clicks: 7, pageLoads: 5 } },
 };
 
 let browser: Browser;
@@ -188,7 +187,7 @@ describe('Short demo: a new program, its content and a Teams class (AP-DEMO-08)'
       const m = MESSAGES[locale];
       const text = TEXT[locale];
       const code = `${locale.toUpperCase()}-${TAG}`;
-      // The instructor may add content but not review it; the design team may review, but not what they submitted.
+      // Both publish what they add; nobody else has to approve it (AP-REBUILD-01).
       const author: Role = locale === 'en' ? 'instructor' : 'reviewer';
       const members: Array<[Role, string]> = [['instructor', 'instructor'], ...(author === 'reviewer' ? [['reviewer', 'design_team'] as [Role, string]] : []), ['student', 'student']];
       const windows = {} as Record<Role, AccountWindow>;
@@ -196,9 +195,6 @@ describe('Short demo: a new program, its content and a Teams class (AP-DEMO-08)'
       const coursePage = () => new RegExp(`/courses/${ids.course}$`);
       const activityPage = /\/courses\/[0-9a-f-]{36}\/activities\/[0-9a-f-]{36}$/;
       const main = (role: Role) => windows[role].page.locator('main');
-      const backToCourse = (role: Role) => windows[role].follow(main(role).locator('nav').getByRole('link', { name: text.subject, exact: true }), coursePage());
-      const review = (role: Role) => windows[role].page.locator('section[aria-labelledby="review-heading"]');
-      const pack = (role: Role) => windows[role].page.getByTestId('study-pack-panel');
 
       it('the administrator creates the certification program, its subject and a published offering, and enrolls the people', async () => {
         const n = m.newCourse;
@@ -241,84 +237,37 @@ describe('Short demo: a new program, its content and a Teams class (AP-DEMO-08)'
         enrollments.push(...people.map(({ id }) => ({ courseId: ids.course, id })));
       });
 
-      it('the course team uploads the main study document, its study pack is built, and both go to review with a lesson', async () => {
-        const lib = m.documents.library;
+      it('the course team uploads the module PDF and publishes a lesson: students see both at once', async () => {
         const team = (windows[author] = await AccountWindow.open(author, locale, '/dashboard'));
         const { page } = team;
+        page.on('filechooser', () => undefined); // intercepted from the start
         await team.follow(page.locator(`main a[href="/courses/${ids.course}"]`).first(), coursePage());
-        await team.click(page.locator('[data-upload-toggle]'));
-        const upload = page.locator('form:has(#document-file)');
-        assert.equal(await upload.locator('#document-section').inputValue(), ids.section, 'the first section is chosen');
-        assert.equal(await upload.getByLabel(lib.mainStudyDocument).isChecked(), true, 'the main study document');
-        await team.fill(upload.locator('#document-title'), text.document);
-        await team.attach(upload.locator('#document-file'), { name: `${text.document}.pdf`, mimeType: 'application/pdf', buffer: makeStructuredPdf(text.pages) });
-        await team.click(upload.getByRole('button', { name: lib.upload }));
-        await page.getByText(lib.uploadedDraft(text.document)).waitFor({ timeout: 30_000 });
-        await shot(page, `${locale}-3-uploaded`);
-
-        // The study pack is already built: it and the document have their own reviews, on the same page.
-        await team.follow(page.getByRole('link', { name: lib.openDocument }), activityPage);
-        ids.document = new URL(page.url()).pathname.split('/').at(-1)!;
-        await pack(author).getByText(m.studyPacks.status.draft).first().waitFor();
-        await team.click(pack(author).getByRole('button', { name: m.studyPacks.submit, exact: true }));
-        await pack(author).getByText(m.studyPacks.submitted).waitFor();
-        await team.click(review(author).getByRole('button', { name: m.content.review.submit, exact: true }));
-        await review(author).getByText(m.content.review.submitted).waitFor();
-        // Who submitted cannot approve; the page names who can.
-        await review(author).getByText(m.content.review.whoCanApprove).waitFor();
-        if (author === 'reviewer') {
-          await review(author).getByText(m.content.review.ownSubmission).waitFor();
-          assert.equal(await review(author).getByRole('button', { name: m.content.review.approve, exact: true }).isDisabled(), true);
-        } else assert.equal(await review(author).getByRole('button', { name: m.content.review.approve, exact: true }).count(), 0);
-        assert.equal(await pack(author).getByRole('button', { name: m.studyPacks.approve, exact: true }).count(), 0, 'nor the study pack');
-        for (const path of ['review', 'study-pack/review']) {
-          await assert.rejects(apiWrite(author, 'POST', `/courses/${ids.course}/activities/${ids.document}/${path}`, { decision: 'approve' }), /: 4(03|09) /, `the API refuses it too: ${path}`);
-        }
-        await shot(page, `${locale}-4-document-in-review`);
-        assert.deepEqual(await leaks(page, locale), []);
-
-        await backToCourse(author);
+        // One file per module: nothing else to fill in, and nobody else has to approve it.
         const section = page.locator(`#section-${ids.section}`);
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), section.locator('[data-module-choose]').click()]);
+        await chooser.setFiles({ name: `${text.document}.pdf`, mimeType: 'application/pdf', buffer: makeStructuredPdf(text.pages) });
+        team.clicks += 2;
+        const card = section.locator('[data-module-document="published"]');
+        await card.getByText(m.publishing.module.done).waitFor({ timeout: 30_000 });
+        await card.locator('[data-module-counts]').waitFor();
+        await card.locator('[data-view-as-student]').waitFor();
+        const modules = await apiGet<{ items: Array<{ sectionId: string; main: { activityId: string; title: string; visibleToStudents: boolean } }> }>(author, `/courses/${ids.course}/module-documents`);
+        assert.deepEqual(modules.items.map(({ sectionId, main }) => [sectionId, main.title, main.visibleToStudents]), [[ids.section, text.document, true]]);
+        ids.document = modules.items[0]!.main.activityId;
+        await shot(page, `${locale}-3-module-pdf`);
+
         await team.click(section.getByRole('button', { name: m.content.section.addContent }));
+        await shot(page, `${locale}-4-add-content`);
+        await team.click(section.locator('[data-add-choice="page"]'));
         const lesson = section.locator('form').filter({ has: page.getByRole('button', { name: m.content.section.saveDraft }) });
         await team.fill(lesson.locator('input[id$="-title"]'), text.lesson);
         await team.fill(lesson.locator('textarea').first(), text.body);
-        await team.click(lesson.getByRole('button', { name: m.content.section.saveDraft }));
-        await team.follow(section.getByRole('link', { name: text.lesson }), activityPage);
-        ids.lesson = new URL(page.url()).pathname.split('/').at(-1)!;
-        await team.click(review(author).getByRole('button', { name: m.content.review.submit, exact: true }));
-        await review(author).getByText(m.content.review.submitted).waitFor();
+        await team.click(lesson.getByRole('button', { name: m.publishing.panel.publish, exact: true }));
+        await section.getByText(m.publishing.panel.publishedItem(text.lesson)).waitFor();
+        ids.lesson = new URL((await section.getByRole('link', { name: text.lesson }).getAttribute('href'))!, BASE).pathname.split('/').at(-1)!;
+        await shot(page, `${locale}-5-published`);
         // One more lesson stays a draft, to check that students never see it.
         ids.draft = (await apiWrite<{ id: string }>(author, 'POST', `/courses/${ids.course}/sections/${ids.section}/activities`, { type: 'page', title: text.draft, body: text.draft })).id;
-      });
-
-      it('before approval the student sees none of it', async () => {
-        const { page } = await AccountWindow.open('student', locale, `/courses/${ids.course}?tab=chapters`);
-        await page.locator(`#section-${ids.section}`).getByText(m.courseHome.empty).waitFor();
-        for (const title of [text.document, text.lesson, text.draft]) assert.equal(await page.getByText(title, { exact: true }).count(), 0, title);
-        for (const id of [ids.document, ids.lesson, ids.draft]) assert.equal(await statusFor('student', `/courses/${ids.course}/activities/${id}`), 404);
-        await page.context().close();
-      });
-
-      it('the administrator approves the document, its study pack and the lesson', async () => {
-        const admin = windows.admin;
-        const { page } = admin;
-        // From the enrollments page, where the administrator's window was left.
-        await admin.follow(page.locator(`main a[href="/courses/${ids.course}"]`).first(), coursePage());
-        const queue = page.locator('section[aria-labelledby="review-queue-heading"]');
-        await queue.getByRole('link', { name: text.lesson, exact: true }).waitFor();
-        await queue.locator(`[data-study-pack-in-review="${ids.document}"]`).waitFor();
-        await shot(page, `${locale}-5-review-queue`);
-        await admin.follow(queue.getByRole('link', { name: text.document, exact: true }), activityPage);
-        await admin.click(pack('admin').getByRole('button', { name: m.studyPacks.approve, exact: true }));
-        await pack('admin').getByText(m.studyPacks.liveLine(1)).waitFor();
-        await admin.click(review('admin').getByRole('button', { name: m.content.review.approve, exact: true }));
-        await review('admin').getByText(m.content.review.approved).waitFor();
-        await backToCourse('admin');
-        await admin.follow(queue.getByRole('link', { name: text.lesson, exact: true }), activityPage);
-        await admin.click(review('admin').getByRole('button', { name: m.content.review.approve, exact: true }));
-        await review('admin').getByText(m.content.review.approved).waitFor();
-        await shot(page, `${locale}-6-approved`);
       });
 
       it('the instructor publishes a live online class and its Teams meeting is created', async () => {
@@ -350,7 +299,7 @@ describe('Short demo: a new program, its content and a Teams class (AP-DEMO-08)'
         await apiWrite('instructor', 'POST', `/courses/${ids.course}/calendar/events`, { title: text.hidden, allDay: false, startsAt: new Date(later).toISOString(), endsAt: new Date(later + 3_600_000).toISOString(), timeZone: 'America/Lima', status: 'hidden' });
       });
 
-      it('the student studies the approved content and joins the class; nothing unapproved shows', async () => {
+      it('the student studies the published content and joins the class; no draft shows', async () => {
         const h = m.courseHome;
         const student = (windows.student = await AccountWindow.open('student', locale, '/dashboard'));
         const { page } = student;

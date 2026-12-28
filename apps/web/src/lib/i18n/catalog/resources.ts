@@ -32,7 +32,7 @@ const en = {
   show: 'Show to students',
   hiddenBadge: 'Hidden from students',
   nowHidden: (title: string) => `“${title}” is hidden from students.`,
-  nowVisible: (title: string) => `“${title}” is visible to students again (approved version only).`,
+  nowVisible: (title: string) => `“${title}” is visible to students again (published version only).`,
   enterFolderTitle: 'Enter a folder name.',
 };
 
@@ -70,7 +70,7 @@ const es: ResourceMessages = {
   show: 'Mostrar a los estudiantes',
   hiddenBadge: 'Oculto para los estudiantes',
   nowHidden: (title: string) => `«${title}» está oculto para los estudiantes.`,
-  nowVisible: (title: string) => `«${title}» vuelve a estar visible para los estudiantes (solo la versión aprobada).`,
+  nowVisible: (title: string) => `«${title}» vuelve a estar visible para los estudiantes (solo la versión publicada).`,
   enterFolderTitle: 'Ingresa un nombre para la carpeta.',
 };
 

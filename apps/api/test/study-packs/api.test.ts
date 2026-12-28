@@ -21,6 +21,7 @@ import { auditLog, studyPacks, userCredentials, users } from '../../src/db/schem
 import { buildInWorker, type BuildOutcome } from '../../src/study-packs/build.js';
 import { STUDY_PACK_BUILD_RATE_LIMIT, STUDY_PACK_CHECK_RATE_LIMIT } from '../../src/routes/study-packs.js';
 import type { StudyPack, StudyPackInput } from '../../src/study-packs/types.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { makePdf, multipartBody } from '../helpers/documents.js';
 import { syntheticHandbook } from '../helpers/study-pack-fixtures.js';
@@ -94,6 +95,7 @@ describe('study packs API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
   before(async () => {
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-study-packs-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     const [outsider] = await database.db.insert(users).values({ email: EMAILS.outsider, givenName: 'Test', familyName: 'Outsider' }).returning();
     await database.db.insert(userCredentials).values({ userId: outsider!.id, passwordHash: await hashPassword(PASSWORD) });

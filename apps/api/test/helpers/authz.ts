@@ -21,6 +21,7 @@ import { buildApp } from '../../src/app.js';
 import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig, type AppConfig } from '../../src/config.js';
 import { userCredentials, users } from '../../src/db/schema/index.js';
+import { setContentReview } from './content-review.js';
 import { createTestDatabase } from './database.js';
 import { multipartBody } from './documents.js';
 
@@ -88,12 +89,14 @@ export const expectUnauthenticated = (res: LightMyRequestResponse) => expectProb
 /**
  * `clock` (AP-ANALYTICS-01): the API server clock, for rules that depend on the current time. AP-MEET-02: `env` adds
  * settings to the test configuration, `configure` adjusts the loaded configuration and `logger` captures log lines.
+ * AP-REBUILD-01: `contentReview` turns the content review setting on (off by default, as in the application).
  */
 export async function createWorld(
-  options: { clock?: () => Date; env?: Record<string, string>; configure?: (config: AppConfig) => void; logger?: { level: string; stream: { write(line: string): void } } } = {},
+  options: { contentReview?: boolean; clock?: () => Date; env?: Record<string, string>; configure?: (config: AppConfig) => void; logger?: { level: string; stream: { write(line: string): void } } } = {},
 ) {
   const password = randomBytes(18).toString('base64url');
   const database = await createTestDatabase();
+  if (options.contentReview) await setContentReview(database.db, true);
   const storageRoot = await mkdtemp(join(tmpdir(), 'ap-authz-'));
   await seedDevUsers(database.db, password);
   const passwordHash = await hashPassword(password);

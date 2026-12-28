@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
+import { useContentReview } from '@/components/content/useContentReview';
 import { LocalizedCourseStatusBadge as CourseStatusBadge } from '@/components/courses/LocalizedCourseStatusBadge';
 import { ProgramTypeBadge } from '@/components/courses/ProgramTypeBadge';
 import { useLocale } from '@/components/i18n/LocaleProvider';
@@ -133,7 +134,8 @@ const SECTION_TEXT: Record<CourseRole, (t: Messages) => { title: string; intro: 
 
 function RoleSection({ role, courses }: { role: CourseRole; courses: Course[] }) {
   const { t } = useLocale();
-  const text = SECTION_TEXT[role](t);
+  const reviewOn = useContentReview(role === 'design_team');
+  const text = role === 'design_team' && reviewOn === false ? t.publishing.dashboard : SECTION_TEXT[role](t);
   const detailed = courses.slice(0, DETAIL_LIMIT);
   const headingId = `section-${role}`;
   return (
@@ -339,6 +341,10 @@ function RoleCourseCard({ role, course }: { role: CourseRole; course: Course }) 
 
 function ReviewCard({ course }: { course: Course }) {
   const { t } = useLocale();
+  // AP-REBUILD-01: without a review, submitted items are ready to publish and nothing is returned.
+  const direct = useContentReview() === false;
+  const p = t.publishing.dashboard;
+  const waitingLabel = direct ? p.ready : t.dashboard.awaitingReview;
   const state = useLoad(() => loadActivities(course.id), [course.id]);
   return (
     <CardShell
@@ -359,15 +365,23 @@ function ReviewCard({ course }: { course: Course }) {
           return (
             <>
               <Figures
-                items={[
-                  { label: t.dashboard.awaitingReview, value: pending.length, tone: 'warn' },
-                  { label: t.dashboard.approvedCount, value: count('approved') },
-                  { label: t.dashboard.returnedCount, value: count('returned') },
-                  { label: t.dashboard.draftCount, value: count('draft') },
-                ]}
+                items={
+                  direct
+                    ? [
+                        { label: p.ready, value: pending.length, tone: 'warn' },
+                        { label: p.published, value: count('approved') },
+                        { label: p.draft, value: count('draft') + count('returned') },
+                      ]
+                    : [
+                        { label: t.dashboard.awaitingReview, value: pending.length, tone: 'warn' },
+                        { label: t.dashboard.approvedCount, value: count('approved') },
+                        { label: t.dashboard.returnedCount, value: count('returned') },
+                        { label: t.dashboard.draftCount, value: count('draft') },
+                      ]
+                }
               />
               {pending.length ? (
-                <ul className="space-y-1" aria-label={t.dashboard.awaitingReview}>
+                <ul className="space-y-1" aria-label={waitingLabel}>
                   {pending.slice(0, 5).map((activity) => (
                     <li key={activity.id}>
                       <Link href={`/courses/${course.id}/activities/${activity.id}`} className="font-medium text-brand-700 hover:underline">
@@ -378,7 +392,7 @@ function ReviewCard({ course }: { course: Course }) {
                   ))}
                 </ul>
               ) : (
-                <p className="text-slate-600">{t.dashboard.nothingToReview}</p>
+                <p className="text-slate-600">{direct ? p.nothing : t.dashboard.nothingToReview}</p>
               )}
             </>
           );

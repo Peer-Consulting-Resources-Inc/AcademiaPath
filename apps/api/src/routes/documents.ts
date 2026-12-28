@@ -5,6 +5,8 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
+import { publishActivity } from '../content/publish.js';
+import { assertNotUnderReview, contentReviewRequired } from '../content/review-setting.js';
 import type { Database } from '../db/client.js';
 import { activities, courseDocuments, documentSummaries, sections, studyPacks } from '../db/schema/index.js';
 import { ExtractionAborted, extractInWorker } from '../documents/extraction.js';
@@ -23,13 +25,13 @@ import type { DocumentStorage } from '../documents/storage.js';
 import { openStorageJournal, StorageJournalError } from '../documents/storage-journal.js';
 import { UploadBudget } from '../documents/upload-budget.js';
 import { buildInWorker, studyPackInput } from '../study-packs/build.js';
-import { buildAudit, insertRevision } from '../study-packs/store.js';
+import { buildAudit, insertRevision, packRevisions } from '../study-packs/store.js';
 import type { DocumentSummaryProvider } from '../documents/summary.js';
 import { ApiProblem } from '../http/errors.js';
 import { readUploadedFile } from '../http/uploads.js';
 import { registerSyllabusRoutes } from './syllabus.js';
 import { courseActivityParamsSchema, courseSectionParamsSchema } from './activity-schemas.js';
-import { findActivity } from './activities.js';
+import { findActivity, type ContentTransaction } from './activities.js';
 import { documentDetailSchema, studyBriefSchema } from './document-schemas.js';
 
 type SectionParams = { id: string; sectionId: string };
@@ -127,13 +129,13 @@ function contentDisposition(fileName: string): string {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
-/** AP-STUDY-07A the optional `mainStudyDocument` field: `true`, `false`, or absent (undefined). */
-function mainFrom(field: unknown): boolean | undefined {
+/** An optional yes/no field (`mainStudyDocument`, `publish`): `true`, `false`, or absent (undefined). */
+function flagFrom(field: unknown, name: string): boolean | undefined {
   if (field === undefined) return undefined;
   const value = field && typeof field === 'object' && 'value' in field && typeof field.value === 'string' ? field.value.trim() : null;
   if (value === 'true') return true;
   if (value === 'false') return false;
-  throw new ApiProblem(400, 'VALIDATION_ERROR', 'mainStudyDocument must be "true" or "false".');
+  throw new ApiProblem(400, 'VALIDATION_ERROR', `${name} must be "true" or "false".`);
 }
 
 /** Display title from the optional `title` field, or the file name without its extension. */
@@ -147,6 +149,11 @@ function titleFrom(field: unknown, fileName: string): string {
  * Course documents (PDF, DOCX, PPTX) with extracted text and mock summaries. Uploads become `file`
  * activities and use the existing content review endpoints (submit, approve, return), so students only
  * ever see an approved document together with the approved summary revision.
+ *
+ * AP-REBUILD-01: while content review is off, a module's main study document whose study content was built is published
+ * by its upload, document and study content together (`publish=false` keeps it a draft), and any other document when the
+ * upload asks for it (`publish=true`). A file no study content can be built from never replaces what students have: it is
+ * kept as a draft next to the module's current main document, with the reason.
  */
 export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (app, { storage, scanner, provider, extract = extractInWorker, buildPack = buildInWorker }) => {
   const { db, config } = app;
@@ -154,11 +161,11 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
   // Guards run before the body is read, so unauthenticated or forged uploads are rejected first.
   const authenticatedWrite = { preValidation: [app.requireAuth, app.requireCsrf] };
 
-  // Multipart parsing is registered for these routes only. One file part plus the optional `title` and (AP-STUDY-07A)
-  // `mainStudyDocument` fields.
+  // Multipart parsing is registered for these routes only. One file part plus the optional `title`, (AP-STUDY-07A)
+  // `mainStudyDocument` and (AP-REBUILD-01) `publish` fields.
   await app.register(multipart, {
     throwFileSizeLimit: true,
-    limits: { fileSize: config.documents.maxUploadBytes, files: 1, fields: 2, parts: 3, fieldSize: 1024, fieldNameSize: 64, headerPairs: 50 },
+    limits: { fileSize: config.documents.maxUploadBytes, files: 1, fields: 3, parts: 4, fieldSize: 1024, fieldNameSize: 64, headerPairs: 50 },
   });
 
   app.addHook('onSend', async (_request, reply, payload) => {
@@ -242,15 +249,33 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
    * AP-STUDY-02: the approved study pack revision of the activity's approved document, if any. AP-STUDY-07A: only a
    * section's main study document has one students see.
    */
-  async function livePackRevision(activity: Pick<typeof activities.$inferSelect, 'id' | 'approvedConfig' | 'studyMain'>) {
-    const approved = readDocumentConfig(activity.approvedConfig);
-    if (!approved || !activity.studyMain) return null;
-    const [row] = await db
+  async function livePackRevision(executor: Executor, activityId: string) {
+    const [activity] = await executor.select({ approvedConfig: activities.approvedConfig, studyMain: activities.studyMain }).from(activities).where(eq(activities.id, activityId));
+    const approved = readDocumentConfig(activity?.approvedConfig ?? null);
+    if (!approved || !activity?.studyMain) return null;
+    const [row] = await executor
       .select({ revision: studyPacks.revision })
       .from(studyPacks)
-      .where(and(eq(studyPacks.activityId, activity.id), eq(studyPacks.status, 'approved'), eq(studyPacks.documentId, approved.documentId)))
+      .where(and(eq(studyPacks.activityId, activityId), eq(studyPacks.status, 'approved'), eq(studyPacks.documentId, approved.documentId)))
       .limit(1);
     return row ? { revision: row.revision } : null;
+  }
+
+  /** Whether a main document has study content (published, or a draft that could be). */
+  async function hasStudyContent(executor: Executor, activityId: string): Promise<boolean> {
+    const { working, live } = await packRevisions(executor, activityId);
+    return Boolean(working?.pack ?? live);
+  }
+
+  /** AP-REBUILD-01: publishes what was just uploaded; with a blocking quality finding it stays a draft, never a failed upload. */
+  async function publishUnlessBlocked(tx: ContentTransaction, request: FastifyRequest, access: CourseAccess, activity: typeof activities.$inferSelect): Promise<boolean> {
+    try {
+      await publishActivity(tx, request, access, activity, app.now());
+      return true;
+    } catch (error) {
+      if (!(error instanceof ApiProblem && error.code === 'QUALITY_CHECK_BLOCKED')) throw error;
+      return false;
+    }
   }
 
   /**
@@ -314,7 +339,8 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
         throw await reject('UNSUPPORTED_FILE_TYPE', 'Only PDF (.pdf), Word (.docx) and PowerPoint (.pptx) files are accepted.', null);
       }
       const title = titleFrom(part.fields.title, fileName);
-      const requestedMain = mainFrom(part.fields.mainStudyDocument);
+      const requestedMain = flagFrom(part.fields.mainStudyDocument, 'mainStudyDocument');
+      const requestedPublish = flagFrom(part.fields.publish, 'publish');
       // A file cut off at the limit is refused (and the refusal audited) before it is scanned, extracted, summarized or
       // stored: no document, activity, stored file or upload audit is ever created from incomplete bytes (AP-SEC-02).
       const limitMb = Math.round(config.documents.maxUploadBytes / (1024 * 1024));
@@ -481,7 +507,10 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
             .from(activities)
             .where(and(eq(activities.sectionId, locked.id), eq(activities.studyMain, true)))
             .limit(1);
-          const studyMain = requestedMain ?? !currentMain;
+          const direct = !(await contentReviewRequired(tx));
+          // AP-REBUILD-01: a file without usable study content never takes the place of one that has it.
+          const keepsCurrent = direct && currentMain && !pack?.ok ? await hasStudyContent(tx, currentMain.id) : false;
+          const studyMain = (requestedMain ?? !currentMain) && !keepsCurrent;
           if (studyMain && currentMain) await tx.update(activities).set({ studyMain: false }).where(eq(activities.id, currentMain.id));
           const [activity] = await tx
             .insert(activities)
@@ -569,12 +598,15 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
             before: null,
             after: { activityId: activity.id, summaryId, revision: 1, provider: provider.id, status: summary.status, pointCount: summary.points.length },
           });
-          // Materials get no study pack (a pack built for a default that changed meanwhile is dropped).
-          if (studyMain && pack) {
+          // Materials get no study pack (a pack built for a default that changed meanwhile is dropped); a file that could
+          // not become the main document keeps its failure, so staff see why.
+          if (pack && (studyMain || (keepsCurrent && requestedMain && !pack.ok))) {
             const packRow = await insertRevision(tx, { activityId: activity.id, documentId, outcome: pack, restoredPages: [], userId: user.id });
             await recordAudit(tx, request, { action: 'study_pack.built', entityType: 'activity', entityId: activity.id, before: null, after: buildAudit(packRow) });
           }
-          return toDetail(access.course.id, activity, document, summaryRow, null);
+          const publish = direct && (studyMain ? pack?.ok === true && requestedPublish !== false : requestedPublish === true && !(keepsCurrent && requestedMain));
+          const published = publish && (await publishUnlessBlocked(tx, request, access, activity));
+          return toDetail(access.course.id, activity, document, summaryRow, published ? summaryRow : null, studyMain ? await livePackRevision(tx, activity.id) : null);
         });
         if (budget.clientGone) {
           request.log.warn({ courseId: access.course.id, sectionId: section.id, documentId: detail.document.id }, 'Upload stored, but the client disconnected before the response: a retry of the same file returns this document');
@@ -593,7 +625,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
     { ...authenticated, schema: { params: courseActivityParamsSchema, response: { 200: documentDetailSchema } } },
     async (request) => {
       const { access, activity, document, summary, liveSummary } = await readableDocument(request, request.params);
-      const studyPack = await livePackRevision(activity);
+      const studyPack = await livePackRevision(db, activity.id);
       const detail = toDetail(access.course.id, activity, document, summary, liveSummary, studyPack);
       // AP-STUDY-07A: students never receive the extracted text or the old summary on the document page: they open or
       // download the original file, and read a main document's approved study pack in the reader. Staff still get both
@@ -613,9 +645,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
       const detail = await db.transaction(async (tx) => {
         const current = await findActivity(tx, access, request.params.activityId, true);
         if (current.type !== 'file') throw notFound('Document');
-        if (current.reviewStatus === 'submitted') {
-          throw new ApiProblem(409, 'ACTIVITY_UNDER_REVIEW', 'Content that is waiting for review cannot be changed.');
-        }
+        await assertNotUnderReview(tx, current, 'Content that is waiting for review cannot be changed.');
         const working = readDocumentConfig(current.config);
         if (!working) throw notFound('Document');
         const document = await loadDocument(tx, current.id, working.documentId);
@@ -663,7 +693,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
         });
         const live = readDocumentConfig(updated.approvedConfig);
         const liveSummary = live ? await loadSummary(tx, live.documentId, live.summaryId) : null;
-        return toDetail(access.course.id, updated, document, summaryRow, liveSummary, await livePackRevision(updated));
+        return toDetail(access.course.id, updated, document, summaryRow, liveSummary, await livePackRevision(tx, updated.id));
       });
       return reply.code(201).send(detail);
     },

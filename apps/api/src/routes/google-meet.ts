@@ -13,6 +13,9 @@
  *
  * AP-MEET-04: the callback also serves people connecting their own account (the state says so; meeting-accounts.ts), and
  * the availability is the caller's: connected as well while only their own account is.
+ *
+ * AP-REBUILD-01: administrators choose whether classes record by themselves (audited) and apply it to the classes that
+ * have not started (audited).
  */
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit, recordAuditAs } from '../audit.js';
@@ -24,7 +27,9 @@ import { clientAddress } from '../http/client-address.js';
 import { canAutoRecord, loadConnection, redirectUris, requireMeetConfig, statusOf } from '../integrations/google-meet/connection.js';
 import { googleMeetProvider } from '../integrations/google-meet/provider.js';
 import { isPersonalState } from '../integrations/live-class/accounts.js';
-import { meetAvailabilitySchema, meetConnectSchema, meetDisconnectSchema, meetIntegrationSchema } from './google-meet-schemas.js';
+import { applyMeetOptions, meetOptions, saveMeetOptions, type MeetOptions } from '../integrations/google-meet/options.js';
+import { meetAvailabilitySchema, meetConnectSchema, meetDisconnectSchema, meetIntegrationSchema, meetOptionsSchema } from './google-meet-schemas.js';
+import { applyInputSchema, applyReportSchema } from './live-class-schemas.js';
 import { finishPersonalConnection, meetingAvailability } from './meeting-accounts.js';
 
 /** The audit records' entity: the one Google Meet integration (a fixed id; the connection row itself has id 1). */
@@ -45,6 +50,7 @@ export const googleMeetRoutes: FastifyPluginAsync = async (app) => {
       accountEmail: shown ? row!.accountEmail : null,
       connectedAt: shown ? row!.connectedAt.toISOString() : null,
       autoRecording: shown && canAutoRecord(row),
+      recordAutomatically: (await meetOptions(db)).recordAutomatically,
       accessType: config.googleMeet?.accessType ?? null,
       redirectUris: redirectUris(app),
     };
@@ -83,6 +89,35 @@ export const googleMeetRoutes: FastifyPluginAsync = async (app) => {
       reply.header('cache-control', 'no-store');
       reply.header('referrer-policy', 'no-referrer');
       return reply.redirect(`${RESULT_PAGE}?googleMeet=${outcome.result}`, 302);
+    },
+  );
+
+  // ---- AP-REBUILD-01: whether classes record by themselves ----
+
+  app.put<{ Body: MeetOptions }>(
+    '/integrations/google-meet/meeting-options',
+    { ...adminWrite, schema: { body: meetOptionsSchema, response: { 200: meetOptionsSchema } } },
+    async (request) => {
+      requireMeetConfig(app);
+      const { recordAutomatically } = request.body;
+      return db.transaction(async (tx) => {
+        const before = await meetOptions(tx);
+        if (before.recordAutomatically === recordAutomatically) return before;
+        await saveMeetOptions(tx, { recordAutomatically }, getAuth(request).user.id, app.now());
+        await recordAudit(tx, request, { action: 'google_meet.meeting_options_changed', entityType: 'integration', entityId: ENTITY_ID, before, after: { recordAutomatically } });
+        return { recordAutomatically };
+      });
+    },
+  );
+
+  app.post<{ Body: { after?: string | null } }>(
+    '/integrations/google-meet/meeting-options/apply',
+    { ...adminWrite, schema: { body: applyInputSchema, response: { 200: applyReportSchema } } },
+    async (request) => {
+      const options = await meetOptions(db);
+      const { updated, failed, next } = await applyMeetOptions(app, options, request.body.after ?? null);
+      await recordAudit(db, request, { action: 'google_meet.meeting_options_applied', entityType: 'integration', entityId: ENTITY_ID, before: null, after: { ...options, updated, failed: failed.length } });
+      return { updated, failed: failed.map((item) => ({ ...item, startsAt: item.startsAt.toISOString() })), next };
     },
   );
 

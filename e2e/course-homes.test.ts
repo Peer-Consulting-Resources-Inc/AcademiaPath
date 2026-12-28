@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { syntheticHandbook } from '../apps/api/test/helpers/study-pack-fixtures.ts';
-import { API, apiGet, apiWrite, BASE, context, EMAIL, launch, leaks, MESSAGES, session, settle, type Locale, type Role } from './support.ts';
+import { API, apiGet, apiWrite, BASE, context, EMAIL, launch, leaks, MESSAGES, session, settle, withContentReview, type Locale, type Role } from './support.ts';
 
 const TAG = Date.now().toString(36).toUpperCase();
 const DRAFT = 'Unapproved harbour notes';
@@ -81,6 +81,7 @@ async function buildCourse(ids: Ids, type: 'certification' | 'academic', termId:
   for (const id of [ids.lesson, ids.document, ids.essay, ids.final]) await approve(ids, id);
 }
 
+withContentReview();
 before(async () => {
   browser = await launch();
   const term = (await apiGet<{ items: Array<{ id: string }> }>('admin', '/terms?limit=100')).items[0]!;
@@ -192,9 +193,12 @@ describe('course homes by program type (AP-PROG-02)', () => {
       await cards.first().locator('summary').click();
       assert.equal(await opened(), 1);
       const section = await cards.first().getAttribute('data-cheat-card');
+      // The reader saves where the student is, which starts the chapter: wait for that before leaving.
+      const saved = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith('/study-pack/student/me/position'));
       await cards.first().getByRole('link', { name: new RegExp(`^${h.readSection}`) }).click();
       await page.waitForURL(new RegExp(`/activities/${cert.document}/study\\?section=${section}$`));
       await page.getByTestId('reader-section').waitFor();
+      assert.equal((await saved).ok(), true);
       await page.context().close();
     }
   });
