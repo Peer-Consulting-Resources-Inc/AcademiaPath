@@ -91,6 +91,8 @@ export const AUDIT_ACTIONS = [
   'microsoft_teams.connected',
   'microsoft_teams.disconnected',
   'microsoft_teams.meeting_created',
+  'microsoft_teams.meeting_options_applied',
+  'microsoft_teams.meeting_options_changed',
   'program.created',
   'program.updated',
   'program_manager.granted',

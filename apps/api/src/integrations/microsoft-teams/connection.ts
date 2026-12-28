@@ -302,6 +302,32 @@ async function accessToken(ctx: TeamsContext, teams: MicrosoftTeamsConfig, ref: 
 }
 
 /**
+ * AP-MEET-06 "Check connection" (the institution account): asks Microsoft for a new access token with the stored grant,
+ * so a grant that was revoked is noticed even while the last access token still works, and reads the account with it
+ * (Graph /me). No meeting is created. When Microsoft refuses either, the connection is marked `reconnect_needed`; when it
+ * does not answer, nothing is known (TEAMS_UNAVAILABLE) and nothing changes.
+ */
+export async function checkTeamsConnection(ctx: TeamsContext): Promise<'working' | 'reconnect_needed'> {
+  const teams = requireTeamsConfig(ctx);
+  let current;
+  try {
+    current = await accessToken(ctx, teams, SHARED, true);
+  } catch (error) {
+    if (error instanceof ApiProblem && error.code === 'TEAMS_RECONNECT_NEEDED') return 'reconnect_needed';
+    throw error;
+  }
+  try {
+    await readAccount(teams, current.token);
+    return 'working';
+  } catch (error) {
+    logTeamsFailure(ctx, 'connection check', error);
+    if (!(error instanceof MicrosoftRequestError && error.kind === 'unauthorized')) throw teamsUnavailable();
+    await markReconnectNeeded(ctx, SHARED, current.row);
+    return 'reconnect_needed';
+  }
+}
+
+/**
  * Runs Graph calls with a valid access token; when Graph answers 401 the token is refreshed once and the call retried.
  * Microsoft failures become TEAMS_UNAVAILABLE (502); a lost grant TEAMS_RECONNECT_NEEDED (or, on a person's own account,
  * MEETING_ACCOUNT_RECONNECT_NEEDED).

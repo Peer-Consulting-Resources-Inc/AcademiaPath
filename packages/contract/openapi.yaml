@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.67.0
+  version: 0.68.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -8446,7 +8446,8 @@ paths:
         (never a token), whether recordings can be listed (OnlineMeetingRecording.Read.All granted), the configured
         tenant, and the exact redirect URIs to register on the Entra app registration (one per allowed web origin).
         `not_configured` ("Not set up") when the server lacks MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET,
-        MICROSOFT_TENANT_ID or MEET_TOKEN_KEY.
+        MICROSOFT_TENANT_ID or MEET_TOKEN_KEY. AP-MEET-06: also `meetingOptions`, who skips the lobby and who can present
+        in new meetings.
       tags: [Integrations]
       security:
         - sessionCookie: []
@@ -8487,6 +8488,106 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/microsoft-teams/meeting-options:
+    put:
+      operationId: setMicrosoftTeamsMeetingOptions
+      summary: Choose who skips the lobby and who can present (administrators)
+      description: |
+        AP-MEET-06. Administrators only. Every Teams meeting created from now on gets them, on the institution's account
+        and on people's own ones (Graph `lobbyBypassSettings.scope` and `allowedPresenters`). Meetings that exist keep
+        theirs, also when their class changes, until an administrator applies the settings
+        (`applyMicrosoftTeamsMeetingOptions`). Audited (`microsoft_teams.meeting_options_changed`). The institution's own
+        Teams policies can still be stricter. `409 TEAMS_NOT_CONFIGURED` without the settings of the server.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MicrosoftTeamsMeetingOptions"
+      responses:
+        "200":
+          description: The settings after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrosoftTeamsMeetingOptions"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/microsoft-teams/meeting-options/apply:
+    post:
+      operationId: applyMicrosoftTeamsMeetingOptions
+      summary: Apply the lobby and presenter settings to upcoming classes (administrators)
+      description: |
+        AP-MEET-06. Administrators only. Gives the saved settings to the Teams meetings of classes that have not started
+        and are not cancelled, each on the account that hosts it; only the options change, never the title or times.
+        Classes that started or ended are never touched. At most 12 classes per request: while `next` is not null, ask
+        again with it as `after`. A meeting that cannot be updated is reported in `failed` and does not stop the others.
+        Audited (`microsoft_teams.meeting_options_applied`, with the counts). `409 TEAMS_NOT_CONFIGURED` without the
+        settings of the server.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MicrosoftTeamsApplyInput"
+      responses:
+        "200":
+          description: What was updated and what failed in this request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrosoftTeamsApplyResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/integrations/microsoft-teams/check:
+    post:
+      operationId: checkMicrosoftTeamsConnection
+      summary: Check that the Microsoft connection still works (administrators)
+      description: |
+        AP-MEET-06. Administrators only. Renews the access token with the stored authorization and reads the connected
+        account (Graph `/me`); no meeting is created. `working`, or `reconnect_needed` when Microsoft refuses the token:
+        the connection is then marked `reconnect_needed` until an administrator connects again. `502 TEAMS_UNAVAILABLE`
+        when Microsoft does not answer as expected (nothing changes). `409 TEAMS_NOT_CONFIGURED` or
+        `409 TEAMS_NOT_CONNECTED` when there is nothing to check.
+      tags: [Integrations]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "200":
+          description: The result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrosoftTeamsCheck"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/integrations/microsoft-teams/availability:
     get:
       operationId: getMicrosoftTeamsAvailability
@@ -19413,7 +19514,7 @@ components:
       enum: [not_configured, disconnected, connected, reconnect_needed]
     MicrosoftTeamsIntegration:
       type: object
-      required: [status, accountEmail, connectedAt, recordings, tenantId, redirectUris]
+      required: [status, accountEmail, connectedAt, recordings, tenantId, redirectUris, meetingOptions]
       additionalProperties: false
       properties:
         status:
@@ -19432,6 +19533,88 @@ components:
           type: array
           items:
             type: string
+        meetingOptions:
+          $ref: "#/components/schemas/MicrosoftTeamsMeetingOptions"
+    MicrosoftTeamsMeetingOptions:
+      type: object
+      description: AP-MEET-06. Who joins without waiting in the lobby, and who can present, in new Teams meetings.
+      required: [lobbyBypass, presenters]
+      additionalProperties: false
+      properties:
+        lobbyBypass:
+          type: string
+          description: |
+            `everyone` (the default), `organization`: people of the organizer's Microsoft 365 organization, or
+            `organizer`: only the account that hosts the meeting.
+          enum: [everyone, organization, organizer]
+        presenters:
+          type: string
+          description: "`organizer` (the default): only the account that hosts the meeting, or `everyone`."
+          enum: [organizer, everyone]
+    MicrosoftTeamsApplyInput:
+      type: object
+      additionalProperties: false
+      properties:
+        after:
+          type: [string, "null"]
+          format: uuid
+          description: The previous answer's `next`; omit it (or null) for the first request.
+    MicrosoftTeamsApplyResult:
+      type: object
+      required: [updated, failed, next]
+      additionalProperties: false
+      properties:
+        updated:
+          type: integer
+          minimum: 0
+        failed:
+          type: array
+          items:
+            type: object
+            required: [eventId, title, startsAt, timeZone, course, reason]
+            additionalProperties: false
+            properties:
+              eventId:
+                type: string
+                format: uuid
+              title:
+                type: string
+              startsAt:
+                type: string
+                format: date-time
+              timeZone:
+                type: string
+              course:
+                type: object
+                required: [id, code, title]
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  code:
+                    type: string
+                  title:
+                    type: string
+              reason:
+                type: string
+                description: |
+                  `account_disconnected`: the account that hosts it is no longer connected; `reconnect_needed`: that
+                  account must be connected again; `not_found`: Microsoft has no such meeting for that account;
+                  `unavailable`: Microsoft refused or did not answer.
+                enum: [account_disconnected, reconnect_needed, not_found, unavailable]
+        next:
+          type: [string, "null"]
+          format: uuid
+          description: Not null while more upcoming classes are left.
+    MicrosoftTeamsCheck:
+      type: object
+      required: [result]
+      additionalProperties: false
+      properties:
+        result:
+          type: string
+          enum: [working, reconnect_needed]
     MicrosoftTeamsAvailability:
       type: object
       required: [status]
@@ -20998,6 +21181,8 @@ components:
         - microsoft_teams.connected
         - microsoft_teams.disconnected
         - microsoft_teams.meeting_created
+        - microsoft_teams.meeting_options_applied
+        - microsoft_teams.meeting_options_changed
         - program.created
         - program.updated
         - program_manager.granted

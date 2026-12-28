@@ -5,6 +5,9 @@ type Result = 'connected' | 'denied' | 'invalid_state' | 'expired' | 'failed' | 
 type EmailStatus = 'not_granted' | 'off' | 'on';
 type EmailSenderProvider = 'google' | 'microsoft';
 type Platform = 'google_meet' | 'microsoft_teams' | 'zoom' | 'other';
+type TeamsLobby = 'everyone' | 'organization' | 'organizer';
+type TeamsPresenters = 'organizer' | 'everyone';
+type TeamsApplyFailure = 'account_disconnected' | 'reconnect_needed' | 'not_found' | 'unavailable';
 type TeamsResult = 'connected' | 'denied' | 'invalid_state' | 'expired' | 'failed' | 'scopes_missing' | 'wrong_tenant' | 'not_configured' | 'forbidden' | 'signed_out';
 
 const en = {
@@ -145,6 +148,45 @@ const en = {
     keep: 'Keep it connected',
     disconnectedDone: 'Disconnected. The tokens were deleted.',
     notCurrentPlatform: 'Microsoft Teams is the live class platform but is not connected: new classes get a pasted link until it is connected again.',
+    // AP-MEET-06
+    check: 'Check connection',
+    checking: 'Checking…',
+    checkResults: {
+      working: 'Working: Microsoft accepts the connection. No meeting was created.',
+      reconnect_needed: 'Reconnect needed: Microsoft refused the connection. Connect the account again.',
+    } as Record<'working' | 'reconnect_needed', string>,
+    options: {
+      heading: 'Lobby and presenters',
+      intro: 'For new Teams meetings, on this account and on teachers’ own accounts. Classes that already have a meeting keep theirs until you apply the settings.',
+      lobby: 'Who skips the lobby',
+      lobbyOptions: { everyone: 'Everyone', organization: 'People in the organization', organizer: 'Only the organizer' } as Record<TeamsLobby, string>,
+      lobbyHints: {
+        everyone: 'Students join directly, also from outside the organization.',
+        organization: 'Students whose account is outside the organization wait until someone admits them.',
+        organizer: 'Everyone else waits until they are admitted, teachers too.',
+      } as Record<TeamsLobby, string>,
+      presenters: 'Who can present',
+      presenterOptions: { organizer: 'Organizer only', everyone: 'Everyone' } as Record<TeamsPresenters, string>,
+      presenterHints: {
+        organizer: 'Only the organizer can share a screen. A teacher signed in with another account cannot.',
+        everyone: 'Everyone in the meeting can share their screen, students too.',
+      } as Record<TeamsPresenters, string>,
+      note: 'The organizer is the Microsoft account that created the meeting. The Teams policies of your Microsoft 365 organization can still be stricter.',
+      save: 'Save meeting settings',
+      saved: 'Saved. New Teams meetings use these settings.',
+      apply: 'Apply to upcoming classes',
+      applying: 'Applying…',
+      applyHint: 'Gives the saved settings to the Teams meetings of classes that have not started. Past classes are not touched.',
+      nothing: 'No upcoming class has a Teams meeting.',
+      updated: (count: number) => (count === 1 ? '1 class updated.' : `${count} classes updated.`),
+      failed: (count: number) => (count === 1 ? '1 class could not be updated:' : `${count} classes could not be updated:`),
+      reasons: {
+        account_disconnected: 'the account that created its meeting is no longer connected',
+        reconnect_needed: 'the account that created its meeting must be connected again',
+        not_found: 'the connected account does not have this meeting (deleted in Teams, or created with another account)',
+        unavailable: 'Microsoft did not accept the change; try again',
+      } as Record<TeamsApplyFailure, string>,
+    },
     results: {
       connected: 'The Microsoft account is connected.',
       denied: 'Access was not granted on Microsoft’s page. Nothing changed.',
@@ -297,6 +339,44 @@ const es: IntegrationMessages = {
     keep: 'Mantenerla conectada',
     disconnectedDone: 'Desconectada. Se eliminaron los tokens.',
     notCurrentPlatform: 'Microsoft Teams es la plataforma de clases en vivo pero no está conectado: las nuevas clases reciben un enlace pegado hasta que se vuelva a conectar.',
+    check: 'Comprobar conexión',
+    checking: 'Comprobando…',
+    checkResults: {
+      working: 'Funciona: Microsoft acepta la conexión. No se creó ninguna reunión.',
+      reconnect_needed: 'Requiere reconexión: Microsoft rechazó la conexión. Vuelve a conectar la cuenta.',
+    },
+    options: {
+      heading: 'Sala de espera y presentadores',
+      intro: 'Para las reuniones nuevas de Teams, en esta cuenta y en las cuentas propias de los docentes. Las clases que ya tienen reunión conservan la suya hasta que apliques la configuración.',
+      lobby: 'Quién entra sin pasar por la sala de espera',
+      lobbyOptions: { everyone: 'Todos', organization: 'Personas de la organización', organizer: 'Solo el organizador' },
+      lobbyHints: {
+        everyone: 'Los estudiantes entran directamente, también desde fuera de la organización.',
+        organization: 'Los estudiantes con una cuenta de fuera de la organización esperan hasta que alguien los admita.',
+        organizer: 'Todos los demás esperan hasta que los admitan, también los docentes.',
+      },
+      presenters: 'Quién puede presentar',
+      presenterOptions: { organizer: 'Solo el organizador', everyone: 'Todos' },
+      presenterHints: {
+        organizer: 'Solo el organizador puede compartir pantalla. Un docente que entra con otra cuenta no puede.',
+        everyone: 'Todos en la reunión pueden compartir su pantalla, también los estudiantes.',
+      },
+      note: 'El organizador es la cuenta de Microsoft que creó la reunión. Las políticas de Teams de tu organización de Microsoft 365 pueden ser más estrictas.',
+      save: 'Guardar configuración de reuniones',
+      saved: 'Guardado. Las reuniones nuevas de Teams usan esta configuración.',
+      apply: 'Aplicar a las próximas clases',
+      applying: 'Aplicando…',
+      applyHint: 'Da la configuración guardada a las reuniones de Teams de las clases que aún no empiezan. Las clases pasadas no se tocan.',
+      nothing: 'Ninguna clase próxima tiene una reunión de Teams.',
+      updated: (count) => (count === 1 ? '1 clase actualizada.' : `${count} clases actualizadas.`),
+      failed: (count) => (count === 1 ? 'No se pudo actualizar 1 clase:' : `No se pudieron actualizar ${count} clases:`),
+      reasons: {
+        account_disconnected: 'la cuenta que creó su reunión ya no está conectada',
+        reconnect_needed: 'hay que volver a conectar la cuenta que creó su reunión',
+        not_found: 'la cuenta conectada no tiene esta reunión (se eliminó en Teams o se creó con otra cuenta)',
+        unavailable: 'Microsoft no aceptó el cambio; inténtalo de nuevo',
+      },
+    },
     results: {
       connected: 'La cuenta de Microsoft está conectada.',
       denied: 'No se concedió el acceso en la página de Microsoft. No cambió nada.',

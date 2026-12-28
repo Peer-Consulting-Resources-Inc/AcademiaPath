@@ -10,6 +10,7 @@
  * - Microsoft Graph v1.0 as the signed-in account: GET /me (User.Read); onlineMeetings create, update, delete; the meeting's recordings
  *   (list, get, content: a redirect to a pre-authenticated address, or the bytes, per recording); the account's
  *   OneDrive "Recordings" folder and a file's content (a redirect). Calls need a valid bearer token with the scope.
+ *   Meetings keep `lobbyBypassSettings.scope` and `allowedPresenters` (AP-MEET-06); a value Graph does not know is 400.
  * - Graph sendMail (AP-MAIL-02): needs Mail.Send (403 ErrorAccessDenied otherwise), sends as the signed-in account and
  *   answers 202 with no body. Nothing is delivered: the message is recorded for tests (`emails`, GET /__fake/emails).
  *
@@ -42,7 +43,7 @@ export type FakeMsEndpoint =
 export type FakeMsEmail = { from: string; to: string[]; bcc: string[]; cc: string[]; subject: string; contentType: string; content: string; saveToSentItems: unknown };
 export type FakeMsFailure = { status: number; body?: unknown } | 'hang';
 type Grant = { redirectUri: string; challenge: string; requested: string[]; scopes: string[]; email: string; mailbox: boolean; oid: string; tid: string; used: boolean };
-type Meeting = { id: string; owner: string; subject: string; startDateTime: string; endDateTime: string; joinWebUrl: string; deleted: boolean };
+type Meeting = { id: string; owner: string; subject: string; startDateTime: string; endDateTime: string; joinWebUrl: string; deleted: boolean; lobbyScope: string; allowedPresenters: string };
 type Recording = { id: string; meetingId: string; createdDateTime: string; endDateTime: string; content: 'redirect' | 'bytes' };
 type DriveFile = { id: string; owner: string; name: string; createdDateTime: string; mimeType: string };
 
@@ -55,6 +56,9 @@ export type FakeMicrosoftOptions = {
   accessTokenSeconds?: number;
   port?: number;
 };
+
+const LOBBY_SCOPES = ['organizer', 'organization', 'organizationAndFederated', 'everyone', 'invited', 'organizationExcludingGuests'];
+const ALLOWED_PRESENTERS = ['everyone', 'organization', 'roleIsPresenter', 'organizer'];
 
 const b64url = (value: Buffer | string) => Buffer.from(value).toString('base64url');
 const random = (bytes = 24) => randomBytes(bytes).toString('base64url');
@@ -72,6 +76,8 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
   const refreshTokens = new Map<string, { requested: string[]; scopes: string[]; oid: string; revoked: boolean }>();
   const accessTokens = new Map<string, { scopes: string[]; oid: string; expiresAt: number; revoked: boolean }>();
   const meetings = new Map<string, Meeting>();
+  /** Every accepted update: the meeting and the fields it sent. */
+  const updates: Array<{ id: string; fields: string[] }> = [];
   const recordings: Recording[] = [];
   const files: DriveFile[] = [];
   const emails: FakeMsEmail[] = [];
@@ -243,9 +249,19 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     startDateTime: meeting.startDateTime,
     endDateTime: meeting.endDateTime,
     joinWebUrl: meeting.joinWebUrl,
+    lobbyBypassSettings: { scope: meeting.lobbyScope, isDialInBypassEnabled: false },
+    allowedPresenters: meeting.allowedPresenters,
     creationDateTime: now().toISOString(),
     participants: { organizer: { identity: { user: { id: meeting.owner } } } },
   });
+  /** The meeting options of a create or update body that are given; null when a value is not one of Graph's. */
+  const optionsOf = (body: Record<string, unknown>): Partial<Pick<Meeting, 'lobbyScope' | 'allowedPresenters'>> | null => {
+    const scope = (body.lobbyBypassSettings as { scope?: unknown } | undefined)?.scope;
+    const presenters = body.allowedPresenters;
+    if (scope !== undefined && !LOBBY_SCOPES.includes(scope as string)) return null;
+    if (presenters !== undefined && !ALLOWED_PRESENTERS.includes(presenters as string)) return null;
+    return { ...(scope !== undefined ? { lobbyScope: scope as string } : {}), ...(presenters !== undefined ? { allowedPresenters: presenters as string } : {}) };
+  };
   const ownMeeting = (id: string, oid: string) => {
     const meeting = meetings.get(id);
     return meeting && !meeting.deleted && meeting.owner === oid ? meeting : null;
@@ -273,6 +289,8 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
         if (!requireScope(who.scopes, MS_SCOPES.meetings, response)) return;
         const body = JSON.parse((await readBody(request)) || '{}') as Record<string, unknown>;
         if (typeof body.startDateTime !== 'string' || typeof body.endDateTime !== 'string') return graphError(response, 400, 'BadRequest', 'Missing times.');
+        const given = optionsOf(body);
+        if (!given) return graphError(response, 400, 'BadRequest', 'Unknown meeting option.');
         const meetingId = `MSo${random(60)}`;
         const meeting: Meeting = {
           id: meetingId,
@@ -282,6 +300,10 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
           endDateTime: body.endDateTime,
           joinWebUrl: `https://teams.microsoft.com/l/meetup-join/19%3ameeting_${random(24)}%40thread.v2/0?context=%7b%22Tid%22%3a%22${options.tenantId}%22%7d`,
           deleted: false,
+          // What a tenant's usual policy gives a meeting created without options.
+          lobbyScope: 'organization',
+          allowedPresenters: 'everyone',
+          ...given,
         };
         meetings.set(meetingId, meeting);
         return json(response, 201, meetingView(meeting));
@@ -298,6 +320,10 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
           return response.end();
         }
         const body = JSON.parse((await readBody(request)) || '{}') as Record<string, unknown>;
+        const given = optionsOf(body);
+        if (!given) return graphError(response, 400, 'BadRequest', 'Unknown meeting option.');
+        updates.push({ id, fields: Object.keys(body).sort() });
+        Object.assign(meeting, given);
         if (typeof body.subject === 'string') meeting.subject = body.subject;
         if (typeof body.startDateTime === 'string') meeting.startDateTime = body.startDateTime;
         if (typeof body.endDateTime === 'string') meeting.endDateTime = body.endDateTime;
@@ -439,6 +465,7 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     calls,
     consent,
     meetings,
+    updates,
     recordings,
     files,
     emails,

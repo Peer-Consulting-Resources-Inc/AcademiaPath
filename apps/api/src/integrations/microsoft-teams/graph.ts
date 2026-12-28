@@ -5,7 +5,7 @@
  *   endpoint of the configured tenant (authorization code with the PKCE verifier; refresh token, which Microsoft may
  *   rotate). There is no endpoint that revokes one refresh token: disconnecting deletes it here.
  * - Microsoft Graph v1.0, as the connected account (delegated): its own id and address (User.Read, when the ID token
- *   lacks them), onlineMeetings create, update and delete
+ *   lacks them, and to check the connection), onlineMeetings create, update and delete
  *   (OnlineMeetings.ReadWrite), the meeting's recordings (OnlineMeetingRecording.Read.All) and, to find a recording's
  *   file when its content does not redirect, the account's OneDrive "Recordings" folder (Files.Read). Recording content
  *   is never downloaded: only the short-lived pre-authenticated address Microsoft redirects to is read.
@@ -192,6 +192,13 @@ export async function readAccount(config: MicrosoftTeamsConfig, token: string): 
 
 export type OnlineMeeting = { id: string; joinUrl: string };
 export type MeetingDetails = { subject: string; start: Date; end: Date };
+/**
+ * AP-MEET-06: who joins without waiting in the lobby and who can present (share their screen, mute, remove people). The
+ * values are Graph's own (`lobbyBypassScope`, `onlineMeetingPresenters`); the organizer is the account hosting the meeting.
+ */
+export const LOBBY_BYPASS = ['everyone', 'organization', 'organizer'] as const;
+export const PRESENTERS = ['organizer', 'everyone'] as const;
+export type MeetingOptions = { lobbyBypass: (typeof LOBBY_BYPASS)[number]; presenters: (typeof PRESENTERS)[number] };
 const MEETING_ID = /^[!-~]{1,1024}$/;
 const meetingPath = (config: MicrosoftTeamsConfig, id: string) => `${config.endpoints.graph}/me/onlineMeetings/${encodeURIComponent(id)}`;
 
@@ -206,14 +213,15 @@ export function isTeamsJoinUrl(value: string): boolean {
   }
 }
 
-const meetingBody = (details: MeetingDetails) => JSON.stringify({ subject: details.subject, startDateTime: details.start.toISOString(), endDateTime: details.end.toISOString() });
+const detailsBody = (details: MeetingDetails) => ({ subject: details.subject, startDateTime: details.start.toISOString(), endDateTime: details.end.toISOString() });
+const optionsBody = (options: MeetingOptions) => ({ lobbyBypassSettings: { scope: options.lobbyBypass }, allowedPresenters: options.presenters });
 
-/** onlineMeetings create: a meeting of the connected account with the class's title and times. */
-export async function createOnlineMeeting(config: MicrosoftTeamsConfig, token: string, details: MeetingDetails): Promise<OnlineMeeting> {
+/** onlineMeetings create: a meeting of the connected account with the class's title and times and the institution's meeting options. */
+export async function createOnlineMeeting(config: MicrosoftTeamsConfig, token: string, details: MeetingDetails, options: MeetingOptions): Promise<OnlineMeeting> {
   const { status, body } = await call(config, `${config.endpoints.graph}/me/onlineMeetings`, {
     method: 'POST',
     headers: { ...bearer(token), 'content-type': 'application/json' },
-    body: meetingBody(details),
+    body: JSON.stringify({ ...detailsBody(details), ...optionsBody(options) }),
   });
   if (status !== 201 && status !== 200) graphFailure(status, body);
   const id = text(body?.id, MEETING_ID);
@@ -222,11 +230,14 @@ export async function createOnlineMeeting(config: MicrosoftTeamsConfig, token: s
   return { id, joinUrl };
 }
 
-/** onlineMeetings update: the class's new title and times. */
-export async function updateOnlineMeeting(config: MicrosoftTeamsConfig, token: string, id: string, details: MeetingDetails): Promise<void> {
-  const { status, body } = await call(config, meetingPath(config, id), { method: 'PATCH', headers: { ...bearer(token), 'content-type': 'application/json' }, body: meetingBody(details) });
+async function patchMeeting(config: MicrosoftTeamsConfig, token: string, id: string, changes: object): Promise<void> {
+  const { status, body } = await call(config, meetingPath(config, id), { method: 'PATCH', headers: { ...bearer(token), 'content-type': 'application/json' }, body: JSON.stringify(changes) });
   if (status !== 200 && status !== 204) graphFailure(status, body);
 }
+/** onlineMeetings update: the class's new title and times. Its options stay as they are (perhaps changed by hand in Teams). */
+export const updateOnlineMeeting = (config: MicrosoftTeamsConfig, token: string, id: string, details: MeetingDetails) => patchMeeting(config, token, id, detailsBody(details));
+/** AP-MEET-06: onlineMeetings update: only who skips the lobby and who can present. */
+export const updateMeetingOptions = (config: MicrosoftTeamsConfig, token: string, id: string, options: MeetingOptions) => patchMeeting(config, token, id, optionsBody(options));
 
 /** onlineMeetings delete; a meeting that no longer exists counts as deleted. */
 export async function deleteOnlineMeeting(config: MicrosoftTeamsConfig, token: string, id: string): Promise<void> {

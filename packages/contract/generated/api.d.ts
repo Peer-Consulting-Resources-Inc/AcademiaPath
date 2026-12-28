@@ -4651,7 +4651,8 @@ export interface paths {
          *     (never a token), whether recordings can be listed (OnlineMeetingRecording.Read.All granted), the configured
          *     tenant, and the exact redirect URIs to register on the Entra app registration (one per allowed web origin).
          *     `not_configured` ("Not set up") when the server lacks MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET,
-         *     MICROSOFT_TENANT_ID or MEET_TOKEN_KEY.
+         *     MICROSOFT_TENANT_ID or MEET_TOKEN_KEY. AP-MEET-06: also `meetingOptions`, who skips the lobby and who can present
+         *     in new meetings.
          */
         get: operations["getMicrosoftTeamsIntegration"];
         put?: never;
@@ -4665,6 +4666,79 @@ export interface paths {
          *     notification emails were sent from this account (AP-MAIL-02), email turns off and waiting emails are dropped.
          */
         delete: operations["disconnectMicrosoftTeams"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/microsoft-teams/meeting-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose who skips the lobby and who can present (administrators)
+         * @description AP-MEET-06. Administrators only. Every Teams meeting created from now on gets them, on the institution's account
+         *     and on people's own ones (Graph `lobbyBypassSettings.scope` and `allowedPresenters`). Meetings that exist keep
+         *     theirs, also when their class changes, until an administrator applies the settings
+         *     (`applyMicrosoftTeamsMeetingOptions`). Audited (`microsoft_teams.meeting_options_changed`). The institution's own
+         *     Teams policies can still be stricter. `409 TEAMS_NOT_CONFIGURED` without the settings of the server.
+         */
+        put: operations["setMicrosoftTeamsMeetingOptions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/microsoft-teams/meeting-options/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply the lobby and presenter settings to upcoming classes (administrators)
+         * @description AP-MEET-06. Administrators only. Gives the saved settings to the Teams meetings of classes that have not started
+         *     and are not cancelled, each on the account that hosts it; only the options change, never the title or times.
+         *     Classes that started or ended are never touched. At most 12 classes per request: while `next` is not null, ask
+         *     again with it as `after`. A meeting that cannot be updated is reported in `failed` and does not stop the others.
+         *     Audited (`microsoft_teams.meeting_options_applied`, with the counts). `409 TEAMS_NOT_CONFIGURED` without the
+         *     settings of the server.
+         */
+        post: operations["applyMicrosoftTeamsMeetingOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/microsoft-teams/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check that the Microsoft connection still works (administrators)
+         * @description AP-MEET-06. Administrators only. Renews the access token with the stored authorization and reads the connected
+         *     account (Graph `/me`); no meeting is created. `working`, or `reconnect_needed` when Microsoft refuses the token:
+         *     the connection is then marked `reconnect_needed` until an administrator connects again. `502 TEAMS_UNAVAILABLE`
+         *     when Microsoft does not answer as expected (nothing changes). `409 TEAMS_NOT_CONFIGURED` or
+         *     `409 TEAMS_NOT_CONNECTED` when there is nothing to check.
+         */
+        post: operations["checkMicrosoftTeamsConnection"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -10022,6 +10096,61 @@ export interface components {
             recordings: boolean;
             tenantId: string | null;
             redirectUris: string[];
+            meetingOptions: components["schemas"]["MicrosoftTeamsMeetingOptions"];
+        };
+        /** @description AP-MEET-06. Who joins without waiting in the lobby, and who can present, in new Teams meetings. */
+        MicrosoftTeamsMeetingOptions: {
+            /**
+             * @description `everyone` (the default), `organization`: people of the organizer's Microsoft 365 organization, or
+             *     `organizer`: only the account that hosts the meeting.
+             * @enum {string}
+             */
+            lobbyBypass: "everyone" | "organization" | "organizer";
+            /**
+             * @description `organizer` (the default): only the account that hosts the meeting, or `everyone`.
+             * @enum {string}
+             */
+            presenters: "organizer" | "everyone";
+        };
+        MicrosoftTeamsApplyInput: {
+            /**
+             * Format: uuid
+             * @description The previous answer's `next`; omit it (or null) for the first request.
+             */
+            after?: string | null;
+        };
+        MicrosoftTeamsApplyResult: {
+            updated: number;
+            failed: {
+                /** Format: uuid */
+                eventId: string;
+                title: string;
+                /** Format: date-time */
+                startsAt: string;
+                timeZone: string;
+                course: {
+                    /** Format: uuid */
+                    id: string;
+                    code: string;
+                    title: string;
+                };
+                /**
+                 * @description `account_disconnected`: the account that hosts it is no longer connected; `reconnect_needed`: that
+                 *     account must be connected again; `not_found`: Microsoft has no such meeting for that account;
+                 *     `unavailable`: Microsoft refused or did not answer.
+                 * @enum {string}
+                 */
+                reason: "account_disconnected" | "reconnect_needed" | "not_found" | "unavailable";
+            }[];
+            /**
+             * Format: uuid
+             * @description Not null while more upcoming classes are left.
+             */
+            next: string | null;
+        };
+        MicrosoftTeamsCheck: {
+            /** @enum {string} */
+            result: "working" | "reconnect_needed";
         };
         MicrosoftTeamsAvailability: {
             status: components["schemas"]["MicrosoftTeamsStatus"];
@@ -10755,7 +10884,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_exam_facts.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "meeting_account.connected" | "meeting_account.disconnected" | "meeting_account.revoked" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "scorm.attempt_reset" | "scorm.disabled" | "scorm.enabled" | "scorm.package_rejected" | "scorm.package_uploaded" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_exam_facts.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "meeting_account.connected" | "meeting_account.disconnected" | "meeting_account.revoked" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "microsoft_teams.meeting_options_applied" | "microsoft_teams.meeting_options_changed" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.imported" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "scorm.attempt_reset" | "scorm.disabled" | "scorm.enabled" | "scorm.package_rejected" | "scorm.package_uploaded" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -18950,6 +19079,86 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    setMicrosoftTeamsMeetingOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MicrosoftTeamsMeetingOptions"];
+            };
+        };
+        responses: {
+            /** @description The settings after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MicrosoftTeamsMeetingOptions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    applyMicrosoftTeamsMeetingOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MicrosoftTeamsApplyInput"];
+            };
+        };
+        responses: {
+            /** @description What was updated and what failed in this request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MicrosoftTeamsApplyResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    checkMicrosoftTeamsConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MicrosoftTeamsCheck"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            502: components["responses"]["BadGateway"];
         };
     };
     getMicrosoftTeamsAvailability: {

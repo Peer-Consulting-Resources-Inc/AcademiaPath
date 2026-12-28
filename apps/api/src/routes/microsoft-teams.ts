@@ -13,6 +13,9 @@
  *
  * AP-MEET-04: the callback also serves people connecting their own account (the state says so; meeting-accounts.ts), and
  * the availability is the caller's: connected as well while only their own account is.
+ *
+ * AP-MEET-06: administrators choose who skips the lobby and who can present in new Teams meetings (audited), apply that to
+ * the classes that have not started (audited), and check that the connection still works.
  */
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit, recordAuditAs } from '../audit.js';
@@ -25,10 +28,23 @@ import { ApiProblem } from '../http/errors.js';
 import { isPersonalState } from '../integrations/live-class/accounts.js';
 import { currentPlatform, LIVE_PLATFORMS, savePlatform, type LivePlatform } from '../integrations/live-class/provider.js';
 import { PROVIDERS } from '../integrations/live-class/registry.js';
-import { loadTeamsConnection, requireTeamsConfig, teamsRecordingsGranted, teamsRedirectUris, teamsStatusOf } from '../integrations/microsoft-teams/connection.js';
+import { checkTeamsConnection, loadTeamsConnection, requireTeamsConfig, teamsRecordingsGranted, teamsRedirectUris, teamsStatusOf } from '../integrations/microsoft-teams/connection.js';
+import type { MeetingOptions } from '../integrations/microsoft-teams/graph.js';
+import { applyMeetingOptions, meetingOptions, saveMeetingOptions } from '../integrations/microsoft-teams/options.js';
 import { microsoftTeamsProvider } from '../integrations/microsoft-teams/provider.js';
 import { finishPersonalConnection, meetingAvailability } from './meeting-accounts.js';
-import { livePlatformInputSchema, livePlatformSchema, teamsAvailabilitySchema, teamsConnectSchema, teamsDisconnectSchema, teamsIntegrationSchema } from './microsoft-teams-schemas.js';
+import {
+  livePlatformInputSchema,
+  livePlatformSchema,
+  teamsApplyInputSchema,
+  teamsApplySchema,
+  teamsAvailabilitySchema,
+  teamsCheckSchema,
+  teamsConnectSchema,
+  teamsDisconnectSchema,
+  teamsIntegrationSchema,
+  teamsMeetingOptionsSchema,
+} from './microsoft-teams-schemas.js';
 
 /** The audit records' entities: the Teams integration and the platform setting (fixed ids). */
 const TEAMS_ENTITY_ID = '00000000-0000-4000-8000-00000000ae03';
@@ -51,6 +67,7 @@ export const microsoftTeamsRoutes: FastifyPluginAsync = async (app) => {
       recordings: shown && teamsRecordingsGranted(row),
       tenantId: config.microsoftTeams?.tenantId ?? null,
       redirectUris: teamsRedirectUris(app),
+      meetingOptions: await meetingOptions(db),
     };
   });
 
@@ -91,6 +108,44 @@ export const microsoftTeamsRoutes: FastifyPluginAsync = async (app) => {
     if (audit) await recordAudit(db, request, { action: 'microsoft_teams.disconnected', entityType: 'integration', entityId: TEAMS_ENTITY_ID, before: audit.before, after: audit.after });
     return response;
   });
+
+  // ---- AP-MEET-06: the lobby, the presenters and the connection check ----
+
+  app.put<{ Body: MeetingOptions }>(
+    '/integrations/microsoft-teams/meeting-options',
+    { ...adminWrite, schema: { body: teamsMeetingOptionsSchema, response: { 200: teamsMeetingOptionsSchema } } },
+    async (request) => {
+      requireTeamsConfig(app);
+      const { lobbyBypass, presenters } = request.body;
+      return db.transaction(async (tx) => {
+        const before = await meetingOptions(tx);
+        const after = { lobbyBypass, presenters };
+        if (before.lobbyBypass === lobbyBypass && before.presenters === presenters) return before;
+        await saveMeetingOptions(tx, after, getAuth(request).user.id, app.now());
+        await recordAudit(tx, request, { action: 'microsoft_teams.meeting_options_changed', entityType: 'integration', entityId: TEAMS_ENTITY_ID, before, after });
+        return after;
+      });
+    },
+  );
+
+  app.post<{ Body: { after?: string | null } }>(
+    '/integrations/microsoft-teams/meeting-options/apply',
+    { ...adminWrite, schema: { body: teamsApplyInputSchema, response: { 200: teamsApplySchema } } },
+    async (request) => {
+      const options = await meetingOptions(db);
+      const { updated, failed, next } = await applyMeetingOptions(app, options, request.body.after ?? null);
+      await recordAudit(db, request, {
+        action: 'microsoft_teams.meeting_options_applied',
+        entityType: 'integration',
+        entityId: TEAMS_ENTITY_ID,
+        before: null,
+        after: { ...options, updated, failed: failed.length },
+      });
+      return { updated, failed: failed.map((item) => ({ ...item, startsAt: item.startsAt.toISOString() })), next };
+    },
+  );
+
+  app.post('/integrations/microsoft-teams/check', { ...adminWrite, schema: { response: { 200: teamsCheckSchema } } }, async () => ({ result: await checkTeamsConnection(app) }));
 
   // ---- The live-class platform ----
 
