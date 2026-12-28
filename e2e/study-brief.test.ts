@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { makeDocx, makePdf, makePptx } from '../apps/api/test/helpers/documents.ts';
-import { API, apiGet, BASE, context, launch, leaks, MESSAGES, session, settle, type Locale, type Role } from './support.ts';
+import { API, apiGet, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, type Locale, type Role } from './support.ts';
 
 const EN = MESSAGES.en.documents.brief;
 const ES = MESSAGES.es.documents.brief;
@@ -28,10 +28,11 @@ async function open(role: Role, path: string, locale: Locale = 'en', width = 144
 const briefPath = (course: string, activity: string) => `/courses/${course}/activities/${activity}/brief`;
 const article = (page: Page) => page.locator('article[aria-labelledby="brief-main-heading"]');
 
-async function upload(course: string, section: string, fileName: string, data: Buffer, title: string): Promise<string> {
+async function upload(course: string, section: string, fileName: string, data: Buffer, title: string, fields: Record<string, string> = {}): Promise<string> {
   const { cookies, csrfToken } = await session('instructor');
   const form = new FormData();
   form.append('title', title);
+  for (const [name, value] of Object.entries(fields)) form.append(name, value);
   form.append('file', new Blob([new Uint8Array(data)]), fileName);
   const res = await fetch(`${API}/courses/${course}/sections/${section}/documents`, {
     method: 'POST',
@@ -119,19 +120,39 @@ describe('document study briefs (AP-031D)', () => {
     await page.context().close();
   });
 
-  it('2, 4. the location links return to the original document at that page (AP-STUDY-07A: staff see its text, students the file)', async () => {
+  it('2, 4. the location links open the document at that page (AP-STUDY-07A: students in its study content, staff in its text)', async () => {
     const page = await open('student', briefPath(courses.itil, docs.itil));
     await page.getByRole('link', { name: EN.backToDocument }).waitFor();
     await page.getByRole('link', { name: EN.openLocation('page 1') }).first().click();
-    await page.waitForURL(new RegExp(`/activities/${docs.itil}#segment-0$`));
-    await page.getByTestId('document-file').waitFor();
-    assert.equal(await page.locator('#segment-0').count(), 0, 'students never get the extracted text on the document page');
+    // AP-REBUILD-01: the demo document is published with its study content, so the page opens in the reader.
+    await page.waitForURL(new RegExp(`/activities/${docs.itil}/study\\?section=`));
+    await page.getByTestId('reader-section').waitFor();
+    assert.equal(await page.locator('#segment-0').count(), 0, 'students never get the extracted text');
     await page.context().close();
     const staff = await open('instructor', `/courses/${courses.itil}/activities/${docs.itil}#segment-0`);
     await staff.waitForFunction(() => document.activeElement?.id === 'segment-0');
     assert.equal(await staff.getByTestId('study-pack-source').getAttribute('open'), '', 'the source text opens at that page');
     assert.match(await staff.locator('#segment-0').innerText(), /The service value chain is an operating model/);
     await staff.context().close();
+  });
+
+  it('2, 4. a material has no study content: its location links show students the file, never the text', async () => {
+    const course = await isolatedCourse('BRIEF-E2E', 'Brief of a material', [
+      ['instructor', 'instructor'],
+      ['student', 'student'],
+    ]);
+    try {
+      const text = ['The service desk is the single point of contact between the provider and its users.', 'The service desk records every request and routes it to the responsible team.'];
+      const material = await upload(course.courseId, course.sectionId, 'desk-handout.pdf', makePdf([text]), 'Desk handout', { mainStudyDocument: 'false', publish: 'true' });
+      const page = await open('student', briefPath(course.courseId, material));
+      await page.getByRole('link', { name: EN.openLocation('page 1') }).first().click();
+      await page.waitForURL(new RegExp(`/activities/${material}#segment-0$`));
+      await page.getByTestId('document-file').waitFor();
+      assert.equal(await page.locator('#segment-0').count(), 0, 'students never get the extracted text on the document page');
+      await page.context().close();
+    } finally {
+      await course.cleanup();
+    }
   });
 
   it('2. a Word document: headings become the main topics', async () => {
