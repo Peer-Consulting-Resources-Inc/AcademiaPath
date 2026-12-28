@@ -35,7 +35,7 @@ const en = {
   versionsTitle: 'Version history',
   versionLine: (version: number, sections: number, date: string) => `Version ${version} · ${sections} ${sections === 1 ? 'section' : 'sections'} · ${date}`,
   latest: 'Latest',
-  contentReview: 'Content review (courses where you are on the design team)',
+  contentReview: 'Course content (courses where you are on the design team)',
   backToPrograms: 'Back to your programs',
 };
 
@@ -75,7 +75,7 @@ const es: ProgramMessages = {
   versionsTitle: 'Historial de versiones',
   versionLine: (version: number, sections: number, date: string) => `Versión ${version} · ${sections} ${sections === 1 ? 'sección' : 'secciones'} · ${date}`,
   latest: 'Más reciente',
-  contentReview: 'Revisión de contenido (cursos donde eres del equipo de diseño)',
+  contentReview: 'Contenido de cursos (cursos donde eres del equipo de diseño)',
   backToPrograms: 'Volver a tus programas',
 };
 

@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
-import { apiGet, apiWrite, BASE, context, EMAIL, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
+import { apiGet, apiWrite, BASE, context, EMAIL, launch, leaks, MESSAGES, settle, withContentReview, type Locale, type Role } from './support.ts';
 
 const TAG = Date.now().toString(36).toUpperCase();
 const SOURCE_CODE = 'ITIL4-F-2026-2-A';
@@ -28,6 +28,7 @@ async function open(role: Role, path: string, locale: Locale = 'en'): Promise<Pa
 }
 const target = () => `/courses/${ids.target}`;
 
+withContentReview();
 before(async () => {
   browser = await launch();
   const source = (await apiGet<{ items: Course[] }>('instructor', '/courses?limit=100')).items.find((course) => course.code === SOURCE_CODE)!;

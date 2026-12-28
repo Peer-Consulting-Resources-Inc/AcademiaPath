@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
-import { apiGet, apiWrite, BASE, context, EMAIL, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
+import { addContent, apiGet, apiWrite, BASE, context, EMAIL, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
 
 const TAG = Date.now().toString(36).toUpperCase();
 const TITLE = `Levels essay ${TAG}`;
@@ -45,9 +45,8 @@ describe('rubric performance levels and comments (AP-RUBRIC-01)', () => {
     const r = t.assignments.rubric;
     const page = await open('instructor', 'en', `/courses/${course.courseId}`);
     const unit = page.locator(`#section-${course.sectionId}`);
-    await unit.getByRole('button', { name: t.content.section.addContent }).click();
+    await addContent(unit, 'assignment');
     const prefix = `#new-${course.sectionId}`;
-    await page.locator(`${prefix}-type`).selectOption('assignment');
     await page.locator(`${prefix}-title`).fill(TITLE);
     await page.locator(`${prefix}-assignment-instructions`).fill('Explain how the service value system creates value, with examples.');
     const due = new Date(Date.now() + 7 * 86_400_000);

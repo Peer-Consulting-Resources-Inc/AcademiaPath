@@ -237,7 +237,9 @@ export function RecordingLinks({ recordings }: { recordings: SessionRecording[] 
             </a>{' '}
             <span className="text-slate-500" data-recording-host>
               ({recording.host || linkHost(recording.url)})
-            </span>
+            </span>{' '}
+            {/* AP-REBUILD-01: only staff receive a recording that waits to be published. */}
+            {recording.visibleToStudents ? null : <Badge tone="warning">{s.recordingHidden}</Badge>}
           </li>
         ))}
       </ul>
@@ -287,6 +289,12 @@ function SessionDetails({ event, staff }: { event: CalendarEvent; staff: boolean
       ) : null}
       <RecordingLinks recordings={session.recordings} />
       <JoinLink event={event} joinUrl={joinUrl} staff={staff} now={now} />
+      {/* AP-REBUILD-01: the API gives the organizer's address to staff only. */}
+      {staff && joinUrl && session.hostEmail ? (
+        <p className="text-xs break-words text-slate-600" data-teams-host>
+          {s.teamsHost(session.hostEmail)}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -787,8 +795,27 @@ function RecordingsManager({ event, onChanged }: { event: CalendarEvent; onChang
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="min-w-0 text-sm break-words text-slate-800">
                         {recording.title} <span className="text-slate-500">({recording.host})</span>
+                        {recording.visibleToStudents ? null : (
+                          <span className="ml-2">
+                            <Badge tone="warning">{s.recordingHidden}</Badge>
+                          </span>
+                        )}
                       </span>
                       <div className="flex flex-wrap gap-1">
+                        <Button
+                          size="sm"
+                          variant={recording.visibleToStudents ? 'ghost' : 'primary'}
+                          aria-label={recording.visibleToStudents ? s.hideRecording(recording.title) : s.publishRecording(recording.title)}
+                          disabled={pending}
+                          onClick={() =>
+                            void act(
+                              (csrf) => api.setRecordingVisibility(event.id, recording.id, !recording.visibleToStudents, csrf),
+                              recording.visibleToStudents ? s.recordingHiddenDone : s.recordingPublishedDone,
+                            )
+                          }
+                        >
+                          {recording.visibleToStudents ? s.hide : s.publish}
+                        </Button>
                         <Button size="sm" variant="ghost" aria-label={s.moveUp(recording.title)} disabled={pending || index === 0} onClick={() => move(index, -1)}>
                           {s.up}
                         </Button>

@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
-import { apiGet, apiWrite, BASE, context, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
+import { apiGet, apiWrite, BASE, context, launch, leaks, MESSAGES, settle, withContentReview, type Locale, type Role } from './support.ts';
 
 const ITIL = 'ITIL4-F-2026-2-A';
 let browser: Browser;
@@ -37,6 +37,7 @@ async function open(role: Role, path: string, locale: Locale = 'en'): Promise<Pa
 const card = (page: Page) => page.locator('section#quality');
 const runButton = (page: Page) => card(page).locator('[data-quality-run]');
 
+withContentReview();
 before(async () => {
   browser = await launch();
   const courses = await apiGet<{ items: Array<{ id: string; code: string }> }>('instructor', '/courses?limit=100');

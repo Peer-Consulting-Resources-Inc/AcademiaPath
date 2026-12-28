@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, FrameLocator, Page } from 'playwright';
 import { buildZip, manifest12, manifest2004 } from '../apps/api/test/helpers/scorm.ts';
-import { apiGet, apiWrite, BASE, context, EMAIL, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
+import { addContent, apiGet, apiWrite, BASE, context, EMAIL, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
 
 const EN = MESSAGES.en.scormPlayback;
 const ES = MESSAGES.es.scormPlayback;
@@ -132,7 +132,7 @@ async function close(page: Page, label: string) {
 /** Adds a package through the course page and returns its activity id. */
 async function addPackage(page: Page, locale: Locale, name: string, buffer: Buffer, title: string): Promise<string> {
   const m = MESSAGES[locale].scormPlayback.add;
-  await page.getByRole('button', { name: m.button }).click();
+  await addContent(page.locator(`#section-${course.sectionId}`), 'scorm');
   const form = page.locator('[data-scorm-add]');
   await form.locator('input[type="file"]').setInputFiles({ name, mimeType: 'application/zip', buffer });
   await form.getByRole('button', { name: m.submit, exact: true }).click();
@@ -169,8 +169,9 @@ describe('SCORM packages as activities (browser)', { timeout: 240_000 }, () => {
 
   it('EN: off, a course offers no packages; an administrator turns them on; an instructor adds one and previews it', async () => {
     const staff = await open('instructor', `/courses/${course.courseId}`);
-    await staff.getByRole('button', { name: MESSAGES.en.content.section.addContent }).waitFor();
-    assert.equal(await staff.getByRole('button', { name: EN.add.button }).count(), 0);
+    await staff.getByRole('button', { name: MESSAGES.en.content.section.addContent }).click();
+    await staff.locator('[data-add-choice="page"]').waitFor();
+    assert.equal(await staff.locator('[data-add-choice="scorm"]').count(), 0);
     await staff.goto(`${BASE}/courses/${course.courseId}/import-tools`);
     await staff.getByText(MESSAGES.en.scorm.libraryHint).waitFor();
 
@@ -188,7 +189,7 @@ describe('SCORM packages as activities (browser)', { timeout: 240_000 }, () => {
     await staff.goto(`${BASE}/courses/${course.courseId}`);
     await settle(staff);
     // A package with problems is explained, and nothing is added.
-    await staff.getByRole('button', { name: EN.add.button }).click();
+    await addContent(staff.locator(`#section-${course.sectionId}`), 'scorm');
     const form = staff.locator('[data-scorm-add]');
     await form.getByRole('button', { name: EN.add.submit, exact: true }).click();
     await form.getByText(EN.add.chooseFile).waitFor();
@@ -197,6 +198,7 @@ describe('SCORM packages as activities (browser)', { timeout: 240_000 }, () => {
     await form.locator('[data-scorm-problems] li').first().waitFor();
     assert.deepEqual(await leaks(staff, 'en'), []);
     await form.getByRole('button', { name: MESSAGES.en.common.cancel }).click();
+    await staff.getByRole('button', { name: MESSAGES.en.publishing.add.close, exact: true }).click();
     lesson = await addPackage(staff, 'en', 'harbour.zip', harbour(), 'Harbour safety');
 
     await staff.goto(`${BASE}${path(lesson)}`);

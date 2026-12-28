@@ -177,6 +177,8 @@ export const sessionRecordings = pgTable(
      * share link instead, that link is used.
      */
     teamsRecordingId: text('teams_recording_id'),
+    /** AP-REBUILD-01: false only for an imported recording that waits for staff to publish it (students do not see it). */
+    visibleToStudents: boolean('visible_to_students').notNull().default(true),
     ...timestamps(),
   },
   (t) => [

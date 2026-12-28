@@ -58,8 +58,8 @@ export interface LiveClassProvider {
   updateMeeting(ctx: LiveContext, tx: Transaction, previous: EventRecord, event: EventRecord): Promise<void>;
   /** The class was cancelled or deleted: its meeting is cancelled at the provider. */
   cancelMeeting(ctx: LiveContext, tx: Transaction, event: EventRecord): Promise<void>;
-  /** On a page load: recordings of the class's meeting are imported (throttled); never throws. */
-  importRecordingsOnVisit(ctx: LiveContext, events: readonly EventRecord[], viewer: { staff: boolean }): Promise<void>;
+  /** On a page load by anyone who may see the class: recordings of its meeting are imported (throttled); never throws. */
+  importRecordingsOnVisit(ctx: LiveContext, events: readonly EventRecord[]): Promise<void>;
   /** "Check for recordings now" (staff). */
   checkRecordingsNow(ctx: LiveContext, event: EventRecord): Promise<RecordingCheck>;
 }
@@ -75,6 +75,25 @@ export async function savePlatform(writer: Pick<Database, 'insert'>, platform: L
     .insert(liveClassSettings)
     .values({ id: 1, platform, updatedByUserId: userId, updatedAt: at })
     .onConflictDoUpdate({ target: liveClassSettings.id, set: { platform, updatedByUserId: userId, updatedAt: at } });
+}
+
+/**
+ * AP-REBUILD-01: how a recording found at Google or Microsoft reaches the students of a published class: by itself (the
+ * default; no row) or once staff publish it. Recordings staff add by hand are always visible.
+ */
+export const RECORDINGS_VISIBILITY = ['automatic', 'after_publish'] as const;
+export type RecordingsVisibility = (typeof RECORDINGS_VISIBILITY)[number];
+export async function recordingsVisibility(reader: Pick<Database, 'select'>): Promise<RecordingsVisibility> {
+  const [row] = await reader.select({ value: liveClassSettings.recordingsVisibility }).from(liveClassSettings).where(eq(liveClassSettings.id, 1));
+  return (row?.value as RecordingsVisibility | undefined) ?? 'automatic';
+}
+
+export async function saveRecordingsVisibility(writer: Pick<Database, 'insert'>, value: RecordingsVisibility, userId: string, at: Date): Promise<void> {
+  const values = { recordingsVisibility: value, updatedByUserId: userId, updatedAt: at };
+  await writer
+    .insert(liveClassSettings)
+    .values({ id: 1, ...values })
+    .onConflictDoUpdate({ target: liveClassSettings.id, set: values });
 }
 
 /** The platform a class was created with (null for older classes, which follow the current setting). */

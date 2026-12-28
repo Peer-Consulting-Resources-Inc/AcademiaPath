@@ -13,7 +13,7 @@ import { startFakeGoogle, type FakeGoogle } from '../helpers/fake-google.js';
 import { callbackResult, CLIENT_ID, newClientSecret, newTokenKey, REDIRECT_URI, visit } from '../helpers/google-meet.js';
 
 const HOUR = 3_600_000;
-const NOT_CONFIGURED = { status: 'not_configured', accountEmail: null, connectedAt: null, autoRecording: false, accessType: null, redirectUris: [REDIRECT_URI] };
+const NOT_CONFIGURED = { status: 'not_configured', accountEmail: null, connectedAt: null, autoRecording: false, recordAutomatically: true, accessType: null, redirectUris: [REDIRECT_URI] };
 
 describe('Google Meet without configuration (AP-MEET-02)', { skip: testServerUrl ? false : 'TEST_DATABASE_URL not set' }, () => {
   let fake: FakeGoogle;

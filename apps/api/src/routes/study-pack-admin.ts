@@ -1,7 +1,8 @@
 /**
  * AP-STUDY-07A Administration › Study packs: every main study document across courses with its pack status, and the
  * batches that give existing courses their packs ("Build missing packs", "Rebuild outdated packs") a few documents per
- * request, plus Retry for one document. Administrators only. Approval stays per pack, through the usual review flow.
+ * request, plus Retry for one document. Administrators only. Approval stays per pack, through the usual review flow;
+ * while content review is off (AP-REBUILD-01), a pack that builds is published.
  */
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -12,7 +13,9 @@ import { clientAddress } from '../http/client-address.js';
 import { getAuth } from '../auth/hooks.js';
 import { buildInWorker, studyPackInput } from '../study-packs/build.js';
 import { batchCandidate, CURRENT_GENERATOR_VERSION, isOutdated, overviewStatus, storeMainBuild, type BatchMode, type OverviewStatus } from '../study-packs/main-document.js';
-import { WORKING_STATUSES } from '../study-packs/store.js';
+import { WORKING_STATUSES, type StudyPackRow } from '../study-packs/store.js';
+import { publishPack } from '../content/publish.js';
+import { contentReviewRequired } from '../content/review-setting.js';
 import {
   studyPackActivityParamsSchema,
   studyPackBatchRequestSchema,
@@ -183,7 +186,12 @@ export const studyPackAdminRoutes: FastifyPluginAsync<{ buildPack?: typeof build
     const restoredPages = (entry.working ?? entry.live)?.restoredPages ?? [];
     const outcome = await buildPack(studyPackInput(document, restoredPages), config.documents.studyPackTimeoutMs);
     const userId = getAuth(request).user.id;
-    return db.transaction((tx) => storeMainBuild(tx, request, { activityId: entry.activityId, documentId: document.id, outcome, restoredPages, userId, stillWanted, audit }));
+    return db.transaction(async (tx) => {
+      // AP-REBUILD-01: while content review is off, a successful build is published. The document itself is not: one that
+      // staff never published stays a draft until they publish it.
+      const publish = (await contentReviewRequired(tx)) ? {} : { publish: (row: StudyPackRow, live: StudyPackRow | null) => publishPack(tx, request, row, live, app.now()) };
+      return storeMainBuild(tx, request, { activityId: entry.activityId, documentId: document.id, outcome, restoredPages, userId, stillWanted, audit, ...publish });
+    });
   }
 
   app.post<{ Body: { mode: BatchMode; courseId?: string } }>(
@@ -196,7 +204,7 @@ export const studyPackAdminRoutes: FastifyPluginAsync<{ buildPack?: typeof build
       // whole build (its usual time limit) still fits.
       const budgetMs = config.documents.uploadTimeoutMs;
       const candidates = (await mainDocuments({ courseId })).filter((entry) => batchCandidate(mode, entry.working, entry.live));
-      const processed: Array<{ activityId: string; courseId: string; title: string; outcome: 'draft' | 'failed' | 'skipped'; revision: number | null; failure: { code: string; message: string } | null }> = [];
+      const processed: Array<{ activityId: string; courseId: string; title: string; outcome: 'published' | 'draft' | 'failed' | 'skipped'; revision: number | null; failure: { code: string; message: string } | null }> = [];
       for (const entry of candidates) {
         if (processed.length >= STUDY_PACK_BATCH_MAX) break;
         if (processed.length && Date.now() - started + config.documents.studyPackTimeoutMs + BATCH_MARGIN_MS > budgetMs) break;
@@ -205,7 +213,7 @@ export const studyPackAdminRoutes: FastifyPluginAsync<{ buildPack?: typeof build
           activityId: entry.activityId,
           courseId: entry.course.id,
           title: entry.title,
-          outcome: row ? (row.status === 'failed' ? 'failed' : 'draft') : 'skipped',
+          outcome: row ? (row.status === 'failed' ? 'failed' : row.status === 'approved' ? 'published' : 'draft') : 'skipped',
           revision: row?.revision ?? null,
           failure: row?.failureCode ? { code: row.failureCode, message: row.failureMessage ?? '' } : null,
         });

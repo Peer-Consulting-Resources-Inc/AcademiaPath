@@ -29,6 +29,7 @@ import { ScormReplacePanel, ScormSettingsForm } from '@/components/scorm/ScormPa
 import { ScormDetails, ScormPanel } from '@/components/scorm/ScormPanel';
 import { ScormReportPanel } from '@/components/scorm/ScormReportPanel';
 import { ActivityForm } from './ActivityForm';
+import { useContentReview } from './useContentReview';
 import { contentAbilities, ReviewStatusBadge, safeHttpUrl, type ContentAbilities } from './contentDisplay';
 import { LessonMarkdown } from './LessonMarkdown';
 import { ReadingBar, ReadingSteps } from './ReadingNav';
@@ -96,6 +97,8 @@ function LessonContent({ courseId, activityId, user, studentView }: { courseId: 
   const [qualitySignal, setQualitySignal] = useState(0);
   // Counts changes to a quiz's questions, so the review card drops a message about the previous questions (AP-QA-02).
   const [questionsVersion, setQuestionsVersion] = useState(0);
+  // Content waiting for a second person cannot change; without a review nothing waits (AP-REBUILD-01).
+  const reviewOn = useContentReview(state.status === 'ready' && state.activity.review !== null);
   // Counts the times a package was played, which can complete the activity (AP-SCORM-02).
   const [played, setPlayed] = useState(0);
 
@@ -166,6 +169,7 @@ function LessonContent({ courseId, activityId, user, studentView }: { courseId: 
   if (!activity || (preview && !activity.isVisible)) {
     return <EmptyState titleAs="h1" title={v.notAvailableTitle} description={t.courseHome.previewHidden} action={backLink} />;
   }
+  const underReview = reviewOn !== false && activity.review?.status === 'submitted';
   const isQuiz = activity.type === 'quiz';
   const isScorm = activity.type === 'scorm';
   const home = `/courses/${course.id}${preview ? '?view=student' : ''}`;
@@ -236,7 +240,7 @@ function LessonContent({ courseId, activityId, user, studentView }: { courseId: 
           }}
         />
       ) : null}
-      {isScorm && !preview && abilities.edit && activity.review && activity.review.status !== 'submitted' ? (
+      {isScorm && !preview && abilities.edit && activity.review && !underReview ? (
         <ScormReplacePanel courseId={courseId} activityId={activity.id} onReplaced={(updated) => setState({ status: 'ready', course, activity: updated })} />
       ) : null}
       {isScorm && !preview && abilities.viewResults ? <ScormReportPanel courseId={courseId} activityId={activity.id} canRelease={abilities.release} /> : null}
@@ -245,7 +249,7 @@ function LessonContent({ courseId, activityId, user, studentView }: { courseId: 
         <QuizQuestionsPanel
           courseId={courseId}
           quizId={activity.id}
-          canEdit={abilities.edit && activity.review.status !== 'submitted'}
+          canEdit={abilities.edit && !underReview}
           hasLiveVersion={activity.liveVersion !== null}
           onChanged={() => {
             setQuestionsVersion((n) => n + 1);
@@ -305,7 +309,10 @@ function LessonCompletion({ courseId, activity, onChanged }: { courseId: string;
   );
 }
 
-/** Review status, comments and actions for course staff. The API enforces every action. */
+/**
+ * Publishing for course staff or, while content review is on, the review's status, comments and actions. The API enforces
+ * every action.
+ */
 function StaffPanel({
   courseId,
   activity,
@@ -327,9 +334,14 @@ function StaffPanel({
   const review = activity.review!;
   const { t } = useLocale();
   const r = t.content.review;
+  const p = t.publishing.panel;
+  const reviewOn = useContentReview();
+  /** AP-REBUILD-01: no second person; whoever may edit the content publishes it. */
+  const direct = reviewOn === false;
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState('');
   const [commentError, setCommentError] = useLocalizedState<string | null>(null);
+  const [savedOnly, setSavedOnly] = useLocalizedState<string | null>(null);
   const { run, pending, result, clearResult } = useCsrfAction();
   // A message about the previous questions (e.g. "add at least one question") no longer describes the quiz once its
   // questions change (TC-20). Submitting again shows the current answer; the API's rules are unchanged.
@@ -339,22 +351,11 @@ function StaffPanel({
 
   const status = review.status;
   // Documents change through upload (and the main study document choice in DocumentPanel), not the text editor.
-  const canEdit = abilities.edit && status !== 'submitted' && activity.type !== 'file';
-  const canSubmit = abilities.edit && (status === 'draft' || status === 'returned');
-  const canReview = abilities.review && status === 'submitted';
+  const canEdit = abilities.edit && (direct || status !== 'submitted') && activity.type !== 'file';
+  const canPublish = direct && abilities.edit && status !== 'approved';
+  const canSubmit = reviewOn === true && abilities.edit && (status === 'draft' || status === 'returned');
+  const canReview = reviewOn === true && abilities.review && status === 'submitted';
   const ownSubmission = review.submittedByUserId === user.id;
-
-  const save = async (content: ActivityUpdate) => {
-    const updated = await run(
-      (csrf) => api.updateActivity(courseId, activity.id, content, csrf),
-      (saved) => (saved.liveVersion ? r.revisionSaved : r.changesSaved),
-    );
-    if (updated) {
-      setEditing(false);
-      onChanged(updated);
-    }
-    return updated !== null;
-  };
 
   /** A refusal for blocking quality findings also runs the activity's quality check, so the issues are listed. */
   const showingQualityIssues =
@@ -367,6 +368,32 @@ function StaffPanel({
         throw error;
       }
     };
+
+  /** Saves the working copy and, when asked, publishes it; what was saved stays saved when it cannot be published. */
+  const save = async (content: ActivityUpdate, publish: boolean) => {
+    setSavedOnly(null);
+    const stored: { activity: Activity | null } = { activity: null };
+    const updated = await run(
+      showingQualityIssues(async (csrf) => {
+        const saved = await api.updateActivity(courseId, activity.id, content, csrf);
+        stored.activity = saved;
+        return publish ? api.publishActivity(courseId, activity.id, csrf) : saved;
+      }),
+      (saved) => (publish ? p.published : direct ? p.changesSaved : saved.liveVersion ? r.revisionSaved : r.changesSaved),
+    );
+    const latest = updated ?? stored.activity;
+    if (!latest) return false;
+    if (!updated) setSavedOnly((m) => m.publishing.panel.changesNotPublished);
+    setEditing(false);
+    onChanged(latest);
+    return true;
+  };
+
+  const publish = async () => {
+    setSavedOnly(null);
+    const updated = await run(showingQualityIssues((csrf) => api.publishActivity(courseId, activity.id, csrf)), () => p.published);
+    if (updated) onChanged(updated);
+  };
 
   const submit = async () => {
     const updated = await run(showingQualityIssues((csrf) => api.submitActivity(courseId, activity.id, csrf)), () => r.submitted);
@@ -393,13 +420,20 @@ function StaffPanel({
   return (
     <Card as="section" aria-labelledby="review-heading" className="space-y-4">
       <h2 id="review-heading" className="text-lg font-semibold text-brand-600">
-        {r.heading}
+        {direct ? p.heading : r.heading}
       </h2>
-      {status === 'returned' && review.comment ? <Alert tone="error">{r.returnedFor(review.comment)}</Alert> : null}
-      {status !== 'returned' && review.comment ? <Alert tone="info">{r.reviewerComment(review.comment)}</Alert> : null}
-      {activity.liveVersion && status !== 'approved' ? <Alert tone="info">{r.liveVersionNote(activity.liveVersion.title)}</Alert> : null}
-      {!activity.liveVersion ? <p className="text-sm text-slate-600">{r.notVisible}</p> : null}
-      {status === 'approved' ? <p className="text-sm text-slate-600">{r.liveNow}</p> : null}
+      {direct ? (
+        <p className="text-sm text-slate-600">{status === 'approved' ? p.liveNow : activity.liveVersion ? p.liveVersionNote(activity.liveVersion.title) : p.notVisible}</p>
+      ) : reviewOn ? (
+        <>
+          {status === 'returned' && review.comment ? <Alert tone="error">{r.returnedFor(review.comment)}</Alert> : null}
+          {status !== 'returned' && review.comment ? <Alert tone="info">{r.reviewerComment(review.comment)}</Alert> : null}
+          {activity.liveVersion && status !== 'approved' ? <Alert tone="info">{r.liveVersionNote(activity.liveVersion.title)}</Alert> : null}
+          {!activity.liveVersion ? <p className="text-sm text-slate-600">{r.notVisible}</p> : null}
+          {status === 'approved' ? <p className="text-sm text-slate-600">{r.liveNow}</p> : null}
+        </>
+      ) : null}
+      {savedOnly ? <p className="text-sm font-medium text-slate-800">{savedOnly}</p> : null}
       {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
 
       {editing && 'gradingMethod' in activity.content ? (
@@ -408,7 +442,7 @@ function StaffPanel({
           gradingMethod={activity.content.gradingMethod}
           submitLabel={status === 'approved' ? r.saveRevision : r.saveChanges}
           pending={pending}
-          onSave={save}
+          onSave={(content) => save(content, false)}
           onCancel={() => setEditing(false)}
         />
       ) : editing ? (
@@ -416,14 +450,20 @@ function StaffPanel({
           idPrefix="edit"
           initial={activity}
           fixedType={activity.type}
-          submitLabel={status === 'approved' ? r.saveRevision : r.saveChanges}
+          submitLabel={direct ? p.saveOnly : status === 'approved' ? r.saveRevision : r.saveChanges}
+          publishLabel={direct ? p.saveAndPublish : undefined}
           pending={pending}
-          onSubmit={({ type: _type, ...content }: ActivityCreate) => save(content)}
+          onSubmit={({ type: _type, ...content }: ActivityCreate, publishNow) => save(content, publishNow)}
           onCancel={() => setEditing(false)}
           onRubricApplied={onChanged}
         />
       ) : (
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-3 empty:hidden">
+          {canPublish ? (
+            <Button onClick={() => void publish()} disabled={pending}>
+              {p.publish}
+            </Button>
+          ) : null}
           {canEdit ? (
             <Button variant="secondary" onClick={() => setEditing(true)} disabled={pending}>
               {r.edit}
@@ -471,8 +511,8 @@ function StaffPanel({
           </div>
         </div>
       ) : null}
-      {status === 'submitted' && !abilities.review ? <Badge tone="brand">{r.waiting}</Badge> : null}
-      {status === 'submitted' && ownSubmission ? <WhoCanApprove courseId={courseId} /> : null}
+      {reviewOn && status === 'submitted' && !abilities.review ? <Badge tone="brand">{r.waiting}</Badge> : null}
+      {reviewOn && status === 'submitted' && ownSubmission ? <WhoCanApprove courseId={courseId} /> : null}
     </Card>
   );
 }

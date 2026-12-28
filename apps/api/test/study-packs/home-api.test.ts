@@ -19,6 +19,7 @@ import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
 import { activities, studyPacks, userCredentials, users } from '../../src/db/schema/index.js';
 import type { StudyPack } from '../../src/study-packs/types.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { multipartBody } from '../helpers/documents.js';
 import { syntheticHandbook } from '../helpers/study-pack-fixtures.js';
@@ -97,6 +98,7 @@ describe('study pack home, insights and mock settings API (PostgreSQL)', { skip:
   before(async () => {
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-study-home-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     for (const email of [EMAILS.classmate, EMAILS.outsider]) {
       const [user] = await database.db.insert(users).values({ email, givenName: 'Test', familyName: 'Person' }).returning();

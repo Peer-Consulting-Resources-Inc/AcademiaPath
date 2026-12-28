@@ -21,7 +21,6 @@ const en = {
   },
   // Course page: adding a package
   add: {
-    button: 'Add SCORM package',
     heading: (section: string) => `Add a SCORM package to “${section}”`,
     title: 'Title (optional)',
     titleHint: 'If you leave it empty, the package’s own title is used.',
@@ -49,7 +48,7 @@ const en = {
   },
   replace: {
     heading: 'Package file',
-    intro: 'A new version goes through review like any other change. Students who already started begin a new attempt once it is approved.',
+    intro: 'Students keep the current version until the new one is published; those who already started then begin a new attempt.',
     submit: 'Upload a new version',
     done: 'The new version was saved.',
   },
@@ -135,7 +134,6 @@ const es: ScormPlaybackMessages = {
     updatedAt: (when) => `Último cambio: ${when}.`,
   },
   add: {
-    button: 'Agregar paquete SCORM',
     heading: (section) => `Agregar un paquete SCORM a «${section}»`,
     title: 'Título (opcional)',
     titleHint: 'Si lo dejas vacío, se usa el título del propio paquete.',
@@ -162,7 +160,7 @@ const es: ScormPlaybackMessages = {
   },
   replace: {
     heading: 'Archivo del paquete',
-    intro: 'Una versión nueva pasa por revisión como cualquier otro cambio. Quienes ya empezaron inician un intento nuevo cuando se aprueba.',
+    intro: 'Los estudiantes siguen con la versión actual hasta que se publica la nueva; quienes ya empezaron inician entonces un intento nuevo.',
     submit: 'Subir una versión nueva',
     done: 'La versión nueva se guardó.',
   },

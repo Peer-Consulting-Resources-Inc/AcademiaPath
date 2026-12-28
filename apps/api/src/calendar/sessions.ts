@@ -10,7 +10,7 @@ import { canInCourse, type CourseAccess } from '../auth/authorization.js';
 import type { Database } from '../db/client.js';
 import { activities, calendarEventMeetSpaces, calendarEventPlatforms, calendarEvents, calendarEventTeamsMeetings, calendarEventUnits, sections, teachingSessionModeEnum } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
-import { hostsOf } from '../integrations/live-class/accounts.js';
+import { hostsOf, teamsHostEmails } from '../integrations/live-class/accounts.js';
 import { lockedSectionIds } from '../progress/model.js';
 import { offeredActivity } from '../scorm/switch.js';
 import { recordingsOf, recordingsVisible, type RecordingView } from './recordings.js';
@@ -33,6 +33,8 @@ export type SessionView = {
   platform: 'google_meet' | 'microsoft_teams' | 'zoom' | 'other' | null;
   /** AP-MEET-04: the account that hosted its meeting was disconnected: nothing is updated or imported (staff only). */
   linkOnly: boolean;
+  /** AP-REBUILD-01: the Teams account that organizes the meeting, who has to sign in to start it as host (staff only). */
+  hostEmail: string | null;
 };
 /** What one viewer may see in one course (derived from their course permissions). */
 export type SessionViewer = { hiddenUnits: boolean; unapprovedActivities: boolean; lockedSections: Set<string>; anyJoinUrl: boolean; anyRecordings: boolean };
@@ -167,6 +169,8 @@ export async function sessionViews(reader: Reader, rows: readonly EventRecord[],
     ),
   );
   const hosts = await hostsOf(reader, sessions.map((row) => row.id));
+  const staffView = sessions.filter((row) => teamsMeetings.has(row.id) && viewerFor(row.courseId!).anyJoinUrl);
+  const hostEmails = await teamsHostEmails(reader, staffView.map((row) => row.id));
   for (const row of sessions) {
     const viewer = viewerFor(row.courseId!);
     const activity = row.sessionActivityId ? activityById.get(row.sessionActivityId) : undefined;
@@ -185,11 +189,12 @@ export async function sessionViews(reader: Reader, rows: readonly EventRecord[],
       joinUrl: viewer.anyJoinUrl || row.status === 'published' ? row.joinUrl : null,
       units: units.filter((unit) => unit.eventId === row.id && (viewer.hiddenUnits || unit.visible)).map((unit) => ({ id: unit.id, title: unit.title })),
       activity: shownActivity,
-      recordings: recordingsVisible(viewer.anyRecordings, row.status) ? (recordings.get(row.id) ?? []) : [],
+      recordings: recordingsVisible(viewer.anyRecordings, row.status) ? (recordings.get(row.id) ?? []).filter((recording) => viewer.anyRecordings || recording.visibleToStudents) : [],
       googleMeet: meetSpaces.has(row.id),
       teamsMeeting: teamsMeetings.has(row.id),
       platform: platforms.get(row.id) ?? null,
       linkOnly: viewer.anyJoinUrl && hosts.get(row.id)?.kind === 'link_only',
+      hostEmail: viewer.anyJoinUrl ? (hostEmails.get(row.id) ?? null) : null,
     });
   }
   return result;

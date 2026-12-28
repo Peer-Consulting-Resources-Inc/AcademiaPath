@@ -46,6 +46,7 @@ export function ActivityForm({
   initial,
   fixedType,
   submitLabel,
+  publishLabel,
   pending,
   onSubmit,
   onCancel,
@@ -61,11 +62,13 @@ export function ActivityForm({
   onRubricApplied?: (activity: Activity) => void;
   /** Resource folders of the section (creating lessons and links only; organization is not reviewed content). */
   folders?: Array<{ id: string; title: string }>;
-  /** Set when editing: the type cannot change. */
+  /** Set when the type was chosen before the form opened, or when editing (it cannot change). */
   fixedType?: ActivityType;
   submitLabel: string;
+  /** AP-REBUILD-01: offers saving and publishing in one step, as the first button. */
+  publishLabel?: string;
   pending: boolean;
-  onSubmit: (value: ActivityCreate) => Promise<boolean>;
+  onSubmit: (value: ActivityCreate, publish: boolean) => Promise<boolean>;
   onCancel?: () => void;
 }) {
   const { t } = useLocale();
@@ -175,7 +178,9 @@ export function ActivityForm({
           : { type: 'link', title: title.trim(), url: url.trim(), kind, ...(description.trim() ? { description: description.trim() } : {}) };
     // A folder is chosen only when creating a lesson or link (the update endpoint takes content only).
     const placed = !initial && folderId && (value.type === 'page' || value.type === 'link') ? { ...value, folderId } : value;
-    const saved = await onSubmit(placed);
+    // The button that sent the form decides (Enter uses the first one).
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const saved = await onSubmit(placed, publishLabel !== undefined && submitter?.getAttribute('value') === 'publish');
     if (saved && !initial) {
       setTitle('');
       setBody('');
@@ -383,8 +388,13 @@ export function ActivityForm({
         />
       ) : null}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={pending}>
-          {pending ? f.saving : submitLabel}
+        {publishLabel ? (
+          <Button type="submit" value="publish" disabled={pending}>
+            {pending ? f.saving : publishLabel}
+          </Button>
+        ) : null}
+        <Button type="submit" variant={publishLabel ? 'secondary' : 'primary'} disabled={pending}>
+          {pending && !publishLabel ? f.saving : submitLabel}
         </Button>
         {onCancel ? (
           <Button variant="secondary" onClick={onCancel} disabled={pending}>

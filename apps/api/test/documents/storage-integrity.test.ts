@@ -19,6 +19,7 @@ import { userCredentials, users } from '../../src/db/schema/index.js';
 import { isMountPoint } from '../../src/documents/mounts.js';
 import { acceptsUploads, checkStorageReadiness } from '../../src/documents/readiness.js';
 import { LocalDocumentStorage, type DocumentStorage } from '../../src/documents/storage.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { makePdf, multipartBody } from '../helpers/documents.js';
 
@@ -184,6 +185,7 @@ describe('storage integrity API and read-only audit (PostgreSQL)', { skip: testS
     root = await mkdtemp(join(tmpdir(), 'ap-integrity-'));
     storageDir = join(root, 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     const [outsider] = await database.db.insert(users).values({ email: 'outsider@academiapath.example', givenName: 'Test', familyName: 'Outsider' }).returning();
     await database.db.insert(userCredentials).values({ userId: outsider!.id, passwordHash: await hashPassword(PASSWORD) });

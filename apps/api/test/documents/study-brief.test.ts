@@ -21,6 +21,7 @@ import type { DocumentSegment } from '../../src/db/schema/index.js';
 import { userCredentials, users } from '../../src/db/schema/index.js';
 import { BRIEF_LIMITS, buildStudyBrief, headingLike, type BriefInput, type StudyBrief } from '../../src/documents/brief.js';
 import { mockSummaryProvider } from '../../src/documents/summary.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { makeDocx, makePdf, makePptx, multipartBody } from '../helpers/documents.js';
 
@@ -395,6 +396,7 @@ describe('study brief API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
     }
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-brief-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     const passwordHash = await hashPassword(PASSWORD);
     for (const person of ['student2', 'otherInstructor'] as const) {

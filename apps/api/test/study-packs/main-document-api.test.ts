@@ -25,6 +25,7 @@ import { buildInWorker, type BuildOutcome } from '../../src/study-packs/build.js
 import { assignMainDocuments, CURRENT_GENERATOR_VERSION } from '../../src/study-packs/main-document.js';
 import { STUDY_PACK_BATCH_MAX } from '../../src/routes/study-pack-admin.js';
 import type { StudyPackInput } from '../../src/study-packs/types.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { makePdf, multipartBody } from '../helpers/documents.js';
 import { syntheticHandbook } from '../helpers/study-pack-fixtures.js';
@@ -109,6 +110,7 @@ describe('AP-STUDY-07A main study documents and Administration › Study packs (
   before(async () => {
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-study-main-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     const [outsider] = await database.db.insert(users).values({ email: EMAILS.outsider, givenName: 'Test', familyName: 'Outsider' }).returning();
     await database.db.insert(userCredentials).values({ userId: outsider!.id, passwordHash: await hashPassword(PASSWORD) });

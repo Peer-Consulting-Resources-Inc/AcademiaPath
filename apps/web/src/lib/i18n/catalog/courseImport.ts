@@ -57,13 +57,13 @@ const en = {
   codeHint: 'Letters, digits, dots, dashes or underscores; it must be unused in the chosen term.',
   courseTitle: 'Course title',
   contentVersion: 'Content to import',
-  approvedVersion: 'Approved version (what students saw), or the draft when never approved',
+  approvedVersion: 'Published version (what students saw), or the draft when never published',
   workingVersion: 'Authors’ latest working copy',
   dueDate: 'Due date for every imported assignment',
   dueDateHint: 'Dates in the package belong to the source term, so they are not reused. You can change each assignment later.',
   acknowledge: (n: number) =>
     n === 1 ? 'Import the course without the 1 activity listed under “Not imported”.' : `Import the course without the ${n} activities listed under “Not imported”.`,
-  draftNotice: 'The new course is a draft and every activity is a draft: nothing is visible to students until the content is reviewed and the course is published.',
+  draftNotice: 'The new course is a draft and every activity is a draft: nothing is visible to students until the content and the course are published.',
   confirm: 'Import as a new course',
   importing: 'Importing…',
   chooseAnother: 'Choose another file',
@@ -80,7 +80,7 @@ const en = {
   created: (units: number, activities: number, questions: number) =>
     `${units === 1 ? '1 unit' : `${units} units`}, ${activities === 1 ? '1 activity' : `${activities} activities`} and ${questions === 1 ? '1 quiz question' : `${questions} quiz questions`} were created as drafts.`,
   skippedSummary: (n: number) => (n === 1 ? '1 activity was not imported:' : `${n} activities were not imported:`),
-  nextSteps: 'Next: enroll the course staff, review the content and publish the course when it is ready.',
+  nextSteps: 'Next: enroll the course staff, check and publish the content, and publish the course when it is ready.',
   openCourse: 'Open the new course',
   importAnother: 'Import another course',
   // Course archive (.zip) preview (AP-038C2D): the archive is checked by the API; nothing is imported yet.
@@ -297,7 +297,7 @@ const es: CourseImportMessages = {
   codeHint: 'Letras, dígitos, puntos, guiones o guiones bajos; no debe estar en uso en el periodo elegido.',
   courseTitle: 'Título del curso',
   contentVersion: 'Contenido que se importa',
-  approvedVersion: 'Versión aprobada (la que vieron los estudiantes), o el borrador si nunca se aprobó',
+  approvedVersion: 'Versión publicada (la que vieron los estudiantes), o el borrador si nunca se publicó',
   workingVersion: 'Última copia de trabajo de los autores',
   dueDate: 'Fecha de entrega de todas las tareas importadas',
   dueDateHint: 'Las fechas del paquete pertenecen al periodo de origen, así que no se reutilizan. Puedes cambiar cada tarea después.',

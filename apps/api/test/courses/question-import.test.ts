@@ -47,7 +47,7 @@ describe('AP-QUIZ-02 question import from text (PostgreSQL)', { skip: testServer
   });
 
   before(async () => {
-    w = await createWorld();
+    w = await createWorld({ contentReview: true });
     ids.draft = (await w.createActivity('A', { type: 'quiz', title: 'Importado', attemptLimit: 3 })).id;
     ids.published = (await w.quiz('A', 'Publicado', { approved: true })).id;
     ids.authz = (await w.createActivity('A', { type: 'quiz', title: 'Permisos', attemptLimit: 3 })).id;

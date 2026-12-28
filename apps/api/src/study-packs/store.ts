@@ -80,6 +80,32 @@ export async function insertRevision(
   return row;
 }
 
+/**
+ * AP-REBUILD-01: a draft copy of a published revision, so staff can change it while students keep the published one.
+ * The caller holds the activity's lock and has superseded any working revision.
+ */
+export async function draftFromLive(tx: Executor, live: StudyPackRow, userId: string): Promise<StudyPackRow> {
+  const [{ last } = { last: null }] = await tx.select({ last: max(studyPacks.revision) }).from(studyPacks).where(eq(studyPacks.activityId, live.activityId));
+  const [row] = await tx
+    .insert(studyPacks)
+    .values({
+      activityId: live.activityId,
+      documentId: live.documentId,
+      revision: (last ?? 0) + 1,
+      status: 'draft',
+      generator: live.generator,
+      generatorVersion: live.generatorVersion,
+      pack: live.pack,
+      restoredPages: live.restoredPages,
+      buildMs: live.buildMs,
+      packBytes: live.packBytes,
+      createdByUserId: userId,
+    })
+    .returning();
+  if (!row) throw new Error('Study pack draft was not stored');
+  return row;
+}
+
 /** Audit data of a build: metadata and counts only, never document text. */
 export function buildAudit(row: StudyPackRow) {
   const stats = row.pack?.stats;

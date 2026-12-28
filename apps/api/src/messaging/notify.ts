@@ -182,7 +182,7 @@ export function visibleTo(userId: string, at: Date): SQL {
                      AND fp.hidden_at IS NULL AND fpp.hidden_at IS NULL))))
         AND (${notifications.type} <> 'recording_available'
              OR EXISTS (SELECT 1 FROM ${sessionRecordings} sr JOIN ${calendarEvents} ce ON ce.id = sr.event_id
-                        WHERE sr.id = ${notifications.entityId} AND sr.course_id = c.id AND ce.status = 'published'))
+                        WHERE sr.id = ${notifications.entityId} AND sr.course_id = c.id AND ce.status = 'published' AND sr.visible_to_students))
         AND (${notifications.type} <> 'live_class'
              OR EXISTS (SELECT 1 FROM ${calendarEvents} ce WHERE ce.id = ${notifications.entityId} AND ce.course_id = c.id AND ce.status IN ('published', 'cancelled')))
     ))`,

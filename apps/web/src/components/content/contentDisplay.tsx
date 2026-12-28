@@ -3,6 +3,10 @@
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import type { CourseRole, CurrentUser, ReviewStatus } from '@/lib/api/types';
+import { useContentReview } from './useContentReview';
+
+/** `studentView`: the staff preview, which stays in the student's view from page to page (AP-PROG-02). */
+export const lessonHref = (courseId: string, activityId: string, studentView = false) => `/courses/${courseId}/activities/${activityId}${studentView ? '?view=student' : ''}`;
 
 const STAFF_ROLES: CourseRole[] = ['design_team', 'instructor', 'non_editing_instructor'];
 const EDITOR_ROLES: CourseRole[] = ['design_team', 'instructor'];
@@ -55,12 +59,14 @@ export type ContentAbilities = ReturnType<typeof contentAbilities>;
 
 const STATUS_TONES: Record<ReviewStatus, BadgeTone> = { draft: 'neutral', submitted: 'brand', approved: 'success', returned: 'warning' };
 
+/** What stands between an activity and its students: the review's status or, while review is off, whether it is published. */
 export function ReviewStatusBadge({ status }: { status: ReviewStatus }) {
   const { t } = useLocale();
+  const reviewOn = useContentReview() === true;
   return (
-    <Badge tone={STATUS_TONES[status]}>
-      <span className="sr-only">{t.content.reviewStatusLabel}: </span>
-      {t.content.reviewStatus[status]}
+    <Badge tone={!reviewOn && status === 'returned' ? 'neutral' : STATUS_TONES[status]}>
+      <span className="sr-only">{reviewOn ? t.content.reviewStatusLabel : t.publishing.statusLabel}: </span>
+      {(reviewOn ? t.content.reviewStatus : t.publishing.status)[status]}
     </Badge>
   );
 }

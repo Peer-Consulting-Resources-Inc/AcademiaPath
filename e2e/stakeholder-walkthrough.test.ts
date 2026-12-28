@@ -16,7 +16,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
-import { API, apiGet, apiWrite, BASE, context, EMAIL, launch, leaks, MESSAGES, session, settle, type Locale, type Role } from './support.ts';
+import { addContent, API, apiGet, apiWrite, BASE, context, EMAIL, launch, leaks, MESSAGES, session, settle, withContentReview, type Locale, type Role } from './support.ts';
 
 const EN = MESSAGES.en;
 const JOIN = 'https://meet.example.edu/demo-walkthrough';
@@ -74,6 +74,7 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
   return parts.join(' ');
 }
 
+withContentReview();
 before(async () => {
   browser = await launch();
   // AP-PROG-01: the walkthrough issues a certificate, so its offering belongs to a certification program.
@@ -155,7 +156,7 @@ describe('stakeholder walkthrough (AP-DEMO-01)', () => {
   it('2. instructor: authors a lesson, checks quality and submits it for review', async () => {
     const page = await open('en', 'instructor', courseUrl());
     const unit = page.locator(`#section-${ids.unit1}`);
-    await unit.getByRole('button', { name: EN.content.section.addContent }).click();
+    await addContent(unit, 'page');
     await page.locator(`#new-${ids.unit1}-title`).fill('Kick-off reading');
     await page.locator(`#new-${ids.unit1}-body`).fill('Projects deliver value in short cycles. Each session reviews progress, risks and the next steps of the plan.');
     await unit.getByRole('button', { name: EN.content.section.saveDraft }).click();
@@ -311,15 +312,15 @@ describe('stakeholder walkthrough (AP-DEMO-01)', () => {
     await practice.getByText(/^Correct! That is exactly what the material says:/).waitFor();
     assert.match(await turns.first().innerText(), /no generative AI model is used/, 'the tutor says what it is');
 
-    // AP-STUDY-07A: the brief page still works (no longer linked from the document page); its locations open the
-    // document, which shows students its file, never the extracted text.
+    // AP-STUDY-07A: the brief page still works (no longer linked from the document page); its locations open that page in
+    // the document's study content (published with the document, AP-REBUILD-01), never the extracted text.
     const b = EN.documents.brief;
     await page.goto(`${BASE}/courses/${ids.itil}/activities/${ids.itilDoc}/brief`);
     await settle(page);
     await page.getByText(b.badge, { exact: true }).waitFor();
     await page.getByRole('link', { name: b.openLocation('page 1') }).first().click();
-    await page.waitForURL(new RegExp(`/activities/${ids.itilDoc}#segment-0$`));
-    await page.getByTestId('document-file').waitFor();
+    await page.waitForURL(new RegExp(`/activities/${ids.itilDoc}/study\\?section=`));
+    await page.getByTestId('reader-section').waitFor();
     assert.equal(await page.locator('#segment-0').count(), 0);
     assert.deepEqual(await leaks(page, 'en'), []);
     await close(page);

@@ -19,6 +19,7 @@ import { seedDemo, type DemoReport } from '../../scripts/seed-demo.js';
 import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
 import { QUALITY_CODES, severityOf } from '../../src/quality/rules.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { makePdf, multipartBody } from '../helpers/documents.js';
 
@@ -98,6 +99,7 @@ describe('content quality checks (PostgreSQL, demo dataset)', { skip: testServer
 
   before(async () => {
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     root = await mkdtemp(join(tmpdir(), 'ap-quality-'));
     const env = { NODE_ENV: 'test', APP_ORIGINS: ORIGIN, DOCUMENT_STORAGE_DIR: join(root, 'store') };
     report = await seedDemo(database.db, { password: PASSWORD, env, uploadFilesDir: null });

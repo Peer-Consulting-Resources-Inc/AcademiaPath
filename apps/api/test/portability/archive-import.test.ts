@@ -40,6 +40,7 @@ import { mockSummaryProvider } from '../../src/documents/summary.js';
 import { ArchiveImportError, importCourseArchive, type ArchiveImportDeps, type ArchiveImportProblem } from '../../src/portability/archive-import.js';
 import { packageContentHash, type CoursePackage } from '../../src/portability/course-package.js';
 import { futureDate } from '../helpers/dates.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { makeDocx, makePdf, makePptx, multipartBody } from '../helpers/documents.js';
 import { buildZip, type ZipSpec } from '../helpers/scorm.js';
@@ -122,6 +123,7 @@ describe('course archive import engine (PostgreSQL)', { skip: testServerUrl ? fa
   before(async () => {
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-archive-import-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     const local = new LocalDocumentStorage(storageDir);
     const storage = {

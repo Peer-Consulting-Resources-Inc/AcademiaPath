@@ -10,6 +10,8 @@ const en = {
   library: {
     heading: 'Document library',
     staffIntro:
+      'PDF, Word and PowerPoint documents. Each section’s main study document builds the study pack students read (made by fixed rules, no generative AI); other documents are materials students open or download. Students see a document once it is published.',
+    staffIntroReview:
       'PDF, Word and PowerPoint documents. Each section’s main study document builds the study pack students read (made by fixed rules, no generative AI); other documents are materials students open or download. Students see a document only after it is approved.',
     listLabel: 'Documents',
     empty: 'No documents yet.',
@@ -33,6 +35,7 @@ const en = {
     uploadedDraft: (title: string) => `“${title}” was uploaded as a draft.`,
     extracted: (segments: string, main: boolean) =>
       main ? `Text extracted from ${segments}; the study pack draft was built.` : `Text extracted from ${segments}. It is a material: students open or download the file.`,
+    extractedPublished: (segments: string) => `Text extracted from ${segments}; its study pack was built and published.`,
     noText: 'No selectable text was found, so no study pack can be built from it.',
     openDocument: 'Open the document',
     mainStudyDocument: 'Main study document for this section (builds the study pack)',
@@ -76,7 +79,7 @@ const en = {
     copied: 'Study brief copied.',
     copyFailed: 'The brief could not be copied. Select the text and copy it instead.',
     versionWorking: 'Working copy (staff view)',
-    versionApproved: 'Approved version',
+    versionApproved: 'Published version',
     complete: 'Covers all of the document’s extracted text.',
     partial: 'Partial brief',
     partialIntro: 'Only part of this document could be used:',
@@ -151,6 +154,8 @@ const es: DocumentMessages = {
   library: {
     heading: 'Biblioteca de documentos',
     staffIntro:
+      'Documentos PDF, Word y PowerPoint. El documento principal de estudio de cada sección crea el paquete de estudio que leen los estudiantes (con reglas fijas, sin IA generativa); los demás documentos son materiales que los estudiantes abren o descargan. Los estudiantes ven un documento cuando se publica.',
+    staffIntroReview:
       'Documentos PDF, Word y PowerPoint. El documento principal de estudio de cada sección crea el paquete de estudio que leen los estudiantes (con reglas fijas, sin IA generativa); los demás documentos son materiales que los estudiantes abren o descargan. Los estudiantes ven un documento solo después de que se aprueba.',
     listLabel: 'Documentos',
     empty: 'Aún no hay documentos.',
@@ -174,6 +179,7 @@ const es: DocumentMessages = {
     uploadedDraft: (title: string) => `«${title}» se subió como borrador.`,
     extracted: (segments: string, main: boolean) =>
       main ? `Texto extraído de ${segments}; se creó el borrador del paquete de estudio.` : `Texto extraído de ${segments}. Es un material: los estudiantes abren o descargan el archivo.`,
+    extractedPublished: (segments: string) => `Texto extraído de ${segments}; se creó y publicó su paquete de estudio.`,
     noText: 'No se encontró texto seleccionable, así que no se puede crear un paquete de estudio con él.',
     openDocument: 'Abrir el documento',
     mainStudyDocument: 'Documento principal de estudio de esta sección (crea el paquete de estudio)',
@@ -216,7 +222,7 @@ const es: DocumentMessages = {
     copied: 'Guía de estudio copiada.',
     copyFailed: 'No se pudo copiar la guía. Selecciona el texto y cópialo.',
     versionWorking: 'Copia de trabajo (vista del personal)',
-    versionApproved: 'Versión aprobada',
+    versionApproved: 'Versión publicada',
     complete: 'Abarca todo el texto extraído del documento.',
     partial: 'Guía parcial',
     partialIntro: 'Solo se pudo usar una parte de este documento:',

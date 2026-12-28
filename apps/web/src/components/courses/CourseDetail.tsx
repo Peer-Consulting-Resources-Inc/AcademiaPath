@@ -2,15 +2,14 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { contentAbilities } from '@/components/content/contentDisplay';
+import { contentAbilities, lessonHref } from '@/components/content/contentDisplay';
+import { useContentReview } from '@/components/content/useContentReview';
 import { useLocale } from '@/components/i18n/LocaleProvider';
-import { lessonHref, SectionActivities } from '@/components/content/SectionActivities';
 import { QualityCheck } from '@/components/quality/QualityCheck';
 import { DocumentLibrary } from '@/components/documents/DocumentLibrary';
 import { RequireAuth } from '@/components/session/RequireAuth';
 import { useSession } from '@/components/session/SessionProvider';
 import { Alert } from '@/components/ui/Alert';
-import { Badge } from '@/components/ui/Badge';
 import { buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -18,7 +17,7 @@ import { Breadcrumbs } from '@/components/ui/PageHeader';
 import { CourseEmblem, HeritageBanner } from '@/components/layout/Heritage';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { Activity, Course, CurrentUser, ResourceFolder, Section, StudyPackInReviewList } from '@/lib/api/types';
+import type { Activity, Course, CurrentUser, ModuleDocumentItem, ResourceFolder, Section, StudyPackInReviewList } from '@/lib/api/types';
 import { LocalizedCourseStatusBadge as CourseStatusBadge } from '@/components/courses/LocalizedCourseStatusBadge';
 import { CourseArchiveButton, CourseExportButton, menuRowClass, type CourseActionTone } from '@/components/courses/CourseExportButton';
 import { CourseActionsMenu } from '@/components/courses/CourseActionsMenu';
@@ -26,7 +25,9 @@ import { SyllabusStructure } from '@/components/syllabus/SyllabusStructure';
 import { CourseContentCopy } from '@/components/courses/CourseContentCopy';
 import { ProgramTypeBadge } from '@/components/courses/ProgramTypeBadge';
 import { CourseHomeAnnouncements } from '@/components/communications/CourseHomeAnnouncements';
+import { CourseSectionCard } from './CourseSectionCard';
 import { ExamFactsCard } from './ExamFactsCard';
+import { ReadyToPublish } from './ReadyToPublish';
 import { StudentCourseHome } from './StudentCourseHome';
 
 /** Upper bound on pages fetched per list (100 items per page). */
@@ -37,13 +38,15 @@ type CourseAction = { key: string; render: (tone: CourseActionTone, first: boole
 
 type ActivitiesBySection = Record<string, Activity[]>;
 type FoldersBySection = Record<string, ResourceFolder[]>;
+/** What fills the sections: read together, and again after every change. */
+type SectionContents = { activities: ActivitiesBySection; folders: FoldersBySection; moduleDocuments: ModuleDocumentItem[] };
 
 type DetailState =
   | { status: 'loading' }
   | { status: 'not-found' }
   | { status: 'error' }
   | { status: 'student'; course: Course }
-  | { status: 'ready'; course: Course; sections: Section[]; activities: ActivitiesBySection; folders: FoldersBySection };
+  | ({ status: 'ready'; course: Course; sections: Section[] } & SectionContents);
 
 async function loadAll<T>(fetchPage: (cursor: string | null) => Promise<{ items: T[]; nextCursor: string | null }>): Promise<T[]> {
   const items: T[] = [];
@@ -69,6 +72,11 @@ async function loadFolders(courseId: string, sections: Section[]): Promise<Folde
   return Object.fromEntries(sections.map((section, index) => [section.id, lists[index] ?? []]));
 }
 
+async function loadContents(courseId: string, sections: Section[]): Promise<SectionContents> {
+  const [activities, folders, moduleDocuments] = await Promise.all([loadActivities(courseId, sections), loadFolders(courseId, sections), api.moduleDocuments(courseId)]);
+  return { activities, folders, moduleDocuments: moduleDocuments.items };
+}
+
 /**
  * The course page. Students get the course home for the course's program type (AP-PROG-02); the course team gets its
  * working page below, and the student's page as a preview (`?view=student`).
@@ -89,8 +97,7 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
       const course = await api.getCourse(courseId);
       if (studentView || !contentAbilities({ systemRole }, course.viewerRole).viewUnapproved) return setState({ status: 'student', course });
       const sections = await loadAll((cursor) => api.listSections(courseId, { limit: 100, cursor }));
-      const [activities, folders] = await Promise.all([loadActivities(courseId, sections), loadFolders(courseId, sections)]);
-      setState({ status: 'ready', course, sections, activities, folders });
+      setState({ status: 'ready', course, sections, ...(await loadContents(courseId, sections)) });
     } catch (error) {
       if (isApiError(error, 401)) handleUnauthorized();
       // The API answers 404 both for missing courses and for courses this user may not access.
@@ -106,8 +113,7 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
   const refreshActivities = useCallback(async () => {
     if (state.status !== 'ready') return;
     try {
-      const [activities, folders] = await Promise.all([loadActivities(courseId, state.sections), loadFolders(courseId, state.sections)]);
-      setState({ ...state, activities, folders });
+      setState({ ...state, ...(await loadContents(courseId, state.sections)) });
     } catch (error) {
       if (isApiError(error, 401)) handleUnauthorized();
     }
@@ -118,8 +124,7 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
     if (state.status !== 'ready') return;
     try {
       const sections = await loadAll((cursor) => api.listSections(courseId, { limit: 100, cursor }));
-      const [activities, folders] = await Promise.all([loadActivities(courseId, sections), loadFolders(courseId, sections)]);
-      setState({ ...state, sections, activities, folders });
+      setState({ ...state, sections, ...(await loadContents(courseId, sections)) });
     } catch (error) {
       if (isApiError(error, 401)) handleUnauthorized();
     }
@@ -127,7 +132,8 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
 
   // AP-STUDY-07B: study packs waiting for review, for reviewers (shown with the content waiting for review).
   const [packsInReview, setPacksInReview] = useState<StudyPackInReviewList['items']>([]);
-  const canReview = state.status === 'ready' && contentAbilities(user, state.course.viewerRole).review;
+  const reviewOn = useContentReview(state.status === 'ready' && contentAbilities(user, state.course.viewerRole).viewUnapproved);
+  const canReview = reviewOn === true && state.status === 'ready' && contentAbilities(user, state.course.viewerRole).review;
   useEffect(() => {
     if (!canReview) return;
     let active = true;
@@ -158,6 +164,20 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
       active = false;
     };
   }, [canEdit, handleUnauthorized]);
+
+  // AP-REBUILD-01: a file dropped next to a section card would otherwise replace this page with the file.
+  useEffect(() => {
+    if (!canEdit) return;
+    const ignore = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+    };
+    window.addEventListener('dragover', ignore);
+    window.addEventListener('drop', ignore);
+    return () => {
+      window.removeEventListener('dragover', ignore);
+      window.removeEventListener('drop', ignore);
+    };
+  }, [canEdit]);
 
   const backLink = (
     <Link href="/dashboard" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
@@ -191,9 +211,9 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
     return <StudentCourseHome course={state.course} staff={abilities.viewUnapproved} tutor={abilities.tutor} tab={tab} />;
   }
 
-  const { course, sections, activities, folders } = state;
+  const { course, sections, activities, folders, moduleDocuments } = state;
   const abilities = contentAbilities(user, course.viewerRole);
-  const waitingForReview = abilities.review
+  const waitingForReview = canReview
     ? sections.flatMap((section) =>
         (activities[section.id] ?? [])
           .filter((activity) => activity.review?.status === 'submitted')
@@ -282,7 +302,10 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
         </div>
       </div>
 
-      {abilities.review ? (
+      {reviewOn === false && abilities.edit ? (
+        <ReadyToPublish courseId={course.id} sections={sections} activities={activities} moduleDocuments={moduleDocuments} onPublished={refreshActivities} />
+      ) : null}
+      {canReview ? (
         <Card as="section" aria-labelledby="review-queue-heading">
           <h2 id="review-queue-heading" className="text-lg font-semibold text-brand-600">
             {t.courses.waitingForReview}
@@ -322,26 +345,18 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
         ) : (
           <ol className="mt-4 space-y-3">
             {sections.map((section, index) => (
-              <Card as="li" key={section.id} id={`section-${section.id}`} className="scroll-mt-24">
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="font-semibold text-slate-900">
-                    <span className="mr-2 text-slate-500">{index + 1}.</span>
-                    {section.title}
-                  </h3>
-                  {section.isVisible ? null : <Badge tone="warning">{t.courses.hiddenFromStudents}</Badge>}
-                </div>
-                {section.summary ? <p className="mt-2 text-sm whitespace-pre-line text-slate-600">{section.summary}</p> : null}
-                <SectionActivities
-                  courseId={course.id}
-                  sectionId={section.id}
-                  sectionTitle={section.title}
-                  items={activities[section.id] ?? []}
-                  folders={folders[section.id] ?? []}
-                  abilities={abilities}
-                  scormAvailable={scormAvailable}
-                  onChanged={refreshActivities}
-                />
-              </Card>
+              <CourseSectionCard
+                key={section.id}
+                section={section}
+                number={index + 1}
+                moduleDocument={moduleDocuments.find((item) => item.sectionId === section.id) ?? null}
+                courseId={course.id}
+                items={activities[section.id] ?? []}
+                folders={folders[section.id] ?? []}
+                abilities={abilities}
+                scormAvailable={scormAvailable}
+                onChanged={refreshActivities}
+              />
             ))}
           </ol>
         )}

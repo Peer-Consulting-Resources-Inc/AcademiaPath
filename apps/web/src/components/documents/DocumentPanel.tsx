@@ -140,6 +140,7 @@ export function DocumentPanel({ courseId, activity, onChanged }: { courseId: str
           courseId={courseId}
           activityId={activity.id}
           segments={document.segments}
+          version={activity.review?.status ?? ''}
           onMainChanged={() => {
             void load();
             onChanged();

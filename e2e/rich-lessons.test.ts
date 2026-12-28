@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { applyMarkdown, changedRange, MARKDOWN_ACTIONS } from '../apps/web/src/components/content/markdownEditing.ts';
-import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
+import { addContent, apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
 
 const TAG = Date.now().toString(36).toUpperCase();
 const TITLE = `Value streams ${TAG}`;
@@ -87,7 +87,7 @@ describe('rich-text lessons (AP-CONTENT-01)', () => {
     const f = t.content.form;
     const page = await open('instructor', 'en', `/courses/${course.courseId}`);
     const unit = page.locator(`#section-${course.sectionId}`);
-    await unit.getByRole('button', { name: t.content.section.addContent }).click();
+    await addContent(unit, 'page');
     const prefix = `#new-${course.sectionId}`;
     await page.locator(`${prefix}-title`).fill(TITLE);
     assert.equal(await page.getByRole('radio', { name: f.formatMarkdown }).isChecked(), true, 'new lessons start as formatted text');
@@ -221,7 +221,7 @@ describe('rich-text lessons (AP-CONTENT-01)', () => {
     const t = MESSAGES.en;
     const f = t.content.form;
     const page = await open('instructor', 'en', `/courses/${course.courseId}`);
-    await page.locator(`#section-${course.sectionId}`).getByRole('button', { name: t.content.section.addContent }).click();
+    await addContent(page.locator(`#section-${course.sectionId}`), 'page');
     const body = page.locator(`#new-${course.sectionId}-body`);
     const toolbar = page.getByRole('toolbar', { name: f.toolbar });
     const select = (start: number, end: number) => body.evaluate((element, range) => (element as HTMLTextAreaElement).setSelectionRange(range[0]!, range[1]!), [start, end]);

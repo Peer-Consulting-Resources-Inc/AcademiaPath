@@ -92,8 +92,8 @@ export async function assignMainDocuments(executor: Pick<Database, 'execute'>, c
 /**
  * Stores a build made outside the transaction as the activity's next revision, if the activity is (still) a main
  * document and `stillWanted` agrees with its current revisions (read under lock). The working draft or failure it
- * replaces is superseded; an approved revision stays live. Audited as `study_pack.built` (first revision) or
- * `study_pack.regenerated`. Returns null when it was not stored.
+ * replaces is superseded; an approved revision stays live unless `publish` puts the new one in its place. Audited as
+ * `study_pack.built` (first revision) or `study_pack.regenerated`. Returns null when it was not stored.
  */
 export async function storeMainBuild(
   tx: Executor,
@@ -106,6 +106,8 @@ export async function storeMainBuild(
     userId: string;
     stillWanted: (working: StudyPackRow | null, live: StudyPackRow | null) => boolean;
     audit?: Record<string, unknown>;
+    /** AP-REBUILD-01: called with a successful build while content review is off (it publishes it). */
+    publish?: (row: StudyPackRow, live: StudyPackRow | null) => Promise<StudyPackRow>;
   },
 ): Promise<StudyPackRow | null> {
   const [activity] = await tx.select({ studyMain: activities.studyMain }).from(activities).where(eq(activities.id, values.activityId)).for('update');
@@ -123,5 +125,5 @@ export async function storeMainBuild(
     before: working ? { revision: working.revision, status: working.status } : null,
     after: { ...buildAudit(row), ...values.audit },
   });
-  return row;
+  return row.status === 'draft' && values.publish ? values.publish(row, live) : row;
 }

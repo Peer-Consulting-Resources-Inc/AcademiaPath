@@ -65,9 +65,11 @@ export async function apiRequest<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | '
 
 /**
  * Same-origin multipart upload (the browser sets the multipart boundary). Like apiRequest, the session
- * cookie is attached by the browser and the CSRF token comes from memory.
+ * cookie is attached by the browser and the CSRF token comes from memory. With `onProgress`, the share of the
+ * request the browser has sent (0–100) is reported; the API still works on the file after 100.
  */
-export async function apiUpload<T>(path: string, form: FormData, csrfToken: string, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
+export async function apiUpload<T>(path: string, form: FormData, csrfToken: string, method: 'POST' | 'PUT' = 'POST', onProgress?: (percent: number) => void): Promise<T> {
+  if (onProgress) return uploadWithProgress<T>(path, form, csrfToken, method, onProgress);
   const response = await fetch(`${API_BASE}${path}`, {
     method,
     headers: { accept: 'application/json', 'x-csrf-token': csrfToken },
@@ -78,4 +80,32 @@ export async function apiUpload<T>(path: string, form: FormData, csrfToken: stri
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, isProblem(data) ? data : null);
   return data as T;
+}
+
+/** `fetch` cannot report how much of an upload was sent, so this one request uses XMLHttpRequest. */
+function uploadWithProgress<T>(path: string, form: FormData, csrfToken: string, method: 'POST' | 'PUT', onProgress: (percent: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open(method, `${API_BASE}${path}`);
+    request.setRequestHeader('accept', 'application/json');
+    request.setRequestHeader('x-csrf-token', csrfToken);
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+    };
+    request.upload.onload = () => onProgress(100);
+    request.onload = () => {
+      let data: unknown = null;
+      try {
+        data = JSON.parse(request.responseText);
+      } catch {
+        // Not JSON: a proxy's own error page.
+      }
+      if (request.status >= 200 && request.status < 300) resolve(data as T);
+      else reject(new ApiError(request.status, isProblem(data) ? data : null));
+    };
+    // The same meaning as a failed `fetch`: no answer arrived.
+    request.onerror = () => reject(new TypeError('The upload was interrupted.'));
+    request.onabort = request.onerror;
+    request.send(form);
+  });
 }

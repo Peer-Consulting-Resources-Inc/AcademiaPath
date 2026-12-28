@@ -71,7 +71,7 @@ describe('AP-TUTOR-02 guided tutor over whole approved documents (PostgreSQL)', 
   const found = (response: Guide, text: string) => quotesOf(response).some((block) => block.text?.includes(text));
 
   before(async () => {
-    w = await createWorld();
+    w = await createWorld({ contentReview: true });
     ids.manual = await upload('instructor', 'A', 'operations-manual.pdf', PAGES, 'Operations manual');
     await w.approve('A', ids.manual);
     ids.mixed = await upload('instructor', 'A', 'manual-bilingue.pdf', MIXED_PAGES, 'Manual bilingüe');

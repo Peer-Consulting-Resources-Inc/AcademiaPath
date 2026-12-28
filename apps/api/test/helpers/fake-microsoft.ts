@@ -10,7 +10,7 @@
  * - Microsoft Graph v1.0 as the signed-in account: GET /me (User.Read); onlineMeetings create, update, delete; the meeting's recordings
  *   (list, get, content: a redirect to a pre-authenticated address, or the bytes, per recording); the account's
  *   OneDrive "Recordings" folder and a file's content (a redirect). Calls need a valid bearer token with the scope.
- *   Meetings keep `lobbyBypassSettings.scope` and `allowedPresenters` (AP-MEET-06); a value Graph does not know is 400.
+ *   Meetings keep `lobbyBypassSettings.scope`, `allowedPresenters` (AP-MEET-06) and `recordAutomatically` (AP-REBUILD-01); a value Graph does not know is 400.
  * - Graph sendMail (AP-MAIL-02): needs Mail.Send (403 ErrorAccessDenied otherwise), sends as the signed-in account and
  *   answers 202 with no body. Nothing is delivered: the message is recorded for tests (`emails`, GET /__fake/emails).
  *
@@ -43,7 +43,7 @@ export type FakeMsEndpoint =
 export type FakeMsEmail = { from: string; to: string[]; bcc: string[]; cc: string[]; subject: string; contentType: string; content: string; saveToSentItems: unknown };
 export type FakeMsFailure = { status: number; body?: unknown } | 'hang';
 type Grant = { redirectUri: string; challenge: string; requested: string[]; scopes: string[]; email: string; mailbox: boolean; oid: string; tid: string; used: boolean };
-type Meeting = { id: string; owner: string; subject: string; startDateTime: string; endDateTime: string; joinWebUrl: string; deleted: boolean; lobbyScope: string; allowedPresenters: string };
+type Meeting = { id: string; owner: string; subject: string; startDateTime: string; endDateTime: string; joinWebUrl: string; deleted: boolean; lobbyScope: string; allowedPresenters: string; recordAutomatically: boolean };
 type Recording = { id: string; meetingId: string; createdDateTime: string; endDateTime: string; content: 'redirect' | 'bytes' };
 type DriveFile = { id: string; owner: string; name: string; createdDateTime: string; mimeType: string };
 
@@ -251,16 +251,19 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     joinWebUrl: meeting.joinWebUrl,
     lobbyBypassSettings: { scope: meeting.lobbyScope, isDialInBypassEnabled: false },
     allowedPresenters: meeting.allowedPresenters,
+    recordAutomatically: meeting.recordAutomatically,
     creationDateTime: now().toISOString(),
     participants: { organizer: { identity: { user: { id: meeting.owner } } } },
   });
   /** The meeting options of a create or update body that are given; null when a value is not one of Graph's. */
-  const optionsOf = (body: Record<string, unknown>): Partial<Pick<Meeting, 'lobbyScope' | 'allowedPresenters'>> | null => {
+  const optionsOf = (body: Record<string, unknown>): Partial<Pick<Meeting, 'lobbyScope' | 'allowedPresenters' | 'recordAutomatically'>> | null => {
     const scope = (body.lobbyBypassSettings as { scope?: unknown } | undefined)?.scope;
     const presenters = body.allowedPresenters;
     if (scope !== undefined && !LOBBY_SCOPES.includes(scope as string)) return null;
     if (presenters !== undefined && !ALLOWED_PRESENTERS.includes(presenters as string)) return null;
-    return { ...(scope !== undefined ? { lobbyScope: scope as string } : {}), ...(presenters !== undefined ? { allowedPresenters: presenters as string } : {}) };
+    const record = body.recordAutomatically;
+    if (record !== undefined && typeof record !== 'boolean') return null;
+    return { ...(scope !== undefined ? { lobbyScope: scope as string } : {}), ...(presenters !== undefined ? { allowedPresenters: presenters as string } : {}), ...(record !== undefined ? { recordAutomatically: record } : {}) };
   };
   const ownMeeting = (id: string, oid: string) => {
     const meeting = meetings.get(id);
@@ -303,6 +306,7 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
           // What a tenant's usual policy gives a meeting created without options.
           lobbyScope: 'organization',
           allowedPresenters: 'everyone',
+          recordAutomatically: false,
           ...given,
         };
         meetings.set(meetingId, meeting);

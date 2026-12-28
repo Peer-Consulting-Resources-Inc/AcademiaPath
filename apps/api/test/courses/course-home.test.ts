@@ -20,6 +20,7 @@ import { loadConfig } from '../../src/config.js';
 import { isFinalTitle, isTackleHeading } from '../../src/course-home/exam-prep.js';
 import { userCredentials, users } from '../../src/db/schema/index.js';
 import type { StudyPack } from '../../src/study-packs/types.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { multipartBody } from '../helpers/documents.js';
 import { syntheticHandbook } from '../helpers/study-pack-fixtures.js';
@@ -163,6 +164,7 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
   before(async () => {
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-course-home-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     const passwordHash = await hashPassword(PASSWORD);
     for (const person of ['classmate', 'outsider'] as const) {

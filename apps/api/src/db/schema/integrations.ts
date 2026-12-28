@@ -101,6 +101,11 @@ export const liveClassSettings = pgTable(
     platform: text('platform').notNull().default('google_meet'),
     teamsLobbyBypass: text('teams_lobby_bypass').notNull().default('everyone'),
     teamsPresenters: text('teams_presenters').notNull().default('organizer'),
+    /** AP-REBUILD-01: whether new meetings record by themselves, per platform (on unless an administrator turns it off). */
+    teamsRecordAutomatically: boolean('teams_record_automatically').notNull().default(true),
+    googleRecordAutomatically: boolean('google_record_automatically').notNull().default(true),
+    /** AP-REBUILD-01: imported recordings reach students by themselves (`automatic`) or once staff publish them. */
+    recordingsVisibility: text('recordings_visibility').notNull().default('automatic'),
     updatedByUserId: uuid('updated_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -109,6 +114,7 @@ export const liveClassSettings = pgTable(
     check('live_class_settings_platform_check', sql`${t.platform} IN ('google_meet', 'microsoft_teams', 'zoom', 'other')`),
     check('live_class_settings_teams_lobby_bypass_check', sql`${t.teamsLobbyBypass} IN ('everyone', 'organization', 'organizer')`),
     check('live_class_settings_teams_presenters_check', sql`${t.teamsPresenters} IN ('organizer', 'everyone')`),
+    check('live_class_settings_recordings_visibility_check', sql`${t.recordingsVisibility} IN ('automatic', 'after_publish')`),
   ],
 );
 

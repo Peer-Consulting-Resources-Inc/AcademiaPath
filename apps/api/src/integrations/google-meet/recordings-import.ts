@@ -19,6 +19,7 @@ import { calendarEventMeetSpaces, calendarEvents, courses, sessionRecordings } f
 import { ApiProblem } from '../../http/errors.js';
 import { listConferenceRecords, listRecordings, type MeetRecording } from './google.js';
 import { accountKey, hostOf, hostsOf, linkOnly, SHARED, type AccountRef } from '../live-class/accounts.js';
+import { recordingsVisibility } from '../live-class/provider.js';
 import { loadMeetAccount, requireMeetConfig, withAccessToken, type MeetContext } from './connection.js';
 
 type EventRecord = typeof calendarEvents.$inferSelect;
@@ -84,6 +85,7 @@ async function store(ctx: MeetContext, eventId: string, space: SpaceRecord, foun
     const [{ n } = { n: 0 }] = await tx.select({ n: count() }).from(sessionRecordings).where(eq(sessionRecordings.eventId, event.id));
     let position = n;
     const at = ctx.now();
+    const visibleToStudents = (await recordingsVisibility(tx)) === 'automatic';
     const inserted: Array<typeof sessionRecordings.$inferSelect> = [];
     for (const recording of found) {
       if (known.has(recording.name)) continue;
@@ -98,6 +100,7 @@ async function store(ctx: MeetContext, eventId: string, space: SpaceRecord, foun
           position,
           createdByUserId: space.createdByUserId,
           sourceName: recording.name,
+          visibleToStudents,
           createdAt: at,
           updatedAt: at,
         })
@@ -111,7 +114,7 @@ async function store(ctx: MeetContext, eventId: string, space: SpaceRecord, foun
         entityType: 'session_recording',
         entityId: row.id,
         before: null,
-        after: { eventId: row.eventId, title: row.title, host: new URL(row.url).hostname, position: row.position, source: 'google_meet' },
+        after: { eventId: row.eventId, title: row.title, host: new URL(row.url).hostname, position: row.position, source: 'google_meet', visibleToStudents },
       });
     }
     if (inserted.length) {

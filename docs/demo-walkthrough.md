@@ -97,7 +97,9 @@ Each published course has:
 - an assignment with a rubric and a due date (4 Dec 2026, 23:59 Lima time)
 - one uploaded synthetic document (PDF or Word) with an approved extractive summary
 
-Content in review states, used to demonstrate review permissions:
+Content in review states, used to demonstrate review permissions. Content review is off by default (AP-REBUILD-01): steps 4,
+14 and 15 need it on (**Course setup → Content review before students see it → Turn review on**). While it is off, submitted
+items are listed as **Ready to publish** and any editor publishes them with one click:
 
 | Course | Item | State |
 | --- | --- | --- |
@@ -171,7 +173,7 @@ Course paths below are relative to http://localhost:3000. The seed prints each c
 - **Course setup** (`/admin/setup`) creates terms, programs, subjects and offerings through the same API.
 
 ### Design team
-**4. Review submitted material.** Sign in as `reviewer@academiapath.example`.
+**4. Review submitted material** (content review on). Sign in as `reviewer@academiapath.example`.
 - The **Dashboard → Content review** panel counts items awaiting review in ITIL 4 Foundation and Introduction to AI.
 - Open ITIL 4 Foundation. Its review queue lists **Change enablement**. Open it and, under **Review decision**, choose **Approve**. **Return with comments** requires a comment.
 - In Project Management, the instructor sees the returned lesson "Earned value basics" with the reviewer's comment ("Returned for changes: …").
@@ -220,10 +222,10 @@ Release publishes the current grades of every graded student for that activity. 
 - Choose a section, for example Module 3, and the file `~/.academiapath/demo-files/itil-continual-improvement.pdf`. For Project Management, use `pm-stakeholder-map.docx`.
 - The API checks the file, extracts its text and creates an extractive summary (labelled "Extractive summary — no generative AI") that quotes the document with page references.
 - **Refresh summary** creates a new summary revision.
-- Choose **Submit for review**.
+- Choose **Submit for review** (content review on) or **Publish**.
 
 ### Design team
-**15. Approve the new content.** As `reviewer@`, open the uploaded document (or the "Change enablement" lesson, if not approved in step 4) and choose **Approve**.
+**15. Approve the new content** (content review on). As `reviewer@`, open the uploaded document (or the "Change enablement" lesson, if not approved in step 4) and choose **Approve**.
 
 ### Student
 **16. Open the approved document.** As `student@`, open the document in ITIL 4 Foundation. The approved summary and **Download original** are available. Unapproved revisions are never shown to students.

@@ -2,13 +2,13 @@
 
 On a quiz's question bank, course editors (instructor, design team) and administrators can use **Import questions from
 text or CSV**. Paste the questions or choose a `.txt` or `.csv` file, check the preview, then import. This sits next to
-**Reuse questions from another quiz**, which copies another approved quiz's questions; that import is unchanged.
+**Reuse questions from another quiz**, which copies another published quiz's questions; that import is unchanged.
 
 - **Preview** reads every question and shows its correct answer, and every error with its line number. Nothing is
   saved.
 - **Import** is all-or-nothing. If the file has any error, nothing is imported. If it has none, every question is added,
-  in order, to the quiz's **draft**. Students only see questions after the quiz is submitted for review and approved
-  again. Until then they keep the approved questions, and they never see answer keys.
+  in order, to the quiz's **draft**. Students only see the questions once the quiz is published again (or,
+  with content review on, approved again). Until then they keep the current ones, and they never see answer keys.
 - Like any question change, importing is blocked while the quiz is waiting for review. Preview still works then.
 
 API: `POST /api/v1/courses/{id}/activities/{activityId}/questions/import-text` with
@@ -129,7 +129,7 @@ answer directly under its own question:
 4. Leave one blank line between questions, then delete the separate answer key.
 5. Paste the text or choose the file, and click **Preview**. Every question should show one ✓ on the right option.
    Fix any line the preview reports, then click **Import**.
-6. Submit the quiz for review. Students see the questions once the quiz is approved.
+6. **Publish** the quiz (with content review on, submit it for review). Students then see the questions.
 
 In a spreadsheet, the CSV route is often quicker. Put the questions in one column, the options in `option_a` …, and
 paste the answer key's letters into the `correct` column, one row per question.

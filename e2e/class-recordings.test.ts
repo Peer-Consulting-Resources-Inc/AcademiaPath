@@ -95,6 +95,8 @@ describe('class recordings and Google Meet (AP-MEET-01)', () => {
     await live.getByRole('button', { name: s.moveUp('Routing, part 2') }).focus();
     await page.keyboard.press('Enter');
     await live.getByText(s.recordingsReordered).waitFor();
+    // The list is read again after the message.
+    await live.locator('[data-manage-recording]').first().and(live.locator('[data-manage-recording="Routing, part 2"]')).waitFor();
     const order = await live.locator('[data-manage-recording]').evaluateAll((items) => items.map((item) => item.getAttribute('data-manage-recording')));
     assert.deepEqual(order, ['Routing, part 2', 'Routing, part 1']);
     // Staff always see the join links; the Meet one is labelled as such.

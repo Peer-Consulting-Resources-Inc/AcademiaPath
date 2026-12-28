@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { syntheticHandbook } from '../apps/api/test/helpers/study-pack-fixtures.ts';
-import { API, apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, type Locale, type Role } from './support.ts';
+import { API, apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, session, settle, withContentReview, type Locale, type Role } from './support.ts';
 
 const EN = MESSAGES.en.studyPacks;
 const ES = MESSAGES.es.studyPacks;
@@ -19,7 +19,7 @@ let browser: Browser;
 let course: Awaited<ReturnType<typeof isolatedCourse>>;
 let activityId: string;
 let documentText = '';
-type Summary = { items: Array<{ activityId: string; moduleCount: number; cardCount: number; dueCards: number; continue: { moduleId: string; sectionId: string } | null; modules: Array<{ id: string; title: string; state: string }> }> };
+type Summary = { items: Array<{ activityId: string; started: boolean; masteredCount: number; moduleCount: number; cardCount: number; dueCards: number; continue: { moduleId: string; sectionId: string } | null; modules: Array<{ id: string; title: string; state: string }> }> };
 type StaffPack = { modules: Array<{ id: string; sections: Array<{ id: string }>; questions: Array<{ id: string; correct: number; termId: string; prompt: string }>; flashcards: Array<{ id: string; termId: string; excluded: boolean }>; practiceTests: Array<{ id: string; questionIds: string[] }> }> };
 let pack: StaffPack;
 
@@ -65,6 +65,7 @@ async function takePractice(testId: string, wrong: string[] = []) {
   await apiWrite('student', 'POST', `${me()}/attempts/${attempt.id}/finish`);
 }
 
+withContentReview();
 before(async () => {
   browser = await launch();
   course = await isolatedCourse('STUDY-04-E2E', 'Lighthouse home', [
@@ -161,9 +162,17 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
     const next = page.getByTestId('whats-next');
     await next.getByRole('heading', { name: MESSAGES.en.dashboard.whatsNext.heading }).waitFor();
     for (const tile of ['next-class', 'next-deadline', 'flashcards-due', 'continue-module']) await next.getByTestId(tile).waitFor();
-    assert.equal(await next.getByTestId('flashcards-due').locator('[data-due-cards]').getAttribute('data-due-cards'), String(item.dueCards));
-    const module = item.modules.find((entry) => entry.id === item.continue!.moduleId)!;
+    // Across the student's courses: the demo courses have study content too, which an earlier test file may have started.
+    const mine = (await apiGet<{ items: Array<{ id: string; viewerRole: string | null }> }>('student', '/courses?limit=100')).items.filter((entry) => entry.viewerRole === 'student');
+    const packs = (await Promise.all(mine.map((entry) => apiGet<Summary>('student', `/courses/${entry.id}/study-packs/me`)))).flatMap((entry) => entry.items);
+    assert.ok(packs.some((entry) => entry.dueCards === item.dueCards));
+    assert.equal(await next.getByTestId('flashcards-due').locator('[data-due-cards]').getAttribute('data-due-cards'), String(packs.reduce((sum, entry) => sum + entry.dueCards, 0)));
+    assert.ok(item.started && item.masteredCount < item.moduleCount, 'this document is one to continue');
     const resume = next.getByTestId('continue-module');
+    const href = (await resume.getByRole('link').getAttribute('href'))!;
+    const current = packs.find((entry) => href.includes(`/activities/${entry.activityId}/study`))!;
+    assert.ok(current.started && current.masteredCount < current.moduleCount, 'one the student started and has not finished');
+    const module = current.modules.find((entry) => entry.id === current.continue!.moduleId)!;
     assert.match(await resume.innerText(), new RegExp(module.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.equal(await page.getByRole('heading', { name: 'Community' }).count(), 0, 'no Community panel');
     // One action per course card.
@@ -171,7 +180,7 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
     await card.waitFor();
     for (const name of [MESSAGES.en.nav.myGrades, MESSAGES.en.nav.tutor, MESSAGES.en.nav.announcements, MESSAGES.en.nav.calendar]) assert.equal(await card.getByRole('link', { name, exact: true }).count(), 0, name);
     await resume.getByRole('link', { name: new RegExp(`^${EN.home.continue}`) }).click();
-    await page.waitForURL(new RegExp(`section=${item.continue!.sectionId}`));
+    await page.waitForURL(new RegExp(`/activities/${current.activityId}/study\\?section=${current.continue!.sectionId}`));
     await page.context().close();
   });
 

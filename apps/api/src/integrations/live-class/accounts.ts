@@ -160,6 +160,28 @@ export async function hostsOf(reader: Reader, eventIds: readonly string[]): Prom
 
 export const hostOf = async (reader: Reader, eventId: string): Promise<Host> => (await hostsOf(reader, [eventId])).get(eventId) ?? SHARED;
 
+/**
+ * AP-REBUILD-01: the email of the Microsoft account that organizes each class's Teams meeting, while it is connected (a
+ * person's own or the institution's). A class whose meeting is on an account no longer connected here is left out.
+ */
+export async function teamsHostEmails(reader: Reader, eventIds: readonly string[]): Promise<Map<string, string>> {
+  if (!eventIds.length) return new Map();
+  const rows = await reader
+    .select({ eventId: calendarEventMeetingHosts.eventId, host: calendarEventMeetingHosts.host, subject: calendarEventMeetingHosts.accountSubject, email: personalMeetingAccounts.accountEmail })
+    .from(calendarEventMeetingHosts)
+    .leftJoin(personalMeetingAccounts, eq(personalMeetingAccounts.id, calendarEventMeetingHosts.personalAccountId))
+    .where(inArray(calendarEventMeetingHosts.eventId, [...eventIds]));
+  const byEvent = new Map(rows.map((row) => [row.eventId, row]));
+  const [shared] = await reader.select({ email: microsoftTeamsConnection.accountEmail, subject: microsoftTeamsConnection.accountObjectId }).from(microsoftTeamsConnection);
+  return new Map(
+    eventIds.flatMap((id): Array<[string, string]> => {
+      const row = byEvent.get(id);
+      const email = row?.host === 'personal' ? row.email : shared && (!row || row.subject === shared.subject) ? shared.email : null;
+      return email ? [[id, email]] : [];
+    }),
+  );
+}
+
 export type HostedClass = { eventId: string; title: string; startsAt: Date; timeZone: string; course: { id: string; code: string; title: string } };
 const UPCOMING_LISTED = 50;
 

@@ -2,7 +2,8 @@
  * AP-MEET-01 class recordings: links to videos hosted elsewhere (nothing is uploaded), attached to a course teaching
  * session in display order, at most 10 per session. Who sees them follows the session: course staff who see every
  * event (`calendar.viewAll`) always; everyone else with course access (students, the design team) only while the
- * session is published (not hidden, not cancelled).
+ * session is published (not hidden, not cancelled), and an imported recording that waits for staff to publish it
+ * (AP-REBUILD-01, live-class/provider.ts) only once they did.
  */
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
@@ -14,7 +15,7 @@ import { checkHttpsLink } from './sessions.js';
 export const MAX_RECORDINGS_PER_SESSION = 10;
 type EventStatus = (typeof calendarEventStatusEnum.enumValues)[number];
 type RecordingRecord = typeof sessionRecordings.$inferSelect;
-export type RecordingView = { id: string; eventId: string; title: string; url: string; host: string; position: number; createdAt: Date; updatedAt: Date };
+export type RecordingView = { id: string; eventId: string; title: string; url: string; host: string; position: number; visibleToStudents: boolean; createdAt: Date; updatedAt: Date };
 
 const urlInvalid = (detail: string) => new ApiProblem(422, 'RECORDING_URL_INVALID', detail);
 
@@ -44,9 +45,10 @@ export async function notifyRecordingStudents(
   at: Date,
   options: { keepExisting?: boolean } = {},
 ): Promise<void> {
-  if (course.status !== 'published' || !recordingsVisible(false, event.status) || !recordings.length) return;
+  const shown = recordings.filter((recording) => recording.visibleToStudents);
+  if (course.status !== 'published' || !recordingsVisible(false, event.status) || !shown.length) return;
   const students = await courseMemberIds(tx, course.id, { roles: ['student'] });
-  for (const recording of recordings) {
+  for (const recording of shown) {
     await notifyUsers(
       tx,
       students,
@@ -86,6 +88,7 @@ export function recordingView(row: RecordingRecord): RecordingView {
     url: throughTeams ? `/api/v1/calendar/events/${row.eventId}/recordings/${row.id}/open` : row.url,
     host: throughTeams ? 'teams.microsoft.com' : new URL(row.url).hostname,
     position: row.position,
+    visibleToStudents: row.visibleToStudents,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

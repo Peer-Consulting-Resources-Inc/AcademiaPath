@@ -428,6 +428,13 @@
       "when": 1798468158773,
       "tag": "0060_meet_06_lobby",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798480345197,
+      "tag": "0061_rebuild_01a_publish",
+      "breakpoints": true
     }
   ]
 }

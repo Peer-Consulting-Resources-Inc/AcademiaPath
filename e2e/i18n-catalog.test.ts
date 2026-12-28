@@ -303,8 +303,11 @@ describe('demo runbook (AP-FIX-01, AP-DEMO-06, AP-DEMO-07, AP-UI-02, AP-STUDY-07
     const flatText = text.replace(/\s+/g, ' ');
     const es = MESSAGES.es;
     assert.ok(flatText.includes(es.studyPacks.label), `the runbook quotes "${es.studyPacks.label}"`);
-    assert.ok(flatText.includes(`"**${es.documents.panel.comingSoon}**"`), `the runbook quotes "${es.documents.panel.comingSoon}"`);
-    for (const label of [es.documents.library.mainStudyDocument, es.studyPacks.sourceText.show, es.studyPacks.main.makeMain, es.studyPacks.admin.buildMissing, es.studyPacks.admin.stop, es.studyPacks.admin.resume, es.studyPacks.admin.retry, es.nav.studyPacksAdmin, MESSAGES.en.nav.studyPacksAdmin]) {
+    // AP-REBUILD-01: the module PDF, its choice in "Add content" and publishing without a second person.
+    for (const label of [es.publishing.module.choose, es.publishing.module.viewAsStudent, es.publishing.add.choices.material, es.publishing.panel.publish, es.publishing.pack.edit]) {
+      assert.ok(flatText.includes(label), `the runbook names "${label}"`);
+    }
+    for (const label of [MESSAGES.en.publishing.module.choose, MESSAGES.en.publishing.module.viewAsStudent, MESSAGES.en.publishing.setting.heading, es.studyPacks.sourceText.show, es.studyPacks.admin.buildMissing, es.studyPacks.admin.stop, es.studyPacks.admin.resume, es.studyPacks.admin.retry, es.nav.studyPacksAdmin, MESSAGES.en.nav.studyPacksAdmin]) {
       assert.ok(flatText.includes(`**${label}**`), `the runbook names **${label}**`);
     }
     for (const gone of ['Crear guía de estudio', 'Resumen extractivo']) assert.ok(!text.includes(gone), `the runbook no longer shows "${gone}" on the document page`);

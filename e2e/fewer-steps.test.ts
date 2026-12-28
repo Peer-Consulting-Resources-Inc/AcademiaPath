@@ -9,11 +9,12 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { Browser, Locator, Page } from 'playwright';
-import { apiGet, apiWrite, BASE, context, EMAIL, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
+import { apiGet, apiWrite, BASE, context, EMAIL, isolatedCourse, launch, leaks, MESSAGES, setContentReview, settle, type Locale, type Role } from './support.ts';
 
 /** Measured on main before AP-UX-01, with the same counting: 30 clicks and 3 page loads. */
 const BEFORE = { clicks: 30, pageLoads: 3 };
-const AT_MOST = { clicks: 20, pageLoads: 3 };
+/** AP-REBUILD-01: "Add content" shows a list to choose from (one click more), and the lesson is published, not a draft. */
+const AT_MOST = { clicks: 21, pageLoads: 3 };
 const TAG = Date.now().toString(36).toUpperCase();
 let browser: Browser;
 let course: Awaited<ReturnType<typeof isolatedCourse>>;
@@ -74,7 +75,7 @@ after(async () => {
 });
 
 describe('Fewer steps for the course team (AP-UX-01)', () => {
-  it('from the admin overview to a scheduled Teams class takes at most 20 clicks and 3 page loads', async (t) => {
+  it('from the admin overview to a scheduled Teams class takes at most 21 clicks and 3 page loads', async (t) => {
     const m = MESSAGES.en;
     const page = await open('admin', '/admin/integrations');
     await page.getByRole('button', { name: m.integrations.teams.connect }).click();
@@ -103,10 +104,12 @@ describe('Fewer steps for the course team (AP-UX-01)', () => {
     const add = page.getByRole('button', { name: m.content.section.addContent }).first();
     assert.ok((await top(page.locator('#sections-heading'))) < 900, 'the sections start on the first screen');
     await count.click(add);
+    await count.click(page.locator('[data-add-choice="page"]'));
     const lesson = page.locator('form').filter({ has: page.getByRole('button', { name: m.content.section.saveDraft }) }).first();
     await count.fill(lesson.locator('input[id$="-title"]'), 'Welcome lesson');
     await count.fill(lesson.locator('textarea').first(), 'Read this before the first class.');
-    await count.click(lesson.getByRole('button', { name: m.content.section.saveDraft }));
+    await count.click(lesson.getByRole('button', { name: m.publishing.panel.publish, exact: true }));
+    await page.getByText(m.publishing.panel.publishedItem('Welcome lesson')).waitFor();
     await page.getByRole('link', { name: 'Welcome lesson' }).waitFor();
     // A Teams class: type, number, length, time zone and meeting are already right.
     await count.click(page.locator('aside').getByRole('link', { name: m.nav.liveClasses }));
@@ -240,11 +243,18 @@ describe('Fewer steps for the course team (AP-UX-01)', () => {
   });
 
   for (const locale of ['en', 'es'] as const) {
-    it(`${locale.toUpperCase()}: the team's course home starts with its sections; upload opens on demand and package checks are under Import tools`, async () => {
+    it(`${locale.toUpperCase()}: the team's course home starts with its sections; upload opens on demand and package checks are under Import tools`, async (t) => {
       const m = MESSAGES[locale];
       const page = await open('reviewer', `/courses/${course.courseId}`, { locale, width: locale === 'es' ? 375 : undefined });
-      const order = await page.locator('#review-queue-heading, #sections-heading, #documents-heading').evaluateAll((els) => els.map((el) => el.id));
-      assert.deepEqual(order, ['review-queue-heading', 'sections-heading', 'documents-heading']);
+      // The review queue comes first while content review is on; without it (the default) there is none.
+      const order = () => page.locator('#review-queue-heading, #sections-heading, #documents-heading').evaluateAll((els) => els.map((el) => el.id));
+      assert.deepEqual(await order(), ['sections-heading', 'documents-heading']);
+      await setContentReview(true);
+      t.after(() => setContentReview(false));
+      await page.reload();
+      await settle(page);
+      await page.locator('#review-queue-heading').waitFor();
+      assert.deepEqual(await order(), ['review-queue-heading', 'sections-heading', 'documents-heading']);
       assert.equal(await page.locator('#document-file').count(), 0);
       assert.equal(await page.locator('main a[href$="-inspection"]').count(), 0, 'no package checks on the course home');
       const upload = page.locator('[data-upload-toggle]');
@@ -347,7 +357,9 @@ describe('Fewer steps for the course team (AP-UX-01)', () => {
     await phone.context().close();
   });
 
-  it('whoever submitted content sees who can approve it: the course\'s reviewers, then administrators', async () => {
+  it('with content review on, whoever submitted content sees who can approve it: the course\'s reviewers, then administrators', async (t) => {
+    await setContentReview(true);
+    t.after(() => setContentReview(false));
     const path = `/courses/${course.courseId}/sections/${course.sectionId}/activities`;
     const lesson = (await apiWrite<{ id: string }>('reviewer', 'POST', path, { type: 'page', title: 'Own submission', body: 'Synthetic lesson.' })).id;
     await apiWrite('reviewer', 'POST', `/courses/${course.courseId}/activities/${lesson}/submit`);

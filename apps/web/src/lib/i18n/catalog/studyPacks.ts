@@ -1,12 +1,12 @@
 /** AP-STUDY-01 study packs: staff panel on the document page (status, quality, removed pages, preview, edits, review). */
 const en = {
   heading: 'Study pack',
-  label: 'Study pack — built from the document by fixed rules, no generative AI · reviewed by the course team',
+  label: 'Study pack — built from the document by fixed rules, no generative AI',
   intro:
     'Modules, key points, key terms, flashcards, quick checks and practice tests made only from sentences of this document, each with its page. Students see the pack only after another person approves it.',
   loading: 'Loading the study pack…',
   loadError: 'The study pack could not be loaded.',
-  status: { draft: 'Draft', submitted: 'In review', approved: 'Approved', superseded: 'Replaced', failed: 'Could not be built' },
+  status: { draft: 'Draft', submitted: 'In review', approved: 'Published', superseded: 'Replaced', failed: 'Could not be built' },
   building: 'Building the study pack…',
   noPack: 'This document has no study pack yet.',
   build: 'Build study pack',
@@ -88,7 +88,7 @@ const en = {
   admin: {
     heading: 'Study packs',
     intro:
-      'Every main study document of every course, with its study pack. Build the missing packs of existing courses, or rebuild packs made by an older version of the rules; each new pack is a draft that the course team reviews and another person approves, as usual. Documents uploaded before study packs existed have no layout hints, so the text-only rules apply.',
+      'Every main study document of every course, with its study pack. Build the missing packs of existing courses, or rebuild packs made by an older version of the rules; each new pack is published at once, or waits for approval while content review is on. Documents uploaded before study packs existed have no layout hints, so the text-only rules apply.',
     version: (version: string) => `Current rules version: ${version}`,
     loading: 'Loading study packs…',
     loadError: 'The study packs could not be loaded.',
@@ -96,7 +96,7 @@ const en = {
     status: 'Pack status',
     course: 'Course',
     all: 'All',
-    statuses: { none: 'No pack', building: 'Building…', draft: 'Draft', submitted: 'In review', approved: 'Approved', failed: 'Failed' },
+    statuses: { none: 'No pack', building: 'Building…', draft: 'Draft', submitted: 'In review', approved: 'Published', failed: 'Failed' },
     counts: (missing: number, outdated: number, failed: number) => `${missing} missing · ${outdated} outdated · ${failed} failed`,
     buildMissing: 'Build missing packs',
     rebuildOutdated: 'Rebuild outdated packs',
@@ -175,7 +175,7 @@ const en = {
   structure: { outline: 'Modules from the PDF bookmarks', headings: 'Modules from the headings', single: 'One module (no chapters found)' },
   preview: {
     show: 'Preview as a student',
-    intro: 'What students will see once this revision is approved (answers stay hidden until they answer).',
+    intro: 'What students will see once this revision is published (answers stay hidden until they answer).',
     module: 'Module',
     keyTakeaway: 'Key takeaway',
     keyPoints: 'Key points',
@@ -216,7 +216,7 @@ const en = {
     mockExamSettings: 'Mock exam',
     mockExamMinutes: 'Time limit (minutes)',
     mockExamPass: 'Pass mark (%)',
-    mockExamSettingsHint: 'The time limit applies in exam mode only (5–240 minutes); the pass mark is 1–100 %. Saved on the draft: students see the change once it is approved.',
+    mockExamSettingsHint: 'The time limit applies in exam mode only (5–240 minutes); the pass mark is 1–100 %. Saved on the draft: students see the change once it is published.',
   },
   questionFrames: {
     term_for_definition: 'Which term matches this definition?',
@@ -374,7 +374,7 @@ const en = {
     notesPreview: 'Notes and progress are not saved in the preview.',
     assistant: 'Study assistant',
     closeAssistant: 'Close the study assistant',
-    preview: 'Preview of the working revision: what students will see once it is approved.',
+    preview: 'Preview of the working revision: what students will see once it is published.',
     openReader: 'Open the study pack',
     readerIntro: 'Study this document by module, with key terms and quick checks.',
     previewApproved: 'Open the reader',
@@ -396,7 +396,7 @@ const en = {
   // AP-STUDY-04: the course team's insights per module (document page).
   insights: {
     heading: 'Study pack insights',
-    intro: 'How the course’s students use the approved study pack: counts and averages only, no names. Wrong answers count once final (practice tests and finished mock exams).',
+    intro: 'How the course’s students use the published study pack: counts and averages only, no names. Wrong answers count once final (practice tests and finished mock exams).',
     students: (n: number) => (n === 1 ? '1 student in the course' : `${n} students in the course`),
     module: 'Module',
     started: 'Started',
@@ -409,7 +409,7 @@ const en = {
     wrong: (wrong: number, answered: number) => `${wrong} of ${answered} answers wrong`,
     chosen: (n: number) => (n === 1 ? 'chosen once' : `chosen ${n} times`),
     correctOption: 'correct answer',
-    unavailable: 'Insights appear once the study pack is approved.',
+    unavailable: 'Insights appear once the study pack is published.',
     loadError: 'The insights could not be loaded.',
   },
 };
@@ -418,12 +418,12 @@ export type StudyPackMessages = typeof en;
 
 const es: StudyPackMessages = {
   heading: 'Paquete de estudio',
-  label: 'Paquete de estudio — creado a partir del documento con reglas fijas, sin IA generativa · revisado por el equipo del curso',
+  label: 'Paquete de estudio — creado a partir del documento con reglas fijas, sin IA generativa',
   intro:
     'Módulos, ideas clave, términos clave, tarjetas, comprobaciones rápidas y pruebas de práctica hechos solo con oraciones de este documento, cada uno con su página. Los estudiantes ven el paquete solo después de que otra persona lo apruebe.',
   loading: 'Cargando el paquete de estudio…',
   loadError: 'No se pudo cargar el paquete de estudio.',
-  status: { draft: 'Borrador', submitted: 'En revisión', approved: 'Aprobado', superseded: 'Reemplazado', failed: 'No se pudo crear' },
+  status: { draft: 'Borrador', submitted: 'En revisión', approved: 'Publicado', superseded: 'Reemplazado', failed: 'No se pudo crear' },
   building: 'Creando el paquete de estudio…',
   noPack: 'Este documento aún no tiene paquete de estudio.',
   build: 'Crear paquete de estudio',
@@ -500,7 +500,7 @@ const es: StudyPackMessages = {
   admin: {
     heading: 'Paquetes de estudio',
     intro:
-      'Todos los documentos principales de estudio de todos los cursos, con su paquete de estudio. Crea los paquetes que faltan en los cursos existentes, o vuelve a crear los hechos con una versión anterior de las reglas; cada paquete nuevo es un borrador que el equipo del curso revisa y otra persona aprueba, como siempre. Los documentos subidos antes de que existieran los paquetes de estudio no tienen indicaciones de diseño, así que se aplican las reglas solo de texto.',
+      'Todos los documentos principales de estudio de todos los cursos, con su paquete de estudio. Crea los paquetes que faltan en los cursos existentes, o vuelve a crear los hechos con una versión anterior de las reglas; cada paquete nuevo se publica en el momento, o espera aprobación mientras la revisión del contenido está activada. Los documentos subidos antes de que existieran los paquetes de estudio no tienen indicaciones de diseño, así que se aplican las reglas solo de texto.',
     version: (version: string) => `Versión actual de las reglas: ${version}`,
     loading: 'Cargando paquetes de estudio…',
     loadError: 'No se pudieron cargar los paquetes de estudio.',
@@ -508,7 +508,7 @@ const es: StudyPackMessages = {
     status: 'Estado del paquete',
     course: 'Curso',
     all: 'Todos',
-    statuses: { none: 'Sin paquete', building: 'Creando…', draft: 'Borrador', submitted: 'En revisión', approved: 'Aprobado', failed: 'Falló' },
+    statuses: { none: 'Sin paquete', building: 'Creando…', draft: 'Borrador', submitted: 'En revisión', approved: 'Publicado', failed: 'Falló' },
     counts: (missing: number, outdated: number, failed: number) => `${missing} sin paquete · ${outdated} desactualizados · ${failed} con fallas`,
     buildMissing: 'Crear los paquetes que faltan',
     rebuildOutdated: 'Volver a crear los desactualizados',
@@ -587,7 +587,7 @@ const es: StudyPackMessages = {
   structure: { outline: 'Módulos tomados de los marcadores del PDF', headings: 'Módulos tomados de los títulos', single: 'Un solo módulo (no se encontraron capítulos)' },
   preview: {
     show: 'Vista previa como estudiante',
-    intro: 'Lo que verán los estudiantes cuando se apruebe esta revisión (las respuestas se ocultan hasta que respondan).',
+    intro: 'Lo que verán los estudiantes cuando se publique esta revisión (las respuestas se ocultan hasta que respondan).',
     module: 'Módulo',
     keyTakeaway: 'Idea principal',
     keyPoints: 'Ideas clave',
@@ -628,7 +628,7 @@ const es: StudyPackMessages = {
     mockExamSettings: 'Simulacro de examen',
     mockExamMinutes: 'Tiempo límite (minutos)',
     mockExamPass: 'Nota mínima (%)',
-    mockExamSettingsHint: 'El tiempo límite se aplica solo en modo examen (5–240 minutos); la nota mínima va de 1 a 100 %. Se guarda en el borrador: los estudiantes ven el cambio cuando se aprueba.',
+    mockExamSettingsHint: 'El tiempo límite se aplica solo en modo examen (5–240 minutos); la nota mínima va de 1 a 100 %. Se guarda en el borrador: los estudiantes ven el cambio cuando se publica.',
   },
   questionFrames: {
     term_for_definition: '¿Qué término corresponde a esta definición?',
@@ -785,7 +785,7 @@ const es: StudyPackMessages = {
     notesPreview: 'En la vista previa no se guardan notas ni progreso.',
     assistant: 'Asistente de estudio',
     closeAssistant: 'Cerrar el asistente de estudio',
-    preview: 'Vista previa de la revisión de trabajo: lo que verán los estudiantes cuando se apruebe.',
+    preview: 'Vista previa de la revisión de trabajo: lo que verán los estudiantes cuando se publique.',
     openReader: 'Abrir el paquete de estudio',
     readerIntro: 'Estudia este documento por módulos, con términos clave y comprobaciones rápidas.',
     previewApproved: 'Abrir el lector',
@@ -804,7 +804,7 @@ const es: StudyPackMessages = {
   },
   insights: {
     heading: 'Estadísticas del paquete de estudio',
-    intro: 'Cómo usan los estudiantes del curso el paquete de estudio aprobado: solo cantidades y promedios, sin nombres. Las respuestas incorrectas cuentan cuando son definitivas (pruebas de práctica y simulacros terminados).',
+    intro: 'Cómo usan los estudiantes del curso el paquete de estudio publicado: solo cantidades y promedios, sin nombres. Las respuestas incorrectas cuentan cuando son definitivas (pruebas de práctica y simulacros terminados).',
     students: (n: number) => (n === 1 ? '1 estudiante en el curso' : `${n} estudiantes en el curso`),
     module: 'Módulo',
     started: 'Empezaron',
@@ -817,7 +817,7 @@ const es: StudyPackMessages = {
     wrong: (wrong: number, answered: number) => `${wrong} de ${answered} respuestas incorrectas`,
     chosen: (n: number) => (n === 1 ? 'elegida una vez' : `elegida ${n} veces`),
     correctOption: 'respuesta correcta',
-    unavailable: 'Las estadísticas aparecen cuando se aprueba el paquete de estudio.',
+    unavailable: 'Las estadísticas aparecen cuando se publica el paquete de estudio.',
     loadError: 'No se pudieron cargar las estadísticas.',
   },
 };

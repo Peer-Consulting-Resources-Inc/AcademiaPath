@@ -12,6 +12,7 @@ import { accountForNewMeeting, recordHost } from '../live-class/accounts.js';
 import type { LiveClassProvider } from '../live-class/provider.js';
 import { canAutoRecord, completeAuthorization, completePersonalAuthorization, disconnect, forgetPersonalAccount, loadConnection, requireMeetConfig, startAuthorization, statusOf, withAccessToken } from './connection.js';
 import { createSpace } from './google.js';
+import { meetOptions } from './options.js';
 import { checkNow, importOnVisit } from './recordings-import.js';
 
 const cancelledConflict = () => new ApiProblem(409, 'EVENT_CANCELLED', 'This event is cancelled and can no longer change.');
@@ -71,11 +72,15 @@ export const googleMeetProvider: LiveClassProvider = {
     if (row.joinUrl) throw new ApiProblem(409, 'MEET_JOIN_LINK_EXISTS', 'This session already has a classroom link. Remove it first to create a Google Meet.');
     if (existing) return { joinUrl: existing.meetingUri };
     const account = await accountForNewMeeting(tx, by.userId, 'google_meet');
+    // AP-REBUILD-01: it records by itself while the setting is on and the account allowed it.
+    const { recordAutomatically } = await meetOptions(tx);
     const space = await withAccessToken(
       ctx,
       'creating a meeting space',
-      (token, used) =>
-        createSpace(meet, token, { accessType: meet.accessType, autoRecording: canAutoRecord(used) }).then((created) => ({ ...created, autoRecording: canAutoRecord(used), subject: used.accountSubject })),
+      (token, used) => {
+        const autoRecording = recordAutomatically && canAutoRecord(used);
+        return createSpace(meet, token, { accessType: meet.accessType, autoRecording }).then((created) => ({ ...created, autoRecording, subject: used.accountSubject }));
+      },
       account,
     );
     await tx.insert(calendarEventMeetSpaces).values({

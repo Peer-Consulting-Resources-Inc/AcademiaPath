@@ -110,7 +110,7 @@ describe('SCORM activities (AP-SCORM-02)', { skip: testServerUrl ? false : 'TEST
   const mine = async (person: Person, id: string) => (await w.ok<{ items: Array<{ activityId: string }> }>(person, 'GET', `/courses/${w.courses.A.id}/grades/mine`, 200)).items.find((row) => row.activityId === id);
 
   before(async () => {
-    w = await createWorld({ clock, configure: (config) => void (storageDir = config.documents.storageDir), logger: { level: 'info', stream: { write: (line) => void logs.push(line) } } });
+    w = await createWorld({ contentReview: true, clock, configure: (config) => void (storageDir = config.documents.storageDir), logger: { level: 'info', stream: { write: (line) => void logs.push(line) } } });
   });
   after(async () => {
     await w?.close();

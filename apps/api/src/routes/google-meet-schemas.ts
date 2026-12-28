@@ -4,16 +4,26 @@ const meetStatus = { type: 'string', enum: ['not_configured', 'disconnected', 'c
 /** Administrators: the connection as it stands (never a token). */
 export const meetIntegrationSchema = {
   type: 'object',
-  required: ['status', 'accountEmail', 'connectedAt', 'autoRecording', 'accessType', 'redirectUris'],
+  required: ['status', 'accountEmail', 'connectedAt', 'autoRecording', 'recordAutomatically', 'accessType', 'redirectUris'],
   additionalProperties: false,
   properties: {
     status: meetStatus,
     accountEmail: { type: ['string', 'null'] },
     connectedAt: { type: ['string', 'null'], format: 'date-time' },
+    /** Whether the connected account allowed automatic recording. */
     autoRecording: { type: 'boolean' },
+    recordAutomatically: { type: 'boolean' },
     accessType: { type: ['string', 'null'], enum: ['OPEN', 'TRUSTED', 'RESTRICTED', null] },
     redirectUris: { type: 'array', items: { type: 'string' } },
   },
+} as const;
+
+/** AP-REBUILD-01: whether classes record by themselves (where the account allowed it). */
+export const meetOptionsSchema = {
+  type: 'object',
+  required: ['recordAutomatically'],
+  additionalProperties: false,
+  properties: { recordAutomatically: { type: 'boolean' } },
 } as const;
 
 /** Every signed-in person: whether meetings can be created (no account details). */

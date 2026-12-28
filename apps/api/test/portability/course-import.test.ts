@@ -21,6 +21,7 @@ import { activities, activityCompletions, assignmentSubmissions, courseDocuments
 import { analyzePackage, type ImportPreview } from '../../src/portability/course-import.js';
 import { packageContentHash, type CoursePackage, type PackageActivity } from '../../src/portability/course-package.js';
 import { futureDate } from '../helpers/dates.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { makePdf, multipartBody } from '../helpers/documents.js';
 
@@ -109,6 +110,7 @@ describe('course import API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST
   before(async () => {
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-import-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     app = buildApp({ config: loadConfig({ NODE_ENV: 'test', APP_ORIGINS: ORIGIN, LOGIN_RATE_LIMIT_MAX: '1000', DOCUMENT_STORAGE_DIR: storageDir, DOCUMENT_MAX_UPLOAD_MB: '5' }), database: database.db });
     await app.ready();

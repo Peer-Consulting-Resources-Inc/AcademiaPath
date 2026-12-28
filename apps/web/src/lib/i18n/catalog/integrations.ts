@@ -7,7 +7,8 @@ type EmailSenderProvider = 'google' | 'microsoft';
 type Platform = 'google_meet' | 'microsoft_teams' | 'zoom' | 'other';
 type TeamsLobby = 'everyone' | 'organization' | 'organizer';
 type TeamsPresenters = 'organizer' | 'everyone';
-type TeamsApplyFailure = 'account_disconnected' | 'reconnect_needed' | 'not_found' | 'unavailable';
+type ApplyFailure = 'account_disconnected' | 'reconnect_needed' | 'not_found' | 'not_allowed' | 'unavailable';
+type RecordingsVisibility = 'automatic' | 'after_publish';
 type TeamsResult = 'connected' | 'denied' | 'invalid_state' | 'expired' | 'failed' | 'scopes_missing' | 'wrong_tenant' | 'not_configured' | 'forbidden' | 'signed_out';
 
 const en = {
@@ -28,8 +29,9 @@ const en = {
     account: 'Google account',
     connectedAt: 'Connected on',
     autoRecording: 'Automatic recording',
-    autoRecordingOn: 'On: a new meeting starts recording when someone allowed to record (for example the organizer account) joins it.',
-    autoRecordingOff: 'Off: the account did not allow AcademiaPath to change meeting settings. Connect again and allow it to record new meetings automatically.',
+    autoRecordingOn: 'Allowed: the account lets AcademiaPath change its meetings’ settings.',
+    autoRecordingSwitchedOff: 'Turned off below: someone starts the recording by hand in each class.',
+    autoRecordingOff: 'Not allowed: the account did not allow AcademiaPath to change meeting settings. Connect again and allow it to record new meetings automatically.',
     accessType: 'Who joins without asking',
     accessTypes: {
       OPEN: 'Anyone with the link joins without asking to join.',
@@ -43,6 +45,27 @@ const en = {
       'AcademiaPath asks only to create meetings, change their settings, see the account’s email address and, optionally, send email from it (notification emails). It never asks to read email or for access to Google Drive.',
     drive:
       'Recordings are saved in the organizer account’s Google Drive. AcademiaPath links to them and changes no sharing: students can open a recording only if that account’s Drive sharing allows it (for example, its “Meet Recordings” folder shared with the university).',
+    // AP-REBUILD-01
+    options: {
+      heading: 'Recording',
+      record: 'Record automatically',
+      recordHint: 'New meetings, on this account and on teachers’ own accounts, start recording when someone allowed to record (for example the organizer account) joins. The Google Workspace plan must include recording.',
+      save: 'Save recording setting',
+      saved: 'Saved. New Google Meet meetings use this setting.',
+      apply: 'Apply to upcoming classes',
+      applying: 'Applying…',
+      applyHint: 'Gives the saved setting to the Google Meet meetings of classes that have not started. Past classes are not touched.',
+      nothing: 'No upcoming class has a Google Meet meeting.',
+      updated: (count: number) => (count === 1 ? '1 class updated.' : `${count} classes updated.`),
+      failed: (count: number) => (count === 1 ? '1 class could not be updated:' : `${count} classes could not be updated:`),
+      reasons: {
+        account_disconnected: 'the account that created its meeting is no longer connected',
+        reconnect_needed: 'the account that created its meeting must be connected again',
+        not_found: 'the connected account does not have this meeting (deleted, or created with another account)',
+        not_allowed: 'the account did not allow AcademiaPath to change meeting settings; connect it again and allow it',
+        unavailable: 'Google did not accept the change; try again',
+      } as Record<ApplyFailure, string>,
+    },
     connect: 'Connect Google account',
     reconnect: 'Connect again',
     connecting: 'Opening Google…',
@@ -118,6 +141,22 @@ const en = {
     saved: 'The live class platform was saved.',
     loading: 'Loading the live class platform…',
   },
+  // AP-REBUILD-01: when students see the recordings AcademiaPath finds.
+  recordings: {
+    heading: 'Class recordings',
+    intro: 'After a class ends, AcademiaPath looks for its Google Meet or Microsoft Teams recordings when anyone opens the class. Only the members of the class’s course can open them, once the class is published.',
+    legend: 'Recordings visible to students',
+    options: { automatic: 'Automatically', after_publish: 'After staff publish' } as Record<RecordingsVisibility, string>,
+    hints: {
+      automatic: 'Students see a recording as soon as it is found.',
+      after_publish: 'Staff see it first and publish each one in the class’s recordings.',
+    } as Record<RecordingsVisibility, string>,
+    note: 'Applies to recordings found from now on. Staff can hide or publish each recording at any time.',
+    current: 'Current setting',
+    save: 'Save',
+    saved: 'The recordings setting was saved.',
+    loading: 'Loading the recordings setting…',
+  },
   // AP-MEET-03: Microsoft Teams through Microsoft Graph (one organizer account).
   teams: {
     heading: 'Microsoft Teams',
@@ -134,7 +173,7 @@ const en = {
     connectedAt: 'Connected on',
     tenant: 'Tenant',
     recordings: 'Recordings',
-    recordingsOn: 'Listed for staff after each class; they open with a short-lived link from Microsoft.',
+    recordingsOn: 'Found automatically after each class; they open with a short-lived link from Microsoft.',
     recordingsOff: 'Not allowed: the account did not grant permission to read meeting recordings. Connect again and allow it.',
     scopes:
       'AcademiaPath asks to sign in (your email), create and change online meetings, read their recordings and read files (to open recordings). You sign in on Microsoft’s page only; AcademiaPath never sees your password.',
@@ -156,7 +195,7 @@ const en = {
       reconnect_needed: 'Reconnect needed: Microsoft refused the connection. Connect the account again.',
     } as Record<'working' | 'reconnect_needed', string>,
     options: {
-      heading: 'Lobby and presenters',
+      heading: 'Lobby, presenters and recording',
       intro: 'For new Teams meetings, on this account and on teachers’ own accounts. Classes that already have a meeting keep theirs until you apply the settings.',
       lobby: 'Who skips the lobby',
       lobbyOptions: { everyone: 'Everyone', organization: 'People in the organization', organizer: 'Only the organizer' } as Record<TeamsLobby, string>,
@@ -171,6 +210,8 @@ const en = {
         organizer: 'Only the organizer can share a screen. A teacher signed in with another account cannot.',
         everyone: 'Everyone in the meeting can share their screen, students too.',
       } as Record<TeamsPresenters, string>,
+      record: 'Record automatically',
+      recordHint: 'The recording starts by itself when the class starts. Your Microsoft 365 plan and its Teams policies must allow recording.',
       note: 'The organizer is the Microsoft account that created the meeting. The Teams policies of your Microsoft 365 organization can still be stricter.',
       save: 'Save meeting settings',
       saved: 'Saved. New Teams meetings use these settings.',
@@ -184,8 +225,9 @@ const en = {
         account_disconnected: 'the account that created its meeting is no longer connected',
         reconnect_needed: 'the account that created its meeting must be connected again',
         not_found: 'the connected account does not have this meeting (deleted in Teams, or created with another account)',
+        not_allowed: 'the account that created its meeting did not allow this change; connect it again and allow it',
         unavailable: 'Microsoft did not accept the change; try again',
-      } as Record<TeamsApplyFailure, string>,
+      } as Record<ApplyFailure, string>,
     },
     results: {
       connected: 'The Microsoft account is connected.',
@@ -222,8 +264,9 @@ const es: IntegrationMessages = {
     account: 'Cuenta de Google',
     connectedAt: 'Conectada el',
     autoRecording: 'Grabación automática',
-    autoRecordingOn: 'Activada: una reunión nueva empieza a grabarse cuando entra alguien con permiso para grabar (por ejemplo, la cuenta organizadora).',
-    autoRecordingOff: 'Desactivada: la cuenta no permitió que AcademiaPath cambie la configuración de las reuniones. Vuelve a conectarla y permítelo para grabar automáticamente.',
+    autoRecordingOn: 'Permitida: la cuenta deja que AcademiaPath cambie la configuración de sus reuniones.',
+    autoRecordingSwitchedOff: 'Desactivada abajo: alguien inicia la grabación a mano en cada clase.',
+    autoRecordingOff: 'No permitida: la cuenta no permitió que AcademiaPath cambie la configuración de las reuniones. Vuelve a conectarla y permítelo para grabar automáticamente.',
     accessType: 'Quién entra sin pedir permiso',
     accessTypes: {
       OPEN: 'Cualquier persona con el enlace entra sin pedir permiso.',
@@ -237,6 +280,26 @@ const es: IntegrationMessages = {
       'AcademiaPath solo pide crear reuniones, cambiar su configuración, ver la dirección de correo de la cuenta y, de forma opcional, enviar correo desde ella (notificaciones por correo). Nunca pide leer el correo ni acceso a Google Drive.',
     drive:
       'Las grabaciones se guardan en el Google Drive de la cuenta organizadora. AcademiaPath enlaza a ellas y no cambia permisos: los estudiantes solo pueden abrir una grabación si el uso compartido de Drive de esa cuenta lo permite (por ejemplo, su carpeta “Meet Recordings” compartida con la universidad).',
+    options: {
+      heading: 'Grabación',
+      record: 'Grabar automáticamente',
+      recordHint: 'Las reuniones nuevas, en esta cuenta y en las cuentas propias de los docentes, empiezan a grabarse cuando entra alguien con permiso para grabar (por ejemplo, la cuenta organizadora). El plan de Google Workspace debe incluir la grabación.',
+      save: 'Guardar configuración de grabación',
+      saved: 'Guardado. Las reuniones nuevas de Google Meet usan esta configuración.',
+      apply: 'Aplicar a las próximas clases',
+      applying: 'Aplicando…',
+      applyHint: 'Da la configuración guardada a las reuniones de Google Meet de las clases que aún no empiezan. Las clases pasadas no se tocan.',
+      nothing: 'Ninguna clase próxima tiene una reunión de Google Meet.',
+      updated: (count) => (count === 1 ? '1 clase actualizada.' : `${count} clases actualizadas.`),
+      failed: (count) => (count === 1 ? 'No se pudo actualizar 1 clase:' : `No se pudieron actualizar ${count} clases:`),
+      reasons: {
+        account_disconnected: 'la cuenta que creó su reunión ya no está conectada',
+        reconnect_needed: 'hay que volver a conectar la cuenta que creó su reunión',
+        not_found: 'la cuenta conectada no tiene esta reunión (se eliminó o se creó con otra cuenta)',
+        not_allowed: 'la cuenta no permitió que AcademiaPath cambie la configuración de las reuniones; vuelve a conectarla y permítelo',
+        unavailable: 'Google no aceptó el cambio; inténtalo de nuevo',
+      },
+    },
     connect: 'Conectar cuenta de Google',
     reconnect: 'Volver a conectar',
     connecting: 'Abriendo Google…',
@@ -310,6 +373,21 @@ const es: IntegrationMessages = {
     saved: 'Se guardó la plataforma de clases en vivo.',
     loading: 'Cargando la plataforma de clases en vivo…',
   },
+  recordings: {
+    heading: 'Grabaciones de clase',
+    intro: 'Cuando termina una clase, AcademiaPath busca sus grabaciones de Google Meet o Microsoft Teams en cuanto alguien abre la clase. Solo los miembros del curso de la clase pueden abrirlas, una vez publicada la clase.',
+    legend: 'Grabaciones visibles para los estudiantes',
+    options: { automatic: 'Automáticamente', after_publish: 'Después de que el personal las publique' },
+    hints: {
+      automatic: 'Los estudiantes ven una grabación en cuanto se encuentra.',
+      after_publish: 'El personal la ve primero y publica cada una en las grabaciones de la clase.',
+    },
+    note: 'Se aplica a las grabaciones que se encuentren desde ahora. El personal puede ocultar o publicar cada grabación en cualquier momento.',
+    current: 'Configuración actual',
+    save: 'Guardar',
+    saved: 'Se guardó la configuración de grabaciones.',
+    loading: 'Cargando la configuración de grabaciones…',
+  },
   teams: {
     heading: 'Microsoft Teams',
     intro:
@@ -325,7 +403,7 @@ const es: IntegrationMessages = {
     connectedAt: 'Conectada el',
     tenant: 'Inquilino (tenant)',
     recordings: 'Grabaciones',
-    recordingsOn: 'Se listan para el personal después de cada clase; se abren con un enlace temporal de Microsoft.',
+    recordingsOn: 'Se encuentran automáticamente después de cada clase; se abren con un enlace temporal de Microsoft.',
     recordingsOff: 'No permitido: la cuenta no concedió permiso para leer las grabaciones de reuniones. Vuelve a conectarla y permítelo.',
     scopes:
       'AcademiaPath pide iniciar sesión (tu correo), crear y modificar reuniones en línea, leer sus grabaciones y leer archivos (para abrir las grabaciones). Inicias sesión solo en la página de Microsoft; AcademiaPath nunca ve tu contraseña.',
@@ -346,7 +424,7 @@ const es: IntegrationMessages = {
       reconnect_needed: 'Requiere reconexión: Microsoft rechazó la conexión. Vuelve a conectar la cuenta.',
     },
     options: {
-      heading: 'Sala de espera y presentadores',
+      heading: 'Sala de espera, presentadores y grabación',
       intro: 'Para las reuniones nuevas de Teams, en esta cuenta y en las cuentas propias de los docentes. Las clases que ya tienen reunión conservan la suya hasta que apliques la configuración.',
       lobby: 'Quién entra sin pasar por la sala de espera',
       lobbyOptions: { everyone: 'Todos', organization: 'Personas de la organización', organizer: 'Solo el organizador' },
@@ -361,6 +439,8 @@ const es: IntegrationMessages = {
         organizer: 'Solo el organizador puede compartir pantalla. Un docente que entra con otra cuenta no puede.',
         everyone: 'Todos en la reunión pueden compartir su pantalla, también los estudiantes.',
       },
+      record: 'Grabar automáticamente',
+      recordHint: 'La grabación empieza sola cuando empieza la clase. Tu plan de Microsoft 365 y sus políticas de Teams deben permitir grabar.',
       note: 'El organizador es la cuenta de Microsoft que creó la reunión. Las políticas de Teams de tu organización de Microsoft 365 pueden ser más estrictas.',
       save: 'Guardar configuración de reuniones',
       saved: 'Guardado. Las reuniones nuevas de Teams usan esta configuración.',
@@ -374,6 +454,7 @@ const es: IntegrationMessages = {
         account_disconnected: 'la cuenta que creó su reunión ya no está conectada',
         reconnect_needed: 'hay que volver a conectar la cuenta que creó su reunión',
         not_found: 'la cuenta conectada no tiene esta reunión (se eliminó en Teams o se creó con otra cuenta)',
+        not_allowed: 'la cuenta que creó su reunión no permitió este cambio; vuelve a conectarla y permítelo',
         unavailable: 'Microsoft no aceptó el cambio; inténtalo de nuevo',
       },
     },

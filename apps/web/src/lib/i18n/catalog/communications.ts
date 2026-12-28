@@ -119,13 +119,22 @@ const en = {
       close: 'Close',
       removeConfirm: (title: string) => `Remove “${title}”? Its notification is withdrawn.`,
       keep: 'Keep it',
+      // AP-REBUILD-01: found recordings can wait for staff to publish them.
+      recordingHidden: 'Not visible to students',
+      publish: 'Publish',
+      hide: 'Hide',
+      publishRecording: (title: string) => `Publish “${title}” to students`,
+      hideRecording: (title: string) => `Hide “${title}” from students`,
+      recordingPublishedDone: 'Recording published. Course members see it once the session is published.',
+      recordingHiddenDone: 'Recording hidden from students.',
+      teamsHost: (email: string) => `Hosted by ${email}. To start the meeting as host, sign in to Teams with this account (Sign in on Teams’ join page).`,
       recordingLimit: 'This session has 10 recordings, the maximum.',
       // AP-MEET-02: recordings of a Google Meet created by AcademiaPath.
       meetRecordingsHelp:
-        'Recordings of this Google Meet are added automatically after the session ends (checked when the session or its recordings are opened, for 14 days). Students can open them only if the organizer account’s Google Drive sharing allows it.',
+        'Recordings of this Google Meet are added automatically after the session ends (checked when anyone opens the session or its recordings, for 14 days). Students can open them only if the organizer account’s Google Drive sharing allows it.',
       // AP-MEET-03: recordings of a Microsoft Teams meeting created by AcademiaPath.
       teamsRecordingsHelp:
-        'Recordings of this Microsoft Teams meeting are listed after the session ends, when staff open it (for 14 days) or press “Check for recordings now”. They open with a short-lived link from Microsoft; if one cannot be opened, edit it and paste its share link instead.',
+        'Recordings of this Microsoft Teams meeting are added automatically after the session ends (checked when anyone opens the session or its recordings, for 14 days). They open with a short-lived link from Microsoft; if one cannot be opened, edit it and paste its share link instead.',
       teamsCheckedNone: 'No new recordings yet. Microsoft can take a while to prepare the file after the meeting ends.',
       checkRecordings: 'Check for recordings now',
       checkingRecordings: 'Checking…',
@@ -377,11 +386,19 @@ const es: CommunicationMessages = {
       close: 'Cerrar',
       removeConfirm: (title: string) => `¿Quitar «${title}»? Se retira su notificación.`,
       keep: 'Conservarla',
+      recordingHidden: 'No visible para los estudiantes',
+      publish: 'Publicar',
+      hide: 'Ocultar',
+      publishRecording: (title: string) => `Publicar «${title}» para los estudiantes`,
+      hideRecording: (title: string) => `Ocultar «${title}» a los estudiantes`,
+      recordingPublishedDone: 'Grabación publicada. Los miembros del curso la ven cuando la sesión está publicada.',
+      recordingHiddenDone: 'Grabación oculta para los estudiantes.',
+      teamsHost: (email: string) => `Anfitrión: ${email}. Para iniciar la reunión como anfitrión, inicia sesión en Teams con esta cuenta («Iniciar sesión» en la página para unirse de Teams).`,
       recordingLimit: 'Esta sesión tiene 10 grabaciones, el máximo.',
       meetRecordingsHelp:
-        'Las grabaciones de este Google Meet se agregan automáticamente cuando termina la sesión (se revisan al abrir la sesión o sus grabaciones, durante 14 días). Los estudiantes solo pueden abrirlas si el uso compartido de Google Drive de la cuenta organizadora lo permite.',
+        'Las grabaciones de este Google Meet se agregan automáticamente cuando termina la sesión (se revisan cuando alguien abre la sesión o sus grabaciones, durante 14 días). Los estudiantes solo pueden abrirlas si el uso compartido de Google Drive de la cuenta organizadora lo permite.',
       teamsRecordingsHelp:
-        'Las grabaciones de esta reunión de Microsoft Teams se listan cuando termina la sesión, cuando el personal la abre (durante 14 días) o pulsa «Buscar grabaciones ahora». Se abren con un enlace temporal de Microsoft; si alguna no se puede abrir, edítala y pega su enlace para compartir.',
+        'Las grabaciones de esta reunión de Microsoft Teams se agregan automáticamente cuando termina la sesión (se revisan cuando alguien abre la sesión o sus grabaciones, durante 14 días). Se abren con un enlace temporal de Microsoft; si alguna no se puede abrir, edítala y pega su enlace para compartir.',
       teamsCheckedNone: 'Todavía no hay grabaciones nuevas. Microsoft puede tardar un poco en preparar el archivo después de la reunión.',
       checkRecordings: 'Buscar grabaciones ahora',
       checkingRecordings: 'Buscando…',

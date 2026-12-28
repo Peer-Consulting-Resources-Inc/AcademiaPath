@@ -19,6 +19,7 @@ import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
 import { auditLog, studyPackNotes, userCredentials, users } from '../../src/db/schema/index.js';
 import { NOTE_MAX_CHARS, STUDY_PACK_READER_RATE_LIMIT } from '../../src/routes/study-packs.js';
+import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { multipartBody } from '../helpers/documents.js';
 import { syntheticHandbook } from '../helpers/study-pack-fixtures.js';
@@ -80,6 +81,7 @@ describe('study pack reader API (PostgreSQL)', { skip: testServerUrl ? false : '
   before(async () => {
     storageDir = join(await mkdtemp(join(tmpdir(), 'ap-study-reader-test-')), 'store');
     database = await createTestDatabase();
+    await setContentReview(database.db, true);
     await seedDevUsers(database.db, PASSWORD);
     for (const person of ['classmate', 'outsider'] as const) {
       const [user] = await database.db.insert(users).values({ email: EMAILS[person], givenName: 'Test', familyName: person }).returning();

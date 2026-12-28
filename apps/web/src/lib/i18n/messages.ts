@@ -40,6 +40,7 @@ import { forums } from './catalog/forums';
 import { groups } from './catalog/groups';
 import { preview } from './catalog/preview';
 import { quality } from './catalog/quality';
+import { publishing } from './catalog/publishing';
 
 export type Locale = 'en' | 'es';
 export const LOCALES: Locale[] = ['en', 'es'];
@@ -95,7 +96,7 @@ const en = {
     published: 'Published',
     archived: 'Archived',
     submitted: 'In review',
-    approved: 'Approved',
+    approved: 'Published',
     returned: 'Returned',
     active: 'Active',
     inactive: 'Inactive',
@@ -244,7 +245,7 @@ const en = {
       student: 'Continue your studies: your courses, progress, deadlines and university community in one place.',
       instructor: 'Your teaching overview: courses, grading, student progress and communication with your classes.',
       non_editing_instructor: 'Your grading overview: course content, submissions to grade and communication with your students.',
-      design_team: 'Your design overview: content awaiting review and the courses you help build.',
+      design_team: 'Your design overview: the courses you help build and their content.',
       administrator: 'Your institutional overview: communications, courses and administration tools.',
     },
     recentActivity: 'Recent activity',
@@ -389,6 +390,7 @@ const en = {
   assessment: assessment.en,
   questionImport: questionImport.en,
   studyPacks: studyPacks.en,
+  publishing: publishing.en,
   gradebook: gradebook.en,
   certificates: certificates.en,
   communications: communications.en,
@@ -683,7 +685,7 @@ const es: Messages = {
     published: 'Publicado',
     archived: 'Archivado',
     submitted: 'En revisión',
-    approved: 'Aprobado',
+    approved: 'Publicado',
     returned: 'Devuelto',
     active: 'Activo',
     inactive: 'Inactivo',
@@ -831,7 +833,7 @@ const es: Messages = {
       student: 'Continúa tus estudios: tus cursos, avance, plazos y comunidad universitaria en un solo lugar.',
       instructor: 'Tu resumen docente: cursos, calificación, avance del estudiantado y comunicación con tus clases.',
       non_editing_instructor: 'Tu resumen de calificación: contenido del curso, entregas por calificar y comunicación con tus estudiantes.',
-      design_team: 'Tu resumen de diseño: contenido pendiente de revisión y los cursos que ayudas a construir.',
+      design_team: 'Tu resumen de diseño: los cursos que ayudas a construir y su contenido.',
       administrator: 'Tu resumen institucional: comunicaciones, cursos y herramientas de administración.',
     },
     recentActivity: 'Actividad reciente',
@@ -975,6 +977,7 @@ const es: Messages = {
   assessment: assessment.es,
   questionImport: questionImport.es,
   studyPacks: studyPacks.es,
+  publishing: publishing.es,
   gradebook: gradebook.es,
   certificates: certificates.es,
   communications: communications.es,

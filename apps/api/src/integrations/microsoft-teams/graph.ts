@@ -198,7 +198,8 @@ export type MeetingDetails = { subject: string; start: Date; end: Date };
  */
 export const LOBBY_BYPASS = ['everyone', 'organization', 'organizer'] as const;
 export const PRESENTERS = ['organizer', 'everyone'] as const;
-export type MeetingOptions = { lobbyBypass: (typeof LOBBY_BYPASS)[number]; presenters: (typeof PRESENTERS)[number] };
+/** AP-REBUILD-01 `recordAutomatically`: Teams starts recording when the meeting starts (Graph's property of the same name). */
+export type MeetingOptions = { lobbyBypass: (typeof LOBBY_BYPASS)[number]; presenters: (typeof PRESENTERS)[number]; recordAutomatically: boolean };
 const MEETING_ID = /^[!-~]{1,1024}$/;
 const meetingPath = (config: MicrosoftTeamsConfig, id: string) => `${config.endpoints.graph}/me/onlineMeetings/${encodeURIComponent(id)}`;
 
@@ -214,7 +215,11 @@ export function isTeamsJoinUrl(value: string): boolean {
 }
 
 const detailsBody = (details: MeetingDetails) => ({ subject: details.subject, startDateTime: details.start.toISOString(), endDateTime: details.end.toISOString() });
-const optionsBody = (options: MeetingOptions) => ({ lobbyBypassSettings: { scope: options.lobbyBypass }, allowedPresenters: options.presenters });
+const optionsBody = (options: MeetingOptions) => ({
+  lobbyBypassSettings: { scope: options.lobbyBypass },
+  allowedPresenters: options.presenters,
+  recordAutomatically: options.recordAutomatically,
+});
 
 /** onlineMeetings create: a meeting of the connected account with the class's title and times and the institution's meeting options. */
 export async function createOnlineMeeting(config: MicrosoftTeamsConfig, token: string, details: MeetingDetails, options: MeetingOptions): Promise<OnlineMeeting> {
@@ -236,7 +241,7 @@ async function patchMeeting(config: MicrosoftTeamsConfig, token: string, id: str
 }
 /** onlineMeetings update: the class's new title and times. Its options stay as they are (perhaps changed by hand in Teams). */
 export const updateOnlineMeeting = (config: MicrosoftTeamsConfig, token: string, id: string, details: MeetingDetails) => patchMeeting(config, token, id, detailsBody(details));
-/** AP-MEET-06: onlineMeetings update: only who skips the lobby and who can present. */
+/** AP-MEET-06: onlineMeetings update: only the institution's meeting options (lobby, presenters, automatic recording). */
 export const updateMeetingOptions = (config: MicrosoftTeamsConfig, token: string, id: string, options: MeetingOptions) => patchMeeting(config, token, id, optionsBody(options));
 
 /** onlineMeetings delete; a meeting that no longer exists counts as deleted. */

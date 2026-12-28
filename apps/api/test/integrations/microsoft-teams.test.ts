@@ -305,7 +305,7 @@ describe('Microsoft Teams and the live-class platform (AP-MEET-03)', { skip: tes
     assert.equal(meeting.deleted, true);
   });
 
-  it('recordings: listed for staff only, opened through a short-lived link, never streamed; unresolved ones go back with a notice', async () => {
+  it('recordings: looked for whoever opens the class, opened through a short-lived link, never streamed; unresolved ones go back with a notice', async () => {
     number += 1;
     const created = await liveClass(w, { number, title: `Taller ${number}`, startsInMinutes: 10, minutes: 60 });
     const meeting = fakeMeeting((await teamsMeeting(created.id)).session.joinUrl!);
@@ -314,12 +314,12 @@ describe('Microsoft Teams and the live-class platform (AP-MEET-03)', { skip: tes
     const viaFile = w.ms.addRecording(meeting.id, { createdAt: new Date(end.getTime() - 20 * MINUTE), endAt: end, content: 'bytes', file: { name: `Taller ${number}-20261201_1500-Meeting Recording.mp4`, createdAt: new Date(end.getTime() + 5 * MINUTE) } });
     const unresolved = w.ms.addRecording(meeting.id, { createdAt: new Date(end.getTime() - 10 * MINUTE), endAt: new Date(end.getTime() + 3 * 60 * MINUTE), content: 'bytes' });
     w.clock.set(new Date(end.getTime() + 10 * MINUTE));
-    // Students opening the class do not call Graph.
+    // AP-REBUILD-01: a student opening the class after it ended is enough; Graph is asked once per 10 minutes, whoever opens it.
     const before = w.ms.count('recordings.list');
-    assert.equal((await event('student', created.id)).session.recordings.length, 0);
-    assert.equal(w.ms.count('recordings.list'), before);
-    // Staff opening it imports them (once per 10 minutes).
+    assert.equal((await event('student', created.id)).session.recordings.length, 3);
+    assert.equal((await event('classmate', created.id)).session.recordings.length, 3);
     const staff = await event('instructor', created.id);
+    assert.equal(w.ms.count('recordings.list'), before + 1);
     assert.equal(staff.session.recordings.length, 3);
     assert.ok(staff.session.recordings.every((recording) => recording.host === 'teams.microsoft.com' && recording.url === `/api/v1/calendar/events/${created.id}/recordings/${recording.id}/open`));
     const notified = await raw("SELECT 1 FROM notifications WHERE type = 'recording_available' AND user_id = $1", [w.userId('student')]);
