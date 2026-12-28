@@ -4,6 +4,10 @@ name: Deploy to Cloud Run (demo)
 # web app to Cloud Run in project elearning-514315. Everything carries the "academiapath" prefix and the
 # label app=academiapath, so it stays separate from the ITIL resources in the same project.
 #
+# AP-OPS-10: each service is deployed as a new revision without traffic, tested at its own URL, and only then gets the
+# traffic (API first, then web). If anything fails, the previous revisions keep serving, or serve again. The traffic
+# steps are in infra/cloud-run-release.sh; rollback.yml goes back to the previous revisions by hand. See infra/README.md.
+#
 # Required GitHub secret: GCP_SA_KEY (JSON key of academiapath-deployer@elearning-514315.iam.gserviceaccount.com).
 # Optional GitHub secret: API_PROXY_TOKEN (AP-SEC-06; `openssl rand -hex 32`). When set, the web app forwards each
 # browser's address to the API with it, so rate limits and audit records are per client; when empty or missing, neither
@@ -98,6 +102,9 @@ jobs:
             echo "WEB_URL=https://${WEB_SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"
           } >> "$GITHUB_ENV"
 
+      - name: Revisions that serve now
+        run: bash infra/cloud-run-release.sh record
+
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
@@ -112,6 +119,7 @@ jobs:
           docker push "$WEB_IMAGE"
 
       - name: Run database migrations
+        # Before the new revisions exist, while the previous ones serve: safe because migrations only add (see infra/README.md).
         run: |
           gcloud run jobs deploy "$MIGRATE_JOB" \
             --image="$MIGRATE_IMAGE" \
@@ -257,7 +265,9 @@ jobs:
           fi
           # Both integrations' settings travel in the one list of optional live-class settings.
           MEET_VARS="${MEET_VARS}${TEAMS_VARS}"
+          # AP-OPS-10: no traffic until it is tested (gcloud refuses --no-traffic for the very first deployment of a service).
           gcloud run deploy "$API_SERVICE" \
+            ${API_OLD:+--no-traffic} --tag=candidate \
             --image="$API_IMAGE" \
             --region="$REGION" \
             --service-account="$RUNTIME_SA" \
@@ -273,6 +283,9 @@ jobs:
             --labels=app=academiapath \
             --allow-unauthenticated
 
+      - name: Test the new API revision (no traffic yet)
+        run: bash infra/cloud-run-release.sh test-api
+
       - name: Deploy web
         env:
           API_PROXY_TOKEN: ${{ secrets.API_PROXY_TOKEN }}
@@ -282,6 +295,7 @@ jobs:
           PROXY_TOKEN_VAR=""
           if [ -n "$API_PROXY_TOKEN" ]; then PROXY_TOKEN_VAR=",API_PROXY_TOKEN=${API_PROXY_TOKEN}"; fi
           gcloud run deploy "$WEB_SERVICE" \
+            ${WEB_OLD:+--no-traffic} --tag=candidate \
             --image="$WEB_IMAGE" \
             --region="$REGION" \
             --service-account="$RUNTIME_SA" \
@@ -291,6 +305,18 @@ jobs:
             --memory=1Gi \
             --labels=app=academiapath \
             --allow-unauthenticated
+
+      - name: Test the new web revision (no traffic yet)
+        run: bash infra/cloud-run-release.sh test-web
+
+      - name: Send traffic to the new API revision
+        run: bash infra/cloud-run-release.sh switch-api
+
+      - name: Test the new web revision with the new API
+        run: bash infra/cloud-run-release.sh test-both
+
+      - name: Send traffic to the new web revision
+        run: bash infra/cloud-run-release.sh switch-web
 
       - name: Smoke test
         run: |
@@ -306,3 +332,7 @@ jobs:
           fi
           curl --fail --silent --show-error --output /dev/null "${WEB_URL}/login"
           echo "Web: ${WEB_URL}"
+
+      - name: Keep the previous revisions serving
+        if: failure() || cancelled()
+        run: bash infra/cloud-run-release.sh keep-old

@@ -84,6 +84,12 @@ jobs:
             echo "The API runs image ${TAG}, but main is ${GITHUB_SHA::12}. Seed only after the deployment of main has succeeded."
             exit 1
           fi
+          # AP-OPS-10: that is the newest image deployed; after a failed deployment or a rollback an earlier one still serves.
+          SERVING="$(curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "https://${API_SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app/api/v1/ready" | jq -r '.buildSha')"
+          if [ "$SERVING" != "$GITHUB_SHA" ]; then
+            echo "The API serves build ${SERVING}, but main is ${GITHUB_SHA}. Seed only after the deployment of main has succeeded."
+            exit 1
+          fi
           {
             echo "SEED_IMAGE=${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/migrate:${TAG}"
             echo "WEB_URL=https://${WEB_SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"
