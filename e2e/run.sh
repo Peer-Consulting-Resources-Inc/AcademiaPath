@@ -78,9 +78,10 @@ export DOCUMENT_STORAGE_DIR="$WORK/documents" DEMO_FILES_DIR="$WORK/demo-files"
 
 BASE="http://localhost:$WEB_PORT"
 # Every test file signs the demo accounts in on its own, so the disposable API allows more sign-ins per account than
-# the production default (5 per 15 minutes); rate limiting itself is covered by the API tests (and, per client address
+# the production default (5 per 15 minutes) and than the suite has files (52 of its 65 sign the administrator in, and a
+# whole run can take less than 15 minutes); rate limiting itself is covered by the API tests (and, per client address
 # through the web proxy, by e2e/client-ip-limits.test.ts, which reads E2E_LOGIN_RATE_LIMIT_MAX).
-export E2E_LOGIN_RATE_LIMIT_MAX=50
+export E2E_LOGIN_RATE_LIMIT_MAX=100
 # AP-MEET-02: Google Meet runs against a FAKE Google on 127.0.0.1 (apps/api/test/helpers/fake-google-server.ts); no real
 # Google endpoint is ever called. The client secret and token key are random per run and never printed.
 GOOGLE_OAUTH_CLIENT_ID="123456789012-e2efakeclient.apps.googleusercontent.com"
