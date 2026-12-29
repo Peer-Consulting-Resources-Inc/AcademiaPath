@@ -2,11 +2,12 @@
  * AP-STUDY-03 flashcards, practice tests and the mock exam in the browser (run through e2e/run.sh against the production
  * build), on a synthetic handbook with an approved study pack. Flashcards flip in 3D with a click or Space (instantly with
  * reduced motion), ← → move between cards, and the Leitner boxes, Due today and My mistakes follow the server. Practice
- * tests ask one question at a time and the server returns the explanation after each answer; a score of 80 % with every
- * section read masters the module. The mock exam has an exam mode (timed, flag, palette, answers changeable, results at
- * the end, finished by the page when the time runs out) and a practice mode (feedback per answer). The course team sets
- * the number of mock exam questions on the draft, which is reviewed. English and Spanish, a 390 px phone, no
- * request leaving the app, and no answer key in the browser before an answer is given.
+ * (AP-REBUILD-01 C1) asks ten questions of the module, one at a time, and the server returns why each option is right or
+ * wrong after each answer; a score of 80 % with every section read masters the module. The mock exam has an exam mode
+ * (timed, flag, palette, answers changeable, results at the end, finished by the page when the time runs out) and a
+ * practice mode (feedback per answer). The course team sets the number of mock exam questions on the draft, which is
+ * reviewed. English and Spanish, a 390 px phone, no request leaving the app, and no answer key in the browser before an
+ * answer is given.
  */
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
@@ -20,10 +21,9 @@ let browser: Browser;
 let course: Awaited<ReturnType<typeof isolatedCourse>>;
 let activityId: string;
 let documentText = '';
-type Outline = { modules: Array<{ id: string; flashcardCount: number; sections: Array<{ id: string }>; practiceTests: Array<{ id: string; questionCount: number }> }>; mockExam: { questionCount: number; timeLimitMinutes: number; passPercent: number } };
+type Outline = { modules: Array<{ id: string; title: string; flashcardCount: number; practiceQuestionCount: number; sections: Array<{ id: string }> }>; mockExam: { questionCount: number; timeLimitMinutes: number; passPercent: number } };
 let outline: Outline;
 const key = new Map<string, number>();
-const testQuestions = new Map<string, string[]>();
 
 const documentPath = () => `/courses/${course.courseId}/activities/${activityId}`;
 const studyPath = (tab = '', query = '') => `${documentPath()}/study${tab ? `/${tab}` : ''}${query}`;
@@ -95,13 +95,12 @@ before(async () => {
   await apiWrite('instructor', 'POST', `/courses/${course.courseId}/activities/${activityId}/submit`);
   await apiWrite('reviewer', 'POST', `/courses/${course.courseId}/activities/${activityId}/review`, { decision: 'approve' });
   // The answer key, as the course team sees it on the draft, so the test can answer on purpose (the browser never has it).
-  const staff = await apiGet<{ working: { pack: { modules: Array<{ questions: Array<{ id: string; correct: number }>; practiceTests: Array<{ id: string; questionIds: string[] }> }> } } }>(
+  const staff = await apiGet<{ working: { pack: { modules: Array<{ questions: Array<{ id: string; correct: number }> }> } } }>(
     'instructor',
     `/courses/${course.courseId}/activities/${activityId}/study-pack`,
   );
   for (const module of staff.working.pack.modules) {
     for (const question of module.questions) key.set(question.id, question.correct);
-    for (const test of module.practiceTests) testQuestions.set(test.id, test.questionIds);
   }
   await apiWrite('instructor', 'POST', `/courses/${course.courseId}/activities/${activityId}/study-pack/submit`);
   await apiWrite('reviewer', 'POST', `/courses/${course.courseId}/activities/${activityId}/study-pack/review`, { decision: 'approve' });
@@ -118,7 +117,7 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
   it('flashcards: 3D flip with a click or Space, arrow keys, Leitner boxes, Due today, My mistakes and shuffle', async () => {
     const cards = outline.modules[0]!.flashcardCount;
     assert.ok(cards >= 3, 'the synthetic module has flashcards');
-    const { page, external } = await open('student', studyPath('flashcards', '?module=m1'));
+    const { page, external } = await open('student', studyPath('flashcards'));
     const deck = page.getByTestId('flashcards');
     await deck.getByRole('heading', { name: EN.flashcards.heading }).waitFor();
     assert.equal(await page.getByRole('navigation', { name: EN.tabs.label }).getByRole('link', { name: EN.tabs.flashcards }).getAttribute('aria-current'), 'page');
@@ -186,17 +185,18 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
     await page.context().close();
   });
 
-  it('practice test: one question at a time, checked by the server; 80 % with every section read masters the module', async () => {
+  it('practice: ten questions, one at a time, checked by the server; 80 % with every section read masters the module', async () => {
     for (const section of outline.modules[0]!.sections) await apiWrite('student', 'PUT', `/courses/${course.courseId}/activities/${activityId}/study-pack/student/me/sections/${section.id}`, { read: true });
-    const testId = outline.modules[0]!.practiceTests[0]!.id;
-    const ids = testQuestions.get(testId)!;
-    const total = ids.length;
-    const { page, external, bodies } = await open('student', studyPath('practice', '?module=m1'));
+    const total = outline.modules[0]!.practiceQuestionCount;
+    assert.equal(total, 10);
+    // The course's practice page lists its modules; choosing one opens its first question.
+    const { page, external, bodies } = await open('student', `/courses/${course.courseId}/practice`);
+    const row = page.locator(`[data-practice-module="${activityId}"]`);
+    await row.getByText(EN.states.reading, { exact: true }).waitFor();
+    await row.getByText(EN.practice.questions(total)).waitFor();
+    await row.getByRole('link', { name: new RegExp(`^${EN.practice.start}`) }).click();
     const practice = page.getByTestId('practice');
-    await practice.getByRole('heading', { name: EN.practice.heading, level: 1 }).waitFor();
-    await practice.getByText(EN.states.reading, { exact: true }).waitFor();
-    await practice.getByText(EN.practice.questions(total)).first().waitFor();
-    await practice.getByRole('button', { name: `${EN.practice.start}: ${EN.practice.test(1)}` }).click();
+    await practice.getByRole('heading', { name: outline.modules[0]!.title, level: 1 }).waitFor();
 
     const runner = page.getByTestId('attempt-runner');
     await runner.getByRole('heading', { name: new RegExp(`^${EN.practice.questionOf(1, total)}`) }).waitFor();
@@ -205,6 +205,8 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
     await runner.getByText(EN.practice.chooseAnswer).waitFor();
     // Before an answer the browser has no answer key and no explanation.
     assert.ok(bodies.length > 0 && bodies.every((body) => !body.includes('correctIndex') && !body.includes('explanations')));
+    const ids = (JSON.parse(bodies[0]!.slice(bodies[0]!.indexOf('{'))) as { questions: Array<{ id: string }> }).questions.map((question) => question.id);
+    assert.equal(new Set(ids).size, total);
 
     const miss = (total - 1) / total >= 0.8 ? 1 : -1;
     for (const [index, questionId] of ids.entries()) {
@@ -215,9 +217,11 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
       const feedback = runner.getByTestId('attempt-feedback');
       await feedback.getByText(index === miss ? EN.reader.incorrect : EN.reader.correct, { exact: true }).waitFor();
       assert.equal(await feedback.locator('li').count(), 4);
+      assert.equal(await feedback.locator('[data-option="correct"]').count(), 1);
+      assert.equal(await feedback.locator('[data-option="wrong"]').count(), index === miss ? 1 : 0);
       assert.match(await feedback.innerText(), /Source: Page \d+/);
       // The answer is final once the explanation is shown.
-      assert.equal(await runner.getByRole('radio').first().isDisabled(), true);
+      assert.equal(await runner.getByRole('radio').count(), 0);
       await runner.getByRole('button', { name: index === total - 1 ? EN.practice.seeScore : EN.practice.next }).click();
     }
     const percent = Math.round(((miss === -1 ? total : total - 1) / total) * 100);
@@ -228,14 +232,10 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
     await result.getByText(EN.practice.review).click();
     assert.equal(await result.getByTestId('attempt-review').locator('> ol > li').count(), total);
 
-    await practice.getByRole('button', { name: new RegExp(EN.practice.back) }).click();
-    await practice.getByText(EN.states.mastered, { exact: true }).waitFor();
-    await practice.getByText(EN.practice.best(percent)).waitFor();
-    // The reader's overview shows the module as mastered too.
-    // (The reader resumes at the last section; All modules opens the overview.)
-    await page.getByRole('navigation', { name: EN.tabs.label }).getByRole('link', { name: EN.tabs.read }).click();
-    await page.getByTestId('reader-outline').getByRole('button', { name: EN.reader.allModules }).click();
-    await page.getByTestId('reader-module-m1').getByText(EN.states.mastered, { exact: true }).waitFor();
+    await practice.getByRole('link', { name: EN.practice.back }).click();
+    await page.waitForURL(new RegExp(`/courses/${course.courseId}/practice$`));
+    await row.getByText(EN.states.mastered, { exact: true }).waitFor();
+    await row.getByText(EN.practice.best(percent)).waitFor();
     assert.deepEqual(external, []);
     await page.context().close();
   });
@@ -338,7 +338,7 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
     await noHorizontalScroll(page);
     assert.deepEqual(await interfaceLeaks(page, 'es'), []);
 
-    await page.goto(`${BASE}${studyPath('flashcards', '?module=m2')}`);
+    await page.goto(`${BASE}${studyPath('flashcards')}`);
     await settle(page);
     const card = page.getByTestId('flashcard');
     await card.click();
@@ -349,9 +349,9 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
     await noHorizontalScroll(page);
     assert.deepEqual(await interfaceLeaks(page, 'es'), []);
 
-    await page.goto(`${BASE}${studyPath('practice', '?module=m1')}`);
+    await page.goto(`${BASE}/courses/${course.courseId}/practice`);
     await settle(page);
-    await page.getByTestId('practice').getByText(ES.states.mastered, { exact: true }).waitFor();
+    await page.locator(`[data-practice-module="${activityId}"]`).getByText(ES.states.mastered, { exact: true }).waitFor();
     await noHorizontalScroll(page);
     assert.deepEqual(await interfaceLeaks(page, 'es'), []);
     assert.deepEqual(external, []);

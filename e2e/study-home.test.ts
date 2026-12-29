@@ -123,7 +123,7 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
     }
   });
 
-  it('course home: a light student banner without My grades or Tutor; study pack modules with their states and Start, then Continue', async () => {
+  it('course home: a light student banner without My grades or Tutor; the module with its state and Start, then Continue', async () => {
     const { page, external } = await open('student', sectionsPath());
     assert.equal(await page.locator('[data-heritage-banner]').count(), 0, 'no navy banner for students');
     const banner = page.locator('[data-course-banner="light"]');
@@ -131,26 +131,24 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
     for (const name of [MESSAGES.en.nav.myGrades, MESSAGES.en.nav.tutor, MESSAGES.en.nav.studyAssistant]) assert.equal(await banner.getByRole('link', { name }).count(), 0, name);
     const card = page.locator(`#section-${course.sectionId} [data-study-pack="${activityId}"]`);
     await card.getByText(EN.label).waitFor();
-    assert.equal(await card.locator('[data-module]').first().isVisible(), false, 'the module list is closed until opened');
-    await card.locator('summary').click();
-    await card.locator('[data-module]').first().waitFor();
-    assert.equal(await card.locator('[data-module]').count(), pack.modules.length);
-    assert.deepEqual(await card.locator('[data-module]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-state'))), pack.modules.map(() => 'not_started'));
-    assert.equal(await card.getByTestId('study-pack-mastered').innerText(), EN.home.mastered(0, pack.modules.length));
+    // One document is one module for students, however many chapters it has (AP-REBUILD-01 C1).
+    const sections = pack.modules.flatMap((module) => module.sections);
+    assert.deepEqual(await card.locator('[data-module]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-state'))), ['not_started']);
+    await card.getByText(EN.reader.sectionsRead(0, sections.length)).waitFor();
     await card.getByRole('link', { name: new RegExp(`^${EN.home.start}`) }).click();
-    await page.waitForURL(/\/study\?section=m1s1/);
+    await page.waitForURL(/\/study\?module=m1$/);
+    await page.getByTestId('module-start').click();
     await page.getByTestId('reader-section').waitFor();
     assert.deepEqual(external, [], 'no request leaves the app (the reader font is bundled)');
 
-    // Every section of module 1 read and a practice score of 100 %: module 1 is mastered.
-    for (const section of pack.modules[0]!.sections) await apiWrite('student', 'PUT', `${me()}/sections/${section.id}`, { read: true });
+    // Every section read but the last, and a practice score of 100 %: still reading. With the last one, it is mastered.
+    for (const section of sections.slice(0, -1)) await apiWrite('student', 'PUT', `${me()}/sections/${section.id}`, { read: true });
     await takePractice(pack.modules[0]!.practiceTests[0]!.id);
     await page.goto(`${BASE}${sectionsPath()}`);
     await settle(page);
     const again = page.locator(`[data-study-pack="${activityId}"]`);
-    await again.locator('summary').click();
-    await again.locator('[data-module="m1"][data-state="mastered"]').waitFor();
-    assert.equal(await again.getByTestId('study-pack-mastered').innerText(), EN.home.mastered(1, pack.modules.length));
+    await again.getByText(EN.reader.sectionsRead(sections.length - 1, sections.length)).waitFor();
+    await again.locator('[data-module="m1"]:not([data-state="mastered"]):not([data-state="not_started"])').waitFor();
     await again.getByRole('link', { name: new RegExp(`^${EN.home.continue}`) }).waitFor();
     await page.context().close();
   });
@@ -216,7 +214,7 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
     await insights.getByRole('heading', { name: EN.insights.heading }).waitFor();
     await insights.getByText(EN.insights.students(1)).waitFor();
     const row = insights.locator('[data-insight-module="m1"]');
-    assert.deepEqual(await row.locator('td').allInnerTexts(), ['1', '1', '1', EN.percent(100)]);
+    assert.deepEqual(await row.locator('td').allInnerTexts(), ['1', '0', '1', EN.percent(100)]);
     const details = insights.locator('[data-insight-missed="m1"]');
     await details.locator('summary').click();
     await details.getByText(missed.prompt, { exact: true }).waitFor();
@@ -234,7 +232,7 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
 
     const cards = pack.modules[0]!.flashcards.filter((card) => !card.excluded && card.termId === missed.termId);
     assert.ok(cards.length > 0);
-    const { page } = await open('student', `${documentPath()}/study/flashcards?module=m1`);
+    const { page } = await open('student', `${documentPath()}/study/flashcards`);
     await page.getByRole('button', { name: EN.flashcards.mistakes(cards.length) }).click();
     await page.getByText(EN.flashcards.cardOf(1, cards.length)).waitFor();
     await page.getByTestId('flashcard').click();
@@ -246,16 +244,16 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
 
   it('reader: answering a quick check marks the section read; a key term asks the study assistant', async () => {
     const modules = await Promise.all(
-      pack.modules.slice(1).map((module) => apiGet<{ module: { sections: Array<{ id: string; quickCheck: unknown }> } }>('student', `${documentPath()}/study-pack/student/modules/${module.id}`)),
+      ['m1'].map((moduleId) => apiGet<{ module: { sections: Array<{ id: string; quickCheck: unknown }> } }>('student', `${documentPath()}/study-pack/student/modules/${moduleId}`)),
     );
-    const sectionId = modules.flatMap((entry) => entry.module.sections).find((section) => section.quickCheck)!.id;
+    // The last section of the module, which nobody has read yet.
+    const sectionId = modules.flatMap((entry) => entry.module.sections).findLast((section) => section.quickCheck)!.id;
     const { page } = await open('student', `${documentPath()}/study?section=${sectionId}`);
     const section = page.getByTestId('reader-section');
     const mark = section.getByTestId('mark-read');
     assert.equal(await mark.getAttribute('aria-pressed'), 'false');
     const check = section.getByTestId('quick-check');
-    await check.getByRole('radio').first().check();
-    await check.getByRole('button', { name: EN.reader.checkAnswer }).click();
+    await check.locator('li button').first().click();
     await page.waitForFunction(() => document.querySelector('[data-testid="mark-read"]')?.getAttribute('aria-pressed') === 'true');
 
     await page.goto(`${BASE}${documentPath()}/study?section=m1s1`);

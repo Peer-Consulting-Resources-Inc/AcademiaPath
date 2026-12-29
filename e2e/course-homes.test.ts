@@ -287,6 +287,65 @@ describe('course homes by program type (AP-PROG-02)', () => {
     await page.context().close();
   });
 
+  it('study steps: the current module, then the content, practice and exam pages; the course team previews the same (AP-REBUILD-01 C1)', async () => {
+    for (const [ids, locale] of [[academic, 'es'], [cert, 'en']] as const) {
+      const s = words(locale).study;
+      const r = MESSAGES[locale].studyPacks.reader;
+      const p = MESSAGES[locale].studyPacks.practice;
+      const summary = async () => (await apiGet<{ study: { sectionCount: number; readCount: number; exam: { questionCount: number; timeLimitMinutes: number } } }>('student', `${coursePath(ids)}/home`)).study;
+      const { sectionCount, readCount, exam } = await summary();
+      const page = await open('student', coursePath(ids), { locale });
+      const card = page.getByTestId('current-module');
+      await card.getByRole('heading', { name: 'Harbour basics' }).waitFor();
+      await card.getByText(r.sectionsRead(readCount, sectionCount)).waitFor();
+      assert.ok((await card.getByTestId('next-section').innerText()).length > 3);
+      const steps = page.getByTestId('study-steps').locator('[data-step]');
+      assert.deepEqual(await steps.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-step'))), ['content', 'practice', 'assistant', 'exam']);
+      await steps.nth(2).getByText(s.ruleBased).waitFor();
+      await steps.nth(3).getByText(s.examText(exam.questionCount, exam.timeLimitMinutes)).waitFor();
+
+      // Content: the module with its number and progress; reading a section there moves both.
+      await steps.nth(0).getByRole('link').click();
+      await page.waitForURL(new RegExp(`${coursePath(ids)}/content$`));
+      const row = page.locator(`[data-module-row="${ids.document}"]`);
+      await row.getByText(r.moduleNumber(1)).waitFor();
+      await page.getByTestId('overall-progress').getByText(s.overallText(0, 1, readCount, sectionCount)).waitFor();
+      assert.deepEqual(await interfaceLeaks(page, locale), []);
+      await page.goto(`${BASE}${coursePath(ids)}/activities/${ids.document}/study?section=m1s1`);
+      await page.getByTestId('mark-read').click();
+      await page.locator('[data-testid="mark-read"][aria-pressed="true"]').waitFor();
+      await page.goto(`${BASE}${coursePath(ids)}/content`);
+      await page.getByTestId('overall-progress').getByText(s.overallText(0, 1, readCount + 1, sectionCount)).waitFor();
+      await row.getByRole('link', { name: new RegExp(`^${s.moduleContinue}`) }).waitFor();
+
+      // Practice lists the modules with questions; the exam step opens the mock exam, unlocked.
+      await page.goto(`${BASE}${coursePath(ids)}/practice`);
+      await page.locator(`[data-practice-module="${ids.document}"]`).getByText(p.questions(10)).waitFor();
+      assert.deepEqual(await interfaceLeaks(page, locale), []);
+      await page.goto(`${BASE}${coursePath(ids)}/exam`);
+      // (An earlier test left one open in the certification course.)
+      const mock = MESSAGES[locale].studyPacks.exam;
+      await page.getByTestId('mock-exam').getByRole('button', { name: new RegExp(`^(${mock.start}|${mock.resume})`) }).waitFor();
+      await page.goto(`${BASE}${coursePath(ids)}`);
+      await card.getByRole('link', { name: s.continue }).click();
+      await page.waitForURL(/\/study\?section=/);
+      await page.getByTestId('reader-section').waitFor();
+      await page.context().close();
+    }
+    // The course team's preview shows the same screens, with nobody's progress.
+    const s = words('en').study;
+    const team = await open('instructor', `${coursePath(academic)}?view=student`);
+    await team.getByTestId('current-module').getByRole('link', { name: s.start }).waitFor();
+    await team.locator('[data-step="content"]').getByRole('link').click();
+    await team.waitForURL(/\/content\?view=student$/);
+    await team.getByText(words('en').previewNotice).waitFor();
+    await team.locator(`[data-module-row="${academic.document}"]`).getByRole('link', { name: new RegExp(`^${s.moduleStart}`) }).click();
+    await team.getByTestId('module-start').click();
+    await team.getByTestId('reader-section').getByTestId('section-continue').waitFor();
+    assert.match(team.url(), /view=student/);
+    await team.context().close();
+  });
+
   it('staff keep their tools and preview the student view, without unapproved content', async () => {
     const h = words('en');
     for (const ids of [cert, academic]) {
@@ -335,14 +394,14 @@ describe('course homes by program type (AP-PROG-02)', () => {
         const active = (await page.getByTestId('course-home-tabs').locator('[aria-current="page"]').boundingBox())!;
         assert.ok(active.x >= 0 && active.x + active.width <= 376, `${tab} ${locale}: the open tab is in sight`);
       }
-      for (const path of [coursePath(academic), `${coursePath(academic)}/activities/${academic.lesson}`, `${coursePath(academic)}/activities/${academic.document}`]) {
+      for (const path of [coursePath(academic), `${coursePath(academic)}/content`, `${coursePath(academic)}/practice`, `${coursePath(academic)}/exam`, `${coursePath(academic)}/activities/${academic.lesson}`, `${coursePath(academic)}/activities/${academic.document}`]) {
         await page.goto(`${BASE}${path}`);
         await settle(page);
         await fitsScreen(page, `${path} ${locale}`);
       }
       await page.context().close();
     };
-    // Both languages at the same time: sixteen pages one after another is slow.
+    // Both languages at the same time: twenty-two pages one after another is slow.
     await Promise.all([check('en'), check('es')]);
   });
 

@@ -177,6 +177,27 @@ describe('Fewer steps for the course team (AP-UX-01)', () => {
     await page.context().close();
   });
 
+  it('New course: a course can open without sections, to be set up from a syllabus', async () => {
+    const n = MESSAGES.en.newCourse;
+    const page = await open('admin', '/courses/new');
+    const form = page.locator('[data-new-course]');
+    await form.locator('#new-course-programId').selectOption({ value: programId });
+    await form.locator('input[name="subject-source"][value="new"]').check();
+    await form.locator('#new-course-subjectCode').fill(`SY-${TAG}`);
+    await form.locator('#new-course-subjectTitle').fill(`Lagoon syllabus ${TAG}`);
+    await form.getByRole('radio', { name: n.sectionOptions.syllabus }).check();
+    await form.getByText(n.syllabusHint).waitFor();
+    assert.equal(await form.locator('#new-course-subjectSections').count(), 0);
+    await form.locator('#new-course-term').selectOption({ value: (await apiGet<{ termId: string }>('admin', `/courses/${course.courseId}`)).termId });
+    await form.getByRole('button', { name: n.createOpen }).click();
+    await page.waitForURL(/\/courses\/[0-9a-f-]{36}$/);
+    await page.getByText(MESSAGES.en.courses.noSectionsForTeam).waitFor();
+    await page.getByRole('button', { name: MESSAGES.en.syllabus.open }).waitFor();
+    const { items } = await apiGet<{ items: unknown[] }>('admin', `${new URL(page.url()).pathname}/sections`);
+    assert.deepEqual(items, []);
+    await page.context().close();
+  });
+
   it('New course: a program manager prepares a subject of their own program, and is told who opens the course', async () => {
     const n = MESSAGES.es.newCourse;
     managerId = (await apiWrite<{ userId: string }>('admin', 'POST', `/programs/${programId}/managers`, { email: EMAIL.instructor })).userId;

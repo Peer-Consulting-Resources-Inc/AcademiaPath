@@ -107,7 +107,7 @@ describe('module PDF, published at once (AP-REBUILD-01 A)', () => {
     // "View as student": the module as a student sees it.
     await done.locator('[data-view-as-student]').click();
     await page.waitForURL(/\/study\?.*view=student/);
-    await page.getByTestId('study-reader').locator('[data-testid^="reader-module-"]').first().waitFor();
+    await page.getByTestId('reader-module').waitFor();
     await page.locator('[data-student-preview]').waitFor();
     await page.context().close();
   });
@@ -123,14 +123,15 @@ describe('module PDF, published at once (AP-REBUILD-01 A)', () => {
     await page.locator('[data-testid="course-home-tabs"], [data-study-pack]').first().waitFor();
     if (await chapters.isVisible()) await chapters.click();
     const entry = page.locator(`[data-study-pack="${main.activityId}"]`).first();
-    await entry.locator('summary').click();
     await entry.locator('[data-module]').first().waitFor();
     await entry.getByRole('link', { name: new RegExp(`^${s.home.start}`) }).click();
+    await page.getByTestId('module-start').click();
     // Reading, with its key terms.
     const reading = page.getByTestId('reader-section');
     await reading.waitFor();
     await reading.locator('button[aria-expanded]').first().waitFor();
-    assert.ok((await reading.locator('p').allInnerTexts()).some((text) => documentText.includes(text.trim().slice(0, 60)) && text.trim().length > 40), await reading.innerText());
+    await reading.getByTestId('full-lesson').locator('summary').first().click();
+    assert.ok((await reading.getByTestId('full-lesson').locator('p').allInnerTexts()).some((text) => documentText.includes(text.trim().slice(0, 60)) && text.trim().length > 40), await reading.innerText());
     const tabs = page.getByRole('navigation', { name: s.tabs.label });
     for (const [tab, view] of [
       [s.tabs.flashcards, 'flashcard'],
@@ -197,6 +198,22 @@ describe('module PDF, published at once (AP-REBUILD-01 A)', () => {
     await page.context().close();
   });
 
+  it('EN: one click builds the study content of every module of the course again (AP-REBUILD-01 C1)', async () => {
+    const r = MESSAGES.en.studyPacks.rebuildCourse;
+    const page = await open('instructor', 'en', home());
+    const panel = page.locator('[data-study-rebuild]');
+    await panel.getByRole('button', { name: r.action }).focus();
+    await page.keyboard.press('Enter');
+    await panel.getByText(r.finished(2, 0, 0)).waitFor({ timeout: 30_000 });
+    await modulePdf(moduleCard(page, 0), 'published').waitFor();
+    assert.equal((await mainOf(0))!.visibleToStudents, true);
+    assert.deepEqual(await leaks(page, 'en'), []);
+    await page.context().close();
+    const student = await open('student', 'en', home());
+    assert.equal(await student.locator('[data-study-rebuild]').count(), 0);
+    await student.context().close();
+  });
+
   it('EN: with review on, an upload waits for a second person; with review off again, one click publishes what was waiting (audited)', async () => {
     const p = MESSAGES.en.publishing;
     const admin = await open('admin', 'en', '/admin/setup');
@@ -240,7 +257,7 @@ describe('module PDF, published at once (AP-REBUILD-01 A)', () => {
     await page.context().close();
 
     const student = await open('student', 'en', `${home()}/activities/${waiting.activityId}/study`);
-    await student.getByTestId('study-reader').locator('[data-testid^="reader-module-"]').first().waitFor();
+    await student.getByTestId('reader-module').waitFor();
     await student.context().close();
   });
 

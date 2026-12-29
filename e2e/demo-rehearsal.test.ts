@@ -571,7 +571,8 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await overview.getByText(sp.label).first().waitFor();
       assert.equal(sp.label, 'Paquete de estudio — creado a partir del documento con reglas fijas, sin IA generativa');
       await shot(page, 'uc5-course-study-pack');
-      await follow(page, () => overview.getByRole('link', { name: new RegExp(`^${sp.home.start}`) }).click(), /\/study\?section=/);
+      await follow(page, () => overview.getByRole('link', { name: new RegExp(`^${sp.home.start}`) }).click(), /\/study\?module=m1$/);
+      await page.getByTestId('module-start').click();
       await page.getByTestId('reader-section').waitFor();
       await shot(page, 'uc5-study-reader');
       await follow(page, () => page.getByRole('navigation', { name: sp.tabs.label }).getByRole('link', { name: sp.tabs.exam }).click(), /\/study\/exam$/);
