@@ -54,6 +54,7 @@ export type StudyPackNote = Schemas['StudyPackNote'];
 export type StudyPackNoteList = Schemas['StudyPackNoteList'];
 export type StudyPackAnswerResult = Schemas['StudyPackAnswerResult'];
 export type StudyPackStudentQuestion = Schemas['StudyPackStudentQuestion'];
+export type StudyPackVisual = Schemas['StudyPackVisual'];
 export type StudyPackReadingCard = Schemas['StudyPackReadingCard'];
 export type StudyPackCardState = Schemas['StudyPackCardState'];
 export type StudyPackCardStateList = Schemas['StudyPackCardStateList'];
@@ -69,6 +70,7 @@ export type StudyPackOverviewStatus = Schemas['StudyPackOverviewStatus'];
 export type StudyPackOverviewRow = Schemas['StudyPackOverviewRow'];
 export type StudyPackOverviewPage = Schemas['StudyPackOverviewPage'];
 export type StudyPackBatchResult = Schemas['StudyPackBatchResult'];
+export type StudyPackCourseRebuildResult = Schemas['StudyPackCourseRebuildResult'];
 // AP-STUDY-07B course-team terms and questions.
 export type StudyPackTeamTermRequest = Schemas['StudyPackTeamTermRequest'];
 export type StudyPackTeamQuestionRequest = Schemas['StudyPackTeamQuestionRequest'];

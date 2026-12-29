@@ -15,7 +15,6 @@ export default async function StudyReaderPage({
 }) {
   const { id, activityId } = await params;
   const query = await searchParams;
-  const section = typeof query.section === 'string' && /^m\d{1,2}s\d{1,2}$/.test(query.section) ? query.section : null;
   const segment = typeof query.segment === 'string' && /^\d{1,6}$/.test(query.segment) ? Number(query.segment) : null;
-  return <StudyReader courseId={id} activityId={activityId} version={query.version === 'working' ? 'working' : 'approved'} initialSection={section} initialSegment={segment} />;
+  return <StudyReader courseId={id} activityId={activityId} version={query.version === 'working' ? 'working' : 'approved'} initialSegment={segment} />;
 }

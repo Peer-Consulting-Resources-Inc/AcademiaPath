@@ -16,8 +16,10 @@ import { Breadcrumbs } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { Course, CourseHome } from '@/lib/api/types';
+import { cn } from '@/lib/cn';
 import { CertificationHome } from './CertificationHome';
 import { ClosingCard, HomeSections } from './CourseHomeSections';
+import { CourseStudy } from './CourseStudy';
 import { LocalizedCourseStatusBadge as CourseStatusBadge } from './LocalizedCourseStatusBadge';
 import { ProgramTypeBadge } from './ProgramTypeBadge';
 
@@ -63,14 +65,23 @@ export function StudentCourseHome({ course, staff, tutor, tab }: { course: Cours
       </p>
     );
   }
+  // AP-REBUILD-01 C1: with published study content, the module to continue with and the study steps come first, and the
+  // figures about activities and classes follow them; without any, those figures stay in the banner.
+  const study = home.study ? (
+    <div className="space-y-8">
+      <CourseStudy home={home} tutor={tutor} />
+      <HomeFigures course={course} home={home} staff={staff} cards />
+    </div>
+  ) : null;
   return (
-    <div className="space-y-6" data-course-home={home.programType}>
+    <div className="space-y-8" data-course-home={home.programType}>
       <Breadcrumbs label={t.common.breadcrumb} items={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title }]} />
       <Banner course={course} home={home} staff={staff} />
       {home.programType === 'certification' ? (
-        <CertificationHome course={course} home={home} staff={staff} tutor={tutor} tab={tab} onChanged={load} />
+        <CertificationHome course={course} home={home} staff={staff} tutor={tutor} tab={tab} study={study} onChanged={load} />
       ) : (
         <>
+          {study}
           <CourseHomeAnnouncements courseId={course.id} />
           <HomeSections kind="session" home={home} staff={staff} onChanged={load} />
           <ClosingCard home={home} staff={staff} />
@@ -80,20 +91,16 @@ export function StudentCourseHome({ course, staff, tutor, tab }: { course: Cours
   );
 }
 
-/** AP-STUDY-04: a light banner; navy stays for primary buttons. Academic courses add the next class and next due item. */
+/** AP-STUDY-04: a light banner with the course's title and introduction; navy stays for primary buttons. */
 function Banner({ course, home, staff }: { course: Course; home: CourseHome; staff: boolean }) {
-  const { t, locale } = useLocale();
-  const h = t.courseHome;
-  const [now] = useState(() => new Date());
-  const { progress, nextClass, nextDue } = home;
-  const continueAt = progress?.continueAt ?? null;
+  const { t } = useLocale();
   return (
-    <div className="rounded-2xl bg-white px-5 py-6 shadow-sm ring-1 ring-slate-200 sm:px-8" data-course-banner="light">
-      <div className="flex items-start gap-4 sm:gap-5">
+    <div className="rounded-2xl bg-white px-5 py-6 shadow-sm ring-1 ring-slate-200 sm:px-8 sm:py-8" data-course-banner="light">
+      <div className="flex items-start gap-4 sm:gap-6">
         <CourseEmblem code={course.code} className="hidden h-20 w-[4.5rem] sm:block" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <h1 className="text-[1.75rem] leading-tight font-semibold break-words text-brand-700 sm:text-[2.1rem]">{course.title}</h1>
+            <h1 className="text-[1.75rem] leading-tight font-bold break-words text-brand-600 sm:text-[2.25rem]">{course.title}</h1>
             <div className="flex flex-wrap items-center gap-2">
               <ProgramTypeBadge type={course.programType} />
               <CourseStatusBadge status={course.status} />
@@ -103,52 +110,85 @@ function Banner({ course, home, staff }: { course: Course; home: CourseHome; sta
             {course.code}
             {staff ? '' : ` · ${t.courses.yourRoleLabel(t.roles.student)}`}
           </p>
-          {course.description ? <p className="mt-3 max-w-3xl text-slate-700">{course.description}</p> : null}
+          {course.description ? <p className="mt-3 max-w-3xl text-[1.0625rem] leading-relaxed text-slate-700">{course.description}</p> : null}
         </div>
       </div>
-      {progress ? (
-        <section aria-labelledby="my-progress-heading" className="mt-5 space-y-2 border-t border-slate-200 pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="my-progress-heading" className="font-semibold text-brand-600">
-              {t.progress.yourProgress}
-            </h2>
-            {continueAt ? (
-              <Link href={lessonHref(course.id, continueAt.activityId)} className={buttonClasses({ size: 'sm' })}>
-                {t.progress.continueLearning}
-                <span className="sr-only">: {continueAt.title}</span>
-              </Link>
-            ) : null}
-          </div>
-          <ProgressBar figures={progress} label={t.progress.progressOf(course.title)} />
-          {continueAt ? <p className="text-sm text-slate-600">{t.progress.continueWith(continueAt.title)}</p> : null}
-          <p className="text-xs text-slate-500">{t.progress.separateFromGrades}</p>
-        </section>
-      ) : null}
-      {home.programType === 'academic' ? (
-        <div className="mt-4 grid gap-4 border-t border-slate-200 pt-4 sm:grid-cols-2">
-          <section aria-labelledby="home-next-class" className="flex flex-col items-start gap-1.5" data-testid="home-next-class">
-            <h2 id="home-next-class" className="text-sm font-semibold text-brand-600">
-              {h.nextClass}
-            </h2>
-            {nextClass ? <NextClassInfo event={nextClass} now={now} /> : <p className="text-sm text-slate-600">{h.noClass}</p>}
-          </section>
-          <section aria-labelledby="home-next-due" className="flex flex-col items-start gap-1.5" data-testid="home-next-due">
-            <h2 id="home-next-due" className="text-sm font-semibold text-brand-600">
-              {h.nextDue}
-            </h2>
-            {nextDue ? (
-              <>
-                <Link href={lessonHref(course.id, nextDue.activityId, staff)} className="font-medium break-words text-brand-700 hover:underline">
-                  {nextDue.title}
-                </Link>
-                <p className="text-xs text-slate-500">{formatInZone(nextDue.dueAt, home.timeZone, locale)}</p>
-              </>
-            ) : (
-              <p className="text-sm text-slate-600">{h.noDue}</p>
-            )}
-          </section>
-        </div>
-      ) : null}
+      {home.study ? null : <HomeFigures course={course} home={home} staff={staff} />}
     </div>
+  );
+}
+
+/**
+ * The student's activity progress and, in an academic course, the next class and the next due item: inside the banner,
+ * or as a row of cards below the study steps (`cards`).
+ */
+function HomeFigures({ course, home, staff, cards = false }: { course: Course; home: CourseHome; staff: boolean; cards?: boolean }) {
+  const { t, locale } = useLocale();
+  const h = t.courseHome;
+  const [now] = useState(() => new Date());
+  const { progress, nextClass, nextDue } = home;
+  const continueAt = progress?.continueAt ?? null;
+  const academic = home.programType === 'academic';
+  if (!progress && !academic) return null;
+  const card = cards ? 'rounded-2xl border border-slate-200 bg-white p-5 shadow-panel' : '';
+  const progressSection = progress ? (
+    <section aria-labelledby="my-progress-heading" className={cn('space-y-2', cards ? cn(card, academic && 'lg:col-span-2') : 'mt-5 border-t border-slate-200 pt-4')}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="my-progress-heading" className="font-semibold text-brand-600">
+          {cards ? h.activityProgress : t.progress.yourProgress}
+        </h2>
+        {continueAt && !cards ? (
+          <Link href={lessonHref(course.id, continueAt.activityId)} className={buttonClasses({ size: 'sm' })}>
+            {t.progress.continueLearning}
+            <span className="sr-only">: {continueAt.title}</span>
+          </Link>
+        ) : null}
+      </div>
+      <ProgressBar figures={progress} label={t.progress.progressOf(course.title)} />
+      {continueAt ? (
+        <p className="text-sm text-slate-600">
+          {cards ? (
+            <Link href={lessonHref(course.id, continueAt.activityId)} className="font-medium text-brand-700 hover:underline">
+              {t.progress.continueWith(continueAt.title)}
+            </Link>
+          ) : (
+            t.progress.continueWith(continueAt.title)
+          )}
+        </p>
+      ) : null}
+      <p className="text-xs text-slate-500">{t.progress.separateFromGrades}</p>
+    </section>
+  ) : null;
+  const classes = academic ? (
+    <>
+      <section aria-labelledby="home-next-class" className={cn('flex flex-col items-start gap-1.5', card)} data-testid="home-next-class">
+        <h2 id="home-next-class" className="text-sm font-semibold text-brand-600">
+          {h.nextClass}
+        </h2>
+        {nextClass ? <NextClassInfo event={nextClass} now={now} /> : <p className="text-sm text-slate-600">{h.noClass}</p>}
+      </section>
+      <section aria-labelledby="home-next-due" className={cn('flex flex-col items-start gap-1.5', card)} data-testid="home-next-due">
+        <h2 id="home-next-due" className="text-sm font-semibold text-brand-600">
+          {h.nextDue}
+        </h2>
+        {nextDue ? (
+          <>
+            <Link href={lessonHref(course.id, nextDue.activityId, staff)} className="font-medium break-words text-brand-700 hover:underline">
+              {nextDue.title}
+            </Link>
+            <p className="text-xs text-slate-500">{formatInZone(nextDue.dueAt, home.timeZone, locale)}</p>
+          </>
+        ) : (
+          <p className="text-sm text-slate-600">{h.noDue}</p>
+        )}
+      </section>
+    </>
+  ) : null;
+  if (cards) return <div className={cn('grid gap-4', academic && 'sm:grid-cols-2', academic && progress && 'lg:grid-cols-4')}>{progressSection}{classes}</div>;
+  return (
+    <>
+      {progressSection}
+      {classes ? <div className="mt-4 grid gap-4 border-t border-slate-200 pt-4 sm:grid-cols-2">{classes}</div> : null}
+    </>
   );
 }

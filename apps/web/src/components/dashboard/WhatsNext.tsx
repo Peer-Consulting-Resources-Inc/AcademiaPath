@@ -132,10 +132,10 @@ export function WhatsNext({ courses }: { courses: Course[] }) {
           {current ? (
             <>
               <p lang={current.language} className="font-medium break-words text-slate-900">
-                {currentModule ? w.moduleOf(currentModule.title, current.title) : current.title}
+                {currentModule?.title ?? current.title}
               </p>
               <p className="text-xs text-slate-500">
-                {current.courseCode} · {t.studyPacks.home.mastered(current.masteredCount, current.moduleCount)}
+                {current.courseCode} · {t.studyPacks.reader.sectionsRead(current.readCount, current.sectionCount)}
               </p>
               <Link href={continueHref(current.courseId, current)} className={buttonClasses({ size: 'sm' })}>
                 {current.started ? t.studyPacks.home.continue : t.studyPacks.home.start}

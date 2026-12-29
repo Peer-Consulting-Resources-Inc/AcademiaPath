@@ -115,9 +115,9 @@ function courseSections(t: Messages, courseId: string, role: CourseRole | null, 
   const base = `/courses/${courseId}`;
   const can = coursePageAccess(role, isAdmin);
   const student = role === 'student';
-  // Course home also covers its lessons, attempts and the full list of course announcements ("See all").
+  // Course home also covers its lessons, attempts, study pages and the full list of course announcements ("See all").
   const course: NavItem[] = [
-    { href: base, label: t.nav.courseHome, exact: true, activeFor: [`${base}/activities`, `${base}/attempts`, `${base}/announcements`] },
+    { href: base, label: t.nav.courseHome, exact: true, activeFor: [`${base}/activities`, `${base}/attempts`, `${base}/announcements`, `${base}/content`, `${base}/practice`, `${base}/exam`] },
     { href: `${base}/calendar`, label: t.nav.liveClasses, activeFor: [`${base}/recordings`] },
   ];
   // Discussion opens the forum; messages and groups are tabs on the same pages (every role with one has the forum).

@@ -5,7 +5,7 @@ import { segmentLabel } from '@/components/documents/documentDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/cn';
-import type { StudyPackAnswerResult, StudyPackBlock } from '@/lib/api/types';
+import type { StudyPackAnswerResult, StudyPackBlock, StudyPackStudentQuestion } from '@/lib/api/types';
 import type { Messages } from '@/lib/i18n/messages';
 
 /** The extraction's English source label ("Page 3", "Slide 2", "Paragraph 5") in the interface language. */
@@ -20,13 +20,14 @@ export function useSourceLabel() {
 
 /**
  * One block of a reading card. Document text is plain text (React escapes it), never HTML. `renderText` lets the reader
- * add key-term popovers to paragraphs and list items; `textKey` identifies the text it is given.
+ * add key-term popovers to paragraphs and list items; `textKey` identifies the text it is given. The reader's lesson
+ * shows the document's headings as real headings (`headings`).
  */
-export function BlockView({ block, renderText }: { block: StudyPackBlock; renderText?: (text: string, textKey: string) => ReactNode }) {
+export function BlockView({ block, renderText, headings = false }: { block: StudyPackBlock; renderText?: (text: string, textKey: string) => ReactNode; headings?: boolean }) {
   const text = (value: string, key: string) => (renderText ? renderText(value, key) : value);
   switch (block.kind) {
     case 'heading':
-      return <p className="font-semibold text-slate-900">{block.text}</p>;
+      return headings ? <h3 className="pt-3 text-lg leading-snug font-semibold break-words text-brand-600 first:pt-0 sm:text-xl">{block.text}</h3> : <p className="font-semibold text-slate-900">{block.text}</p>;
     case 'paragraph':
       return <p className="break-words">{text(block.text, block.id)}</p>;
     case 'bullets':
@@ -260,14 +261,18 @@ export function RevealCard({ children, className }: { children: ReactNode; class
 
 export const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
-/** The server's verdict on an answer: every option with its quoted explanation and source, the right one and the chosen one marked. */
-export function ExplanationList({
-  options,
+/**
+ * An answered question: every option with its letter (or ✓ / ✗), the right one and the chosen one marked, and why. The
+ * verdict and the explanations are the server's. For "which definition matches this term" the document's sentence would
+ * only repeat the option, so each option says whose definition it is instead; an explanation that adds nothing is left out.
+ */
+export function AnsweredOptions({
+  question,
   result,
   choice,
   language,
 }: {
-  options: string[];
+  question: Pick<StudyPackStudentQuestion, 'kind' | 'options'>;
   result: StudyPackAnswerResult;
   choice: number | null;
   language: 'en' | 'es';
@@ -275,25 +280,44 @@ export function ExplanationList({
   const { t } = useLocale();
   const r = t.studyPacks.reader;
   return (
-    <ol className="space-y-2">
-      {result.explanations.map((explanation, index) => (
-        <li key={index} className="rounded-xl bg-white p-3 text-sm ring-1 ring-slate-200">
-          <p className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold">
-              {OPTION_LETTERS[index]}. <span lang={language}>{options[index]}</span>
-            </span>
-            {index === result.correctIndex ? <Badge tone="success">{r.correctAnswer}</Badge> : null}
-            {index === choice ? <Badge tone={index === result.correctIndex ? 'success' : 'warning'}>{r.yourAnswer}</Badge> : null}
-          </p>
-          {/* AP-STUDY-07B: a team question's explanation may be empty and have no page. */}
-          {explanation.quote ? (
-            <p lang={language} className="mt-1 break-words text-slate-700">
-              {explanation.quote}
-            </p>
-          ) : null}
-          {explanation.source ? <p className="mt-1 text-xs text-slate-500">{t.studyPacks.source(sourceLabel(t, explanation.source.label))}</p> : null}
-        </li>
-      ))}
+    <ol className="space-y-2.5">
+      {question.options.map((option, index) => {
+        const explanation = result.explanations[index];
+        const right = index === result.correctIndex;
+        const wrong = index === choice && !right;
+        const quote = explanation?.quote.trim() ?? '';
+        const belongsTo = question.kind === 'definition_for_term' ? (explanation?.term ?? null) : null;
+        return (
+          <li key={index} className={cn('rounded-xl border p-3.5 sm:p-4', right ? 'border-emerald-500 bg-emerald-50/60' : wrong ? 'border-red-500 bg-red-50/60' : 'border-slate-200 bg-white')} data-option={right ? 'correct' : wrong ? 'wrong' : 'other'}>
+            <div className="flex items-start gap-3">
+              <span
+                aria-hidden="true"
+                className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold', right ? 'bg-emerald-600 text-white' : wrong ? 'bg-red-700 text-white' : 'border border-slate-300 text-slate-600')}
+              >
+                {right ? '✓' : wrong ? '✗' : OPTION_LETTERS[index]}
+              </span>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-slate-900">
+                  <span lang={language} className={cn('min-w-0 break-words', (right || wrong) && 'font-semibold')}>
+                    {option}
+                  </span>
+                  {right ? <Badge tone="success">{r.correctAnswer}</Badge> : null}
+                  {index === choice ? <Badge tone={right ? 'success' : 'warning'}>{r.yourAnswer}</Badge> : null}
+                </p>
+                {belongsTo ? (
+                  <p className="text-sm text-slate-700">{r.definitionBelongsTo(belongsTo)}</p>
+                ) : quote && quote !== option.trim() ? (
+                  <p lang={language} className="text-sm break-words text-slate-700">
+                    {quote}
+                  </p>
+                ) : null}
+                {/* A team question, or a term of another module, has no page here. */}
+                {explanation?.source ? <p className="text-xs text-slate-500">{t.studyPacks.source(sourceLabel(t, explanation.source.label))}</p> : null}
+              </div>
+            </div>
+          </li>
+        );
+      })}
     </ol>
   );
 }

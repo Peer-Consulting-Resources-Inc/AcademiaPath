@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { describeApiError } from '@/components/session/useCsrfAction';
 import { useSession } from '@/components/session/SessionProvider';
@@ -15,9 +15,9 @@ import { StudyFrame, type StudyBase } from './chrome';
 type Mode = 'exam' | 'practice';
 
 /**
- * AP-STUDY-03 mock exam: questions drawn from every module (the course team sets how many), one at a time with a
- * question palette. Exam mode is timed with the pass mark and shows answers at the end; practice mode is untimed and
- * checks each answer straight away. Ungraded.
+ * AP-STUDY-03 mock exam: questions drawn from every module of the course (the course team sets how many), one at a
+ * time with a question palette. Exam mode is timed with the pass mark and shows answers at the end; practice mode is
+ * untimed and checks each answer straight away. Ungraded.
  */
 export function MockExamView({ courseId, activityId, embedded = false }: { courseId: string; activityId: string; embedded?: boolean }) {
   return (
@@ -33,8 +33,6 @@ function MockExam({ embedded, base, courseId, activityId, onFinished }: { embedd
   const id = useId();
   const { handleUnauthorized, getCsrfToken } = useSession();
   const { mockExam, language } = base.outline;
-  // AP-STUDY-07B: the mock-exam bank's questions come under the pseudo-module "exam".
-  const moduleTitles = useMemo(() => new Map([...base.outline.modules.map((module) => [module.id, module.title] as const), ['exam', t.studyPacks.examBankModule] as const]), [base.outline.modules, t]);
   const [mode, setMode] = useState<Mode>('exam');
   const [attempts, setAttempts] = useState<StudyPackAttemptSummary[] | null>(null);
   const [attempt, setAttempt] = useState<StudyPackAttempt | null>(null);
@@ -76,7 +74,7 @@ function MockExam({ embedded, base, courseId, activityId, onFinished }: { embedd
   const Title = embedded ? 'h2' : 'h1';
   const header = (
     <div className="space-y-2">
-      <Title id={`${id}-heading`} className={`leading-tight font-bold text-brand-700 ${embedded ? 'text-xl' : 'text-[1.75rem] sm:text-[2.1rem]'}`}>
+      <Title id={`${id}-heading`} className={`leading-tight font-bold text-brand-600 ${embedded ? 'text-xl' : 'text-[1.75rem] sm:text-[2.1rem]'}`}>
         {e.heading}
       </Title>
       <p className="text-sm text-slate-700">{e.intro(mockExam.questionCount, mockExam.timeLimitMinutes, mockExam.passPercent)}</p>
@@ -89,10 +87,10 @@ function MockExam({ embedded, base, courseId, activityId, onFinished }: { embedd
       <section aria-labelledby={`${id}-heading`} className="mx-auto max-w-[1040px] space-y-4" data-testid="mock-exam">
         {header}
         {attempt.status === 'finished' ? (
-          <AttemptResult courseId={courseId} activityId={activityId}
+          <AttemptResult
+            courseId={courseId}
             attempt={attempt}
             language={language}
-            moduleTitles={moduleTitles}
             again={e.again}
             onAgain={() => {
               setMode(attempt.mode);
@@ -100,7 +98,7 @@ function MockExam({ embedded, base, courseId, activityId, onFinished }: { embedd
             }}
           />
         ) : (
-          <AttemptRunner key={attempt.id} courseId={courseId} activityId={activityId} attempt={attempt} setAttempt={setAttempt} language={language} moduleTitles={moduleTitles} palette />
+          <AttemptRunner key={attempt.id} courseId={courseId} activityId={activityId} attempt={attempt} setAttempt={setAttempt} language={language} palette />
         )}
         {error ? <Alert tone="error">{describeApiError(error, locale)}</Alert> : null}
       </section>

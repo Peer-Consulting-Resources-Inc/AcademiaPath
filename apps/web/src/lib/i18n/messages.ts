@@ -262,7 +262,6 @@ const en = {
       review: 'Review now',
       continueModule: 'Continue studying',
       noModule: 'No study pack in your courses yet.',
-      moduleOf: (module: string, pack: string) => `${module} · ${pack}`,
       openActivity: 'Open',
       loadError: 'Part of this summary could not be loaded.',
     },
@@ -356,6 +355,7 @@ const en = {
     sections: 'Sections',
     noSections: 'No sections yet',
     noSectionsDescription: 'This course has no sections you can view.',
+    noSectionsForTeam: 'Create them from your syllabus with the button below.',
     hiddenFromStudents: 'Hidden from students',
   },
   activityType: {
@@ -849,7 +849,6 @@ const es: Messages = {
       review: 'Repasar ahora',
       continueModule: 'Seguir estudiando',
       noModule: 'Aún no hay paquetes de estudio en tus cursos.',
-      moduleOf: (module: string, pack: string) => `${module} · ${pack}`,
       openActivity: 'Abrir',
       loadError: 'No se pudo cargar una parte de este resumen.',
     },
@@ -943,6 +942,7 @@ const es: Messages = {
     sections: 'Secciones',
     noSections: 'Aún no hay secciones',
     noSectionsDescription: 'Este curso no tiene secciones que puedas ver.',
+    noSectionsForTeam: 'Créalas a partir del sílabo con el botón de abajo.',
     hiddenFromStudents: 'Oculta para estudiantes',
   },
   activityType: {
