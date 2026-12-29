@@ -118,17 +118,18 @@ export const MODULE_PRACTICE_QUESTIONS = 10;
 export const modulePracticeId = (moduleId: string) => `${moduleId}-practice`;
 
 /**
- * The questions of a module's practice: those never answered first, then those last answered wrong, then the others; in
- * each group every key term is asked once before any is asked again; at most a third are about acronyms. `last` tells
- * whether the last answer was right.
+ * The questions of a module's practice: those never answered first, then those last answered wrong, then the others. In
+ * each group the course team's own questions come first and every key term is asked once before any is asked again; at
+ * most a third are about acronyms. `last` tells whether the last answer was right.
  */
 export function selectModuleQuestions(questions: readonly Question[], last: ReadonlyMap<string, boolean>, random: () => number, count = MODULE_PRACTICE_QUESTIONS): string[] {
   const pick = (pool: readonly Question[], wanted: number) => {
     const picked: string[] = [];
     for (const state of [undefined, false, true]) {
-      if (picked.length >= wanted) break;
-      const group = pool.filter((question) => last.get(question.id) === state).map((question) => ({ question, moduleId: 'm' }));
-      picked.push(...takeTurns(group, wanted - picked.length, random));
+      for (const team of [true, false]) {
+        const group = pool.filter((question) => last.get(question.id) === state && (question.origin === 'team') === team).map((question) => ({ question, moduleId: 'm' }));
+        picked.push(...takeTurns(group, wanted - picked.length, random));
+      }
     }
     return picked;
   };

@@ -209,6 +209,12 @@ describe("a module's practice", () => {
     assert.deepEqual(picked.slice(2, 5).sort(), ['m1-q1', 'm1-q2', 'm1-q3']);
     assert.equal(picked.length, 10);
   });
+
+  it("asks the course team's own questions first", () => {
+    const team = { ...question('m1-team', 't3'), origin: 'team' } as Question;
+    assert.equal(selectModuleQuestions([...bank, team], new Map(), random)[0], 'm1-team');
+    assert.ok(!selectModuleQuestions([...bank, team], new Map([['m1-team', true]]), random).includes('m1-team'), 'not again before the others');
+  });
 });
 
 describe('the study part of the course home', () => {
