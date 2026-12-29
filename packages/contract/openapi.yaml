@@ -12290,6 +12290,7 @@ components:
         - user
         - csrfToken
         - expiresAt
+        - timeZone
       additionalProperties: false
       properties:
         user:
@@ -12300,14 +12301,26 @@ components:
         expiresAt:
           type: string
           format: date-time
+        timeZone:
+          $ref: "#/components/schemas/InstitutionTimeZone"
     MeResponse:
       type: object
       required:
         - user
+        - timeZone
       additionalProperties: false
       properties:
         user:
           $ref: "#/components/schemas/CurrentUser"
+        timeZone:
+          $ref: "#/components/schemas/InstitutionTimeZone"
+    InstitutionTimeZone:
+      type: string
+      description: |
+        The institution's IANA time zone. Clients show every time in it and name it; a calendar event that has its own
+        zone keeps that one.
+      examples:
+        - America/Lima
     CsrfTokenResponse:
       type: object
       required:

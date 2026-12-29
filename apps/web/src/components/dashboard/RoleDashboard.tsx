@@ -23,7 +23,8 @@ import { WhatsNext } from './WhatsNext';
 import { isApiError } from '@/lib/api/client';
 import { api, loadAll } from '@/lib/api/endpoints';
 import type { Activity, Course, CourseRole, CurrentUser, GradeStatus } from '@/lib/api/types';
-import { formatDeadline, type Messages } from '@/lib/i18n/messages';
+import { formatDateTimeOrDash, type Messages } from '@/lib/i18n/messages';
+import { institutionZone, intlLocale } from '@/lib/timeZone';
 
 /** Detailed figures are loaded for at most this many courses per role (bounded requests). */
 const DETAIL_LIMIT = 8;
@@ -46,7 +47,7 @@ function DashboardBanner({ user, primary, multipleRoles }: { user: CurrentUser; 
   const { t, locale } = useLocale();
   const d = t.dashboard;
   const [now] = useState(() => new Date());
-  const today = now.toLocaleDateString(locale === 'es' ? 'es-PE' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const today = now.toLocaleDateString(intlLocale(locale), { timeZone: institutionZone(), weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   return (
     <header className="max-w-2xl" data-dashboard-header>
       <p className="text-sm font-medium text-slate-500 first-letter:uppercase">{today}</p>
@@ -559,7 +560,7 @@ function StudentCard({ course }: { course: Course }) {
                     </Link>
                     <span className="text-xs text-slate-500">
                       {' '}
-                      · {item.kind === 'assignment' && item.due ? t.dashboard.assignmentDue(formatDeadline(item.due, locale)) : item.kind === 'scorm' ? t.scormPlayback.todo : t.dashboard.quizAvailable}
+                      · {item.kind === 'assignment' && item.due ? t.dashboard.assignmentDue(formatDateTimeOrDash(item.due, locale)) : item.kind === 'scorm' ? t.scormPlayback.todo : t.dashboard.quizAvailable}
                     </span>
                   </li>
                 ))}

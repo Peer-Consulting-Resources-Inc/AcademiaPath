@@ -118,6 +118,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         user: account.user,
         csrfToken: deriveCsrfToken(session.token),
         expiresAt: session.expiresAt.toISOString(),
+        timeZone: config.institution.timeZone,
       };
     },
   );

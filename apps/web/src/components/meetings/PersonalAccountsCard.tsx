@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { DEFAULT_TIME_ZONE, formatInZone } from '@/components/communications/communicationDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useSession } from '@/components/session/SessionProvider';
 import { describeApiError, useCsrfAction } from '@/components/session/useCsrfAction';
@@ -12,6 +11,7 @@ import { Card } from '@/components/ui/Card';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { MeetingAccountListItem } from '@/lib/api/types';
+import { formatInZone, institutionZone } from '@/lib/timeZone';
 import { HostedClasses } from './HostedClasses';
 
 type State = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; items: MeetingAccountListItem[] };
@@ -86,7 +86,7 @@ export function PersonalAccountsCard() {
                       </span>
                     ) : null}
                   </td>
-                  <td className="py-2 pr-3">{formatInZone(item.connectedAt, DEFAULT_TIME_ZONE, locale)}</td>
+                  <td className="py-2 pr-3">{formatInZone(item.connectedAt, institutionZone(), locale)}</td>
                   <td className="py-2 pr-3">
                     <Button
                       size="sm"

@@ -1,8 +1,8 @@
 'use client';
 
-import { formatInZone } from '@/components/communications/communicationDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import type { HostedClass } from '@/lib/api/types';
+import { formatInZone } from '@/lib/timeZone';
 
 /** AP-MEET-04: the upcoming classes a meeting account hosts, each in its own time zone (the API lists the next ones and counts them all). */
 export function HostedClasses({ count, classes }: { count: number; classes: HostedClass[] }) {

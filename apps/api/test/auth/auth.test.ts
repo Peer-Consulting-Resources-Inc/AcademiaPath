@@ -147,6 +147,7 @@ describe('authentication API (PostgreSQL)', { skip: testServerUrl ? false : 'TES
       preferredLocale: 'es',
     });
     assert.match(body.csrfToken, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(body.timeZone, 'America/Lima', "the institution's zone, for every time on screen");
     const ttlMs = Date.parse(body.expiresAt) - Date.now();
     assert.ok(ttlMs > 7.9 * 3_600_000 && ttlMs < 8 * 3_600_000 + 60_000, 'session expires in ~8 hours');
     assert.equal(res.headers['cache-control'], 'no-store');
@@ -250,6 +251,7 @@ describe('authentication API (PostgreSQL)', { skip: testServerUrl ? false : 'TES
         systemRole: 'user',
         preferredLocale: 'es',
       },
+      timeZone: 'America/Lima',
     });
     assert.equal(res.headers['cache-control'], 'no-store');
   });

@@ -22,6 +22,7 @@ import { isApiError } from '@/lib/api/client';
 import { api, loadAll } from '@/lib/api/endpoints';
 import type { CourseTemplate, CurrentUser, ProgramType, Term } from '@/lib/api/types';
 import { localizeTermName, type Messages } from '@/lib/i18n/messages';
+import { institutionZone, todayIn } from '@/lib/timeZone';
 
 type ProgramChoice = { id: string; code: string; name: string; type: ProgramType };
 type SubjectChoice = { id: string; programId: string | null; code: string; title: string };
@@ -188,7 +189,7 @@ function Steps({ data, isAdmin, initialProgram, initialSubject }: { data: Data; 
   const [sectionSource, setSectionSource] = useState<'write' | 'syllabus'>('write');
   const newSections = sectionSource === 'write' ? sectionLines(sections) : [];
 
-  const [termId, setTermId] = useState(() => currentTerm(data.terms, new Date().toISOString().slice(0, 10))?.id ?? '');
+  const [termId, setTermId] = useState(() => currentTerm(data.terms, todayIn(institutionZone()))?.id ?? '');
   // Null: still the suggestion, which follows the subject and the term.
   const [typedCode, setTypedCode] = useState<string | null>(null);
   const [typedTitle, setTypedTitle] = useState<string | null>(null);

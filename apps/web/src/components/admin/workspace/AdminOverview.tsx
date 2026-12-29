@@ -17,6 +17,7 @@ import { isApiError } from '@/lib/api/client';
 import { api, loadAll } from '@/lib/api/endpoints';
 import type { Course, CourseTemplate, Program, Term } from '@/lib/api/types';
 import { formatDate, localizeTermName } from '@/lib/i18n/messages';
+import { institutionZone, todayIn } from '@/lib/timeZone';
 
 type Records = { programs: Program[]; terms: Term[]; subjects: CourseTemplate[]; courses: Course[] };
 
@@ -48,7 +49,7 @@ export function useAdminRecords() {
   return { state, load };
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayIn(institutionZone());
 
 function OverviewContent() {
   const { t, locale } = useLocale();

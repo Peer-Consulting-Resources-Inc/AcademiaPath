@@ -219,8 +219,8 @@ describe('file pickers and deadlines', () => {
 
   it('deadlines name their time zone in both languages', async () => {
     for (const [locale, pattern] of [
-      ['en', /due [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} (AM|PM) [A-Z][A-Za-z0-9+:-]*/],
-      ['es', /vence el \d{1,2} [a-z]{3,4}\.? \d{4}, \d{1,2}:\d{2} (a|p)\. m\. [A-Z][A-Za-z0-9+:-]*/],
+      ['en', /due [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} (AM|PM) \(America\/Lima\)/],
+      ['es', /vence el \d{1,2} [a-z]{3,4}\.? \d{4}, \d{1,2}:\d{2}\s(a|p)\.\sm\. \(America\/Lima\)/],
     ] as const) {
       const page = await open(locale, 'student', '/dashboard');
       assert.match(await page.locator('main').innerText(), pattern);

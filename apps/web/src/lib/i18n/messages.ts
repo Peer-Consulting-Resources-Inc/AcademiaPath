@@ -41,6 +41,7 @@ import { groups } from './catalog/groups';
 import { preview } from './catalog/preview';
 import { quality } from './catalog/quality';
 import { publishing } from './catalog/publishing';
+import { dateInZone, formatInZone, formatPlainDate, institutionZone } from '../timeZone';
 
 export type Locale = 'en' | 'es';
 export const LOCALES: Locale[] = ['en', 'es'];
@@ -103,6 +104,8 @@ const en = {
   },
   nav: {
     main: 'Main',
+    collapseSidebar: 'Collapse menu',
+    expandSidebar: 'Expand menu',
     workspace: 'Workspace',
     dashboard: 'Dashboard',
     myCourses: 'My courses',
@@ -692,6 +695,8 @@ const es: Messages = {
   },
   nav: {
     main: 'Principal',
+    collapseSidebar: 'Contraer menú',
+    expandSidebar: 'Desplegar menú',
     workspace: 'Espacio de trabajo',
     dashboard: 'Panel',
     myCourses: 'Mis cursos',
@@ -1250,22 +1255,14 @@ export function defaultTermName(code: string, period: string): string {
   return period === '0' ? `Verano ${code}` : `Semestre ${code}`;
 }
 
+/** A calendar day: of a plain date as written, of an instant in the institution's time zone. */
 export function formatDate(value: string, locale: Locale): string {
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00`) : new Date(value);
-  return date.toLocaleDateString(locale === 'es' ? 'es-PE' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  return formatPlainDate(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : dateInZone(value, institutionZone()), locale);
 }
 
+/** Date and time in the institution's time zone, which is named (the one rule: lib/timeZone). */
 export function formatDateTime(value: string, locale: Locale): string {
-  return new Date(value).toLocaleString(locale === 'es' ? 'es-PE' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-/**
- * AP-I18N-01: a deadline (assignment due date, late-submission limit) with its time zone named, as on the calendar.
- * Shown in the device's time zone, which the label makes explicit ("Dec 4, 2026, 11:59 PM GMT-5").
- */
-export function formatDeadline(value: string | null | undefined, locale: Locale): string {
-  if (!value) return '—';
-  return new Date(value).toLocaleString(locale === 'es' ? 'es-PE' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+  return formatInZone(value, institutionZone(), locale);
 }
 
 /** Date and time in the interface language, or an em dash when there is no value. */

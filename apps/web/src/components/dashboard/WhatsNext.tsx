@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
-import { formatInZone } from '@/components/communications/communicationDisplay';
 import { NextClassInfo } from '@/components/communications/NextClassInfo';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { Icon, type IconName } from '@/components/layout/Heritage';
@@ -15,6 +14,7 @@ import { Card } from '@/components/ui/Card';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { Calendar, Course, StudyPackCourseSummaryItem } from '@/lib/api/types';
+import { formatInZone } from '@/lib/timeZone';
 
 const UPCOMING_DAYS = 14;
 /** Study pack summaries are loaded for at most this many courses (one request each). */

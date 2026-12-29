@@ -1,10 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { formatInZone } from '@/components/communications/communicationDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import type { useCsrfAction } from '@/components/session/useCsrfAction';
 import type { MeetingOptionsApplyResult } from '@/lib/api/types';
+import { formatInZone } from '@/lib/timeZone';
 
 type Applied = Pick<MeetingOptionsApplyResult, 'updated' | 'failed'> & { finished: boolean };
 

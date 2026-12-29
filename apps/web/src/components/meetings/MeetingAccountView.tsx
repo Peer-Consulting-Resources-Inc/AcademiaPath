@@ -2,7 +2,6 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { DEFAULT_TIME_ZONE, formatInZone } from '@/components/communications/communicationDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { RequireAuth } from '@/components/session/RequireAuth';
 import { useSession } from '@/components/session/SessionProvider';
@@ -15,6 +14,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { MeetingAccount, MeetingAccountPlatform, MyMeetingAccount } from '@/lib/api/types';
+import { formatInZone, institutionZone } from '@/lib/timeZone';
 import { HostedClasses } from './HostedClasses';
 
 type State = { status: 'loading' } | { status: 'forbidden' } | { status: 'error'; error: unknown } | { status: 'ready'; data: MyMeetingAccount };
@@ -161,7 +161,7 @@ function AccountCard({
             {account.accountEmail}
           </dd>
           <dt className="font-medium text-slate-800">{a.connectedAt}</dt>
-          <dd className="text-slate-700">{formatInZone(account.connectedAt, DEFAULT_TIME_ZONE, locale)}</dd>
+          <dd className="text-slate-700">{formatInZone(account.connectedAt, institutionZone(), locale)}</dd>
           <dt className="font-medium text-slate-800">{a.recordings}</dt>
           <dd className="text-slate-700">{account.recordings ? a.recordingsOn : a.recordingsOff}</dd>
           <dt className="font-medium text-slate-800">{a.upcoming}</dt>

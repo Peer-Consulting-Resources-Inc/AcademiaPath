@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect } from 'react';
 import { RecordingLinks } from '@/components/communications/CalendarViews';
-import { formatEventWhen, formatInZone } from '@/components/communications/communicationDisplay';
+import { formatEventWhen } from '@/components/communications/communicationDisplay';
 import { lessonHref, SectionActivities } from '@/components/content/SectionActivities';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { LockedNotice, ProgressBar } from '@/components/progress/ProgressDisplay';
@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { Activity, ActivityProgress, CourseHome, CourseHomeSection } from '@/lib/api/types';
+import { formatInZone } from '@/lib/timeZone';
 
 const STATUS_TONES = { done: 'success', in_progress: 'brand', not_started: 'neutral' } as const;
 /** Nobody edits here; a preview also has no completion to change. */

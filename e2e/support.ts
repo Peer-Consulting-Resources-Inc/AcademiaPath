@@ -90,8 +90,8 @@ export async function addContent(section: Locator, choice: 'module' | 'page' | '
 }
 
 /** A browser context in the given interface language, signed in as `role` (or anonymous). */
-export async function context(browser: Browser, locale: Locale, role?: Role, options: { width?: number } = {}): Promise<BrowserContext> {
-  const ctx = await browser.newContext({ viewport: { width: options.width ?? 1440, height: 900 } });
+export async function context(browser: Browser, locale: Locale, role?: Role, options: { width?: number; timeZone?: string } = {}): Promise<BrowserContext> {
+  const ctx = await browser.newContext({ viewport: { width: options.width ?? 1440, height: 900 }, timezoneId: options.timeZone });
   const cookies = [{ name: 'ap_locale', value: locale }, ...(role ? await sessionCookies(role) : [])];
   await ctx.addCookies(cookies.map((cookie) => ({ ...cookie, url: BASE })));
   return ctx;

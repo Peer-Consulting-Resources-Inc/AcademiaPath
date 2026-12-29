@@ -175,7 +175,7 @@ describe('Email notifications (AP-MAIL-01)', { skip: testServerUrl ? false : 'TE
     assert.ok(subjects().some((subject) => subject.startsWith('Clase en vivo programada en AUTHZ-A')));
     assert.ok(!reached().includes(address('instructor')));
     const english = w.fake.emails.find((email) => email.headers['content-language'] === 'en')!;
-    assert.match(english.text, /Starts: /);
+    assert.match(english.text, /Starts: .+ \(America\/Lima\)\./, 'the time names its zone');
     assert.ok(english.text.includes(`${WEB_ORIGIN}/courses/${w.courses.A.id}/calendar`));
     const event = await w.ok<{ startsAt: string; endsAt: string; title: string; allDay: boolean; status: string }>('instructor', 'GET', `/calendar/events/${session.id}`, 200);
     w.fake.reset();

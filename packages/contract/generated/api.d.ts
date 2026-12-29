@@ -6751,10 +6751,18 @@ export interface components {
             csrfToken: string;
             /** Format: date-time */
             expiresAt: string;
+            timeZone: components["schemas"]["InstitutionTimeZone"];
         };
         MeResponse: {
             user: components["schemas"]["CurrentUser"];
+            timeZone: components["schemas"]["InstitutionTimeZone"];
         };
+        /**
+         * @description The institution's IANA time zone. Clients show every time in it and name it; a calendar event that has its own
+         *     zone keeps that one.
+         * @example America/Lima
+         */
+        InstitutionTimeZone: string;
         CsrfTokenResponse: {
             csrfToken: string;
         };

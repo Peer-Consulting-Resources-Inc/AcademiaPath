@@ -18,17 +18,8 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { Announcement, AnnouncementPage, AnnouncementStatus, Course, CurrentUser } from '@/lib/api/types';
-import {
-  AnnouncementStatusBadge,
-  DEFAULT_TIME_ZONE,
-  PlainText,
-  SourceLabel,
-  TIME_ZONES,
-  addDays,
-  announcementDate,
-  todayIn,
-  wallTimeToInstant,
-} from './communicationDisplay';
+import { addDays, institutionZone, todayIn, wallTimeToInstant, zoneOptions } from '@/lib/timeZone';
+import { AnnouncementStatusBadge, PlainText, SourceLabel, announcementDate } from './communicationDisplay';
 
 type Load<T> = { status: 'loading' } | { status: 'not-found' } | { status: 'error'; message: string } | { status: 'ready'; data: T };
 type Filter = 'all' | AnnouncementStatus;
@@ -548,8 +539,8 @@ function EditForm({ item, pending, onSave, onCancel }: { item: Announcement; pen
 function ScheduleForm({ pending, onSchedule, onCancel }: { pending: boolean; onSchedule: (instant: string) => void; onCancel: () => void }) {
   const { t } = useLocale();
   const m = t.communications.announcements.manage;
-  const [zone, setZone] = useState(DEFAULT_TIME_ZONE);
-  const [date, setDate] = useState(() => addDays(todayIn(DEFAULT_TIME_ZONE), 1));
+  const [zone, setZone] = useState(institutionZone());
+  const [date, setDate] = useState(() => addDays(todayIn(institutionZone()), 1));
   const [time, setTime] = useState('08:00');
   const [error, setError] = useLocalizedState<string | null>(null);
   return (
@@ -568,7 +559,7 @@ function ScheduleForm({ pending, onSchedule, onCancel }: { pending: boolean; onS
       <div className="grid gap-3 sm:grid-cols-3">
         <TextField id="schedule-date" type="date" label={m.scheduleDate} value={date} onChange={(event) => setDate(event.target.value)} />
         <TextField id="schedule-time" type="time" label={m.scheduleTime} value={time} onChange={(event) => setTime(event.target.value)} />
-        <SelectField id="schedule-zone" label={t.communications.calendar.manage.timeZone} value={zone} onChange={(event) => setZone(event.target.value)} options={TIME_ZONES.map((z) => ({ value: z, label: z }))} />
+        <SelectField id="schedule-zone" label={t.communications.calendar.manage.timeZone} value={zone} onChange={(event) => setZone(event.target.value)} options={zoneOptions(zone).map((z) => ({ value: z, label: z }))} />
       </div>
       <p className="text-xs text-slate-500">{m.scheduleZone(zone)}</p>
       {error ? <Alert tone="error">{error}</Alert> : null}

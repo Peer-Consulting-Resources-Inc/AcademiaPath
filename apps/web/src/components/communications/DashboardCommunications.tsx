@@ -10,7 +10,8 @@ import { Icon } from '@/components/layout/Heritage';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { AnnouncementPage, Calendar, CurrentUser, UnreadCount } from '@/lib/api/types';
-import { SourceLabel, announcementDate, formatEventWhen, formatInZone } from './communicationDisplay';
+import { formatInZone } from '@/lib/timeZone';
+import { SourceLabel, announcementDate, formatEventWhen } from './communicationDisplay';
 
 const UPCOMING_DAYS = 14;
 const SHOWN = 5;

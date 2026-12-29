@@ -32,7 +32,7 @@ type Texts = {
 function formatWhen(startsAt: string, locale: EmailLocale, timeZone: string): string {
   const date = new Date(startsAt);
   if (!startsAt || Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'full', timeStyle: 'short', timeZone }).format(date);
+  return `${new Intl.DateTimeFormat(locale, { dateStyle: 'full', timeStyle: 'short', timeZone }).format(date)} (${timeZone})`;
 }
 
 const EN: Omit<Texts, 'when'> = {

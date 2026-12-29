@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { isApiError, SESSION_CHANGED_EVENT } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { CurrentUser, LoginRequest } from '@/lib/api/types';
+import { setInstitutionZone } from '@/lib/timeZone';
 
 export type SessionState =
   | { status: 'loading' }
@@ -51,7 +52,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     api
       .me()
-      .then(({ user }) => {
+      .then(({ user, timeZone }) => {
+        // Before any signed-in page is shown, so every time on it uses the institution's zone.
+        setInstitutionZone(timeZone);
         if (!cancelled) setSession({ status: 'authenticated', user });
       })
       .catch(() => {
@@ -66,6 +69,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (credentials: LoginRequest) => {
     const result = await api.login(credentials);
     csrfToken.current = result.csrfToken;
+    setInstitutionZone(result.timeZone);
     setSession({ status: 'authenticated', user: result.user });
     return result.user;
   }, []);

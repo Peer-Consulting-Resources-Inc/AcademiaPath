@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { formatInZone } from '@/components/communications/communicationDisplay';
 import { CourseHomeAnnouncements } from '@/components/communications/CourseHomeAnnouncements';
 import { NextClassInfo } from '@/components/communications/NextClassInfo';
 import { lessonHref } from '@/components/content/SectionActivities';
@@ -17,6 +16,7 @@ import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { Course, CourseHome } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
+import { formatInZone } from '@/lib/timeZone';
 import { CertificationHome } from './CertificationHome';
 import { ClosingCard, HomeSections } from './CourseHomeSections';
 import { CourseStudy } from './CourseStudy';

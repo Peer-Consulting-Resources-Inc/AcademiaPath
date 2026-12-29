@@ -6,9 +6,9 @@ import { useLocalizedState } from '@/components/i18n/useLocalizedState';
 import type { Messages } from '@/lib/i18n/messages';
 import { Button } from '@/components/ui/Button';
 import { SelectField, TextField } from '@/components/ui/Field';
-import { fromLocalInput, toLocalInput } from '@/components/assignments/assignmentDisplay';
 import { criterionDrafts, emptyCriterion, RubricEditor, rubricFieldErrors, rubricInput, validateRubric, type CriterionDraft, type RubricFieldErrors } from '@/components/assignments/RubricEditor';
 import type { Activity, ActivityCreate, ResourceKind } from '@/lib/api/types';
+import { fromZonedInput, institutionZone, toZonedInput } from '@/lib/timeZone';
 import { safeHttpUrl } from './contentDisplay';
 import { LessonEditor, type LessonFormat } from './LessonEditor';
 import { unsafeMarkdown } from './markdownEditing';
@@ -88,8 +88,8 @@ export function ActivityForm({
   const quiz = initialContent && 'attemptLimit' in initialContent ? initialContent : null;
   const assignment = initialContent && 'rubric' in initialContent ? initialContent : null;
   const [instructions, setInstructions] = useState(quiz?.instructions ?? assignment?.instructions ?? '');
-  const [dueAt, setDueAt] = useState(toLocalInput(assignment?.dueAt ?? null));
-  const [lateUntil, setLateUntil] = useState(toLocalInput(assignment?.lateUntil ?? null));
+  const [dueAt, setDueAt] = useState(toZonedInput(assignment?.dueAt ?? null));
+  const [lateUntil, setLateUntil] = useState(toZonedInput(assignment?.lateUntil ?? null));
   const [criteria, setCriteria] = useState<CriterionDraft[]>(
     assignment ? criterionDrafts(assignment.rubric) : [emptyCriterion()],
   );
@@ -117,8 +117,8 @@ export function ActivityForm({
     } else if (type === 'assignment') {
       if (!instructions.trim()) next.instructions = f.enterInstructions;
       else if (instructions.length > LIMITS.assignmentInstructions) next.instructions = cat.errors.maxChars(LIMITS.assignmentInstructions);
-      const due = fromLocalInput(dueAt);
-      const late = fromLocalInput(lateUntil);
+      const due = fromZonedInput(dueAt);
+      const late = fromZonedInput(lateUntil);
       if (!due) next.dueAt = f.chooseDue;
       if (lateUntil && !late) next.lateUntil = f.invalidLate;
       else if (due && late && (Date.parse(late) <= Date.parse(due) || Date.parse(late) - Date.parse(due) > LIMITS.lateWindowDays * 86_400_000)) {
@@ -158,8 +158,8 @@ export function ActivityForm({
               type: 'assignment',
               title: title.trim(),
               instructions,
-              dueAt: fromLocalInput(dueAt)!,
-              lateUntil: fromLocalInput(lateUntil),
+              dueAt: fromZonedInput(dueAt)!,
+              lateUntil: fromZonedInput(lateUntil),
               rubric: rubricInput(criteria),
             }
           : type === 'quiz'
@@ -262,7 +262,7 @@ export function ActivityForm({
               value={dueAt}
               onChange={(e) => setDueAt(e.target.value)}
               error={errors.dueAt}
-              hint={f.dueAtHint}
+              hint={f.dueAtHint(institutionZone())}
               required
             />
             <TextField

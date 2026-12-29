@@ -2,7 +2,6 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { DEFAULT_TIME_ZONE, formatInZone } from '@/components/communications/communicationDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { PersonalAccountsCard } from '@/components/meetings/PersonalAccountsCard';
 import { RequireAuth } from '@/components/session/RequireAuth';
@@ -26,6 +25,7 @@ import type {
   MicrosoftTeamsCheck,
   MicrosoftTeamsIntegration,
 } from '@/lib/api/types';
+import { formatInZone, institutionZone } from '@/lib/timeZone';
 import { MeetRecordingOptions } from './MeetRecordingOptions';
 import { RecordingsVisibilityCard } from './RecordingsVisibilityCard';
 import { ScormSwitchCard } from './ScormSwitchCard';
@@ -345,7 +345,7 @@ function MeetDetails({
             {data.accountEmail}
           </dd>
           <dt className="font-medium text-slate-800">{g.connectedAt}</dt>
-          <dd className="text-slate-700">{data.connectedAt ? formatInZone(data.connectedAt, DEFAULT_TIME_ZONE, locale) : ''}</dd>
+          <dd className="text-slate-700">{data.connectedAt ? formatInZone(data.connectedAt, institutionZone(), locale) : ''}</dd>
           <dt className="font-medium text-slate-800">{g.autoRecording}</dt>
           <dd className="text-slate-700">{!data.autoRecording ? g.autoRecordingOff : data.recordAutomatically ? g.autoRecordingOn : g.autoRecordingSwitchedOff}</dd>
         </dl>
@@ -591,7 +591,7 @@ function TeamsCard({ onChanged }: { onChanged: () => void }) {
                 {data!.accountEmail}
               </dd>
               <dt className="font-medium text-slate-800">{g.connectedAt}</dt>
-              <dd className="text-slate-700">{data!.connectedAt ? formatInZone(data!.connectedAt, DEFAULT_TIME_ZONE, locale) : ''}</dd>
+              <dd className="text-slate-700">{data!.connectedAt ? formatInZone(data!.connectedAt, institutionZone(), locale) : ''}</dd>
               <dt className="font-medium text-slate-800">{g.recordings}</dt>
               <dd className="text-slate-700" data-teams-recordings-access>
                 {!data!.recordings ? g.recordingsOff : data!.recordingFiles ? g.recordingsOn : g.recordingsNoFiles}

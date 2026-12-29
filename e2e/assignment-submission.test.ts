@@ -89,14 +89,9 @@ async function open(role: Role, locale: Locale, target = { courseId: '', activit
   return page;
 }
 
-/** Dates exactly as the page formats them (the browser's own locale data and time zone). */
-const deadlineIn = (page: Page, locale: Locale, iso: string) =>
-  page.evaluate(
-    ([value, tag]) => new Date(value).toLocaleString(tag, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
-    [iso, locale === 'es' ? 'es-PE' : 'en-US'] as const,
-  );
+/** Dates exactly as every page shows them (the browser's locale data; the institution's time zone, named). */
 const dateTimeIn = (page: Page, locale: Locale, iso: string) =>
-  page.evaluate(([value, tag]) => new Date(value).toLocaleString(tag, { dateStyle: 'medium', timeStyle: 'short' }), [iso, locale === 'es' ? 'es-PE' : 'en-US'] as const);
+  page.evaluate(([value, tag]) => `${new Date(value).toLocaleString(tag, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Lima' })} (America/Lima)`, [iso, locale === 'es' ? 'es-PE' : 'en-US'] as const);
 
 async function submitInBrowser(page: Page, role: 'student' | 'ta', locale: Locale) {
   const s = MESSAGES[locale].assignments.student;
@@ -141,11 +136,16 @@ describe('TC-26 student assignment submission (AP-QA-04)', () => {
     const page = await open('student', 'en');
     await page.getByText(INSTRUCTIONS).waitFor();
     const due = page.locator('dt', { hasText: EN.summary.due }).locator('xpath=following-sibling::dd');
-    assert.equal(await due.innerText(), await deadlineIn(page, 'en', dueAt));
+    assert.equal(await due.innerText(), await dateTimeIn(page, 'en', dueAt));
     await page.getByText(EN.student.once).waitFor();
 
+    const progress = page.locator('section[aria-labelledby="completion-heading"]');
+    await progress.getByText(MESSAGES.en.progress.notCompleted, { exact: true }).waitFor();
     const started = Date.now();
     await submitInBrowser(page, 'student', 'en');
+    // AP-REBUILD-01 C1: "Your progress" follows the submission without a reload.
+    await progress.getByText(MESSAGES.en.progress.notCompleted, { exact: true }).waitFor({ state: 'detached' });
+    await progress.getByText(`✓ ${MESSAGES.en.progress.completed}`, { exact: true }).waitFor();
     const recorded = await mine('student');
     assert.ok(recorded.submission, 'the API returns the submission');
     assert.equal(recorded.submission.body, ANSWERS.student);
@@ -177,7 +177,7 @@ describe('TC-26 student assignment submission (AP-QA-04)', () => {
   it('ES: a second student submits in Spanish and sees the Spanish confirmation and due date', async () => {
     const page = await open('ta', 'es');
     const due = page.locator('dt', { hasText: ES.summary.due }).locator('xpath=following-sibling::dd');
-    assert.equal(await due.innerText(), await deadlineIn(page, 'es', dueAt));
+    assert.equal(await due.innerText(), await dateTimeIn(page, 'es', dueAt));
     await submitInBrowser(page, 'ta', 'es');
     const recorded = (await mine('ta')).submission!;
     await page.getByText(ES.student.submittedAt(await dateTimeIn(page, 'es', recorded.submittedAt), false)).waitFor();

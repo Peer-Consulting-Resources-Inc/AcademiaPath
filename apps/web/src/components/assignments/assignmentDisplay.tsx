@@ -4,22 +4,7 @@ import { useLocale } from '@/components/i18n/LocaleProvider';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { ScrollRegion } from '@/components/ui/ScrollRegion';
 import type { AssignmentContent, GradeStatus, ReleasedGrade } from '@/lib/api/types';
-import { formatDateTimeOrDash, formatDeadline } from '@/lib/i18n/messages';
-
-/** `datetime-local` value (browser time zone) for an ISO timestamp. */
-export function toLocalInput(iso: string | null): string {
-  if (!iso) return '';
-  const date = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-/** ISO timestamp for a `datetime-local` value, or null when empty or invalid. */
-export function fromLocalInput(value: string): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
+import { formatDateTimeOrDash } from '@/lib/i18n/messages';
 
 /** Displays a server-calculated 0–20 grade. Formatting only: grades are never calculated in the browser. */
 export function formatGrade20(value: number | null): string {
@@ -54,12 +39,12 @@ export function AssignmentSummary({ content }: { content: AssignmentContent }) {
       <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
         <div>
           <dt className="text-slate-500">{s.due}</dt>
-          <dd className="font-medium text-slate-900">{formatDeadline(content.dueAt, locale)}</dd>
+          <dd className="font-medium text-slate-900">{formatDateTimeOrDash(content.dueAt, locale)}</dd>
         </div>
         <div>
           <dt className="text-slate-500">{s.late}</dt>
           <dd className="font-medium text-slate-900">
-            {content.lateUntil ? s.lateAccepted(formatDeadline(content.lateUntil, locale)) : s.lateNotAccepted}
+            {content.lateUntil ? s.lateAccepted(formatDateTimeOrDash(content.lateUntil, locale)) : s.lateNotAccepted}
           </dd>
         </div>
       </dl>

@@ -29,20 +29,21 @@ export const currentUserSchema = {
 
 export const loginResponseSchema = {
   type: 'object',
-  required: ['user', 'csrfToken', 'expiresAt'],
+  required: ['user', 'csrfToken', 'expiresAt', 'timeZone'],
   additionalProperties: false,
   properties: {
     user: currentUserSchema,
     csrfToken: { type: 'string' },
     expiresAt: { type: 'string', format: 'date-time' },
+    timeZone: { type: 'string' },
   },
 } as const;
 
 export const meResponseSchema = {
   type: 'object',
-  required: ['user'],
+  required: ['user', 'timeZone'],
   additionalProperties: false,
-  properties: { user: currentUserSchema },
+  properties: { user: currentUserSchema, timeZone: { type: 'string' } },
 } as const;
 
 export const csrfTokenResponseSchema = {
