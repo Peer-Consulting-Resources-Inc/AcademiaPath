@@ -1,7 +1,7 @@
 # Study packs (AP-STUDY)
 
 Every uploaded PDF (and DOCX/PPTX where the structure allows) becomes an interactive course module: a clean reader,
-key terms, flashcards, two practice tests per module and a mock exam. This is the condensed master spec; follow it in
+key terms, flashcards, practice by module and a mock exam for the course. This is the condensed master spec; follow it in
 every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP calls, no merge without Sagar).
 
 ## Non-negotiables
@@ -135,6 +135,14 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
   keeps them (module number, else title, else `unplaced`, moved with `…/unplaced/{itemId}/move`). rules-v1 1.3.0 cleans
   "called/known as" definitions, names X's last noun phrase in "X, which is a Y", never reads "The reason why…" as a
   definition, treats "Let's…" lines as transitions, and drops proper nouns a module mentions only once (anecdotes).
+  AP-REBUILD-01 C1, rules-v1 **1.6.0** (packs built before keep their version; Administration › Study packs marks them
+  outdated, and the course page's **Rebuild study content** does a whole course in one click, `POST
+  /courses/{id}/study-packs/rebuild`): bookmarks that only number slides are ignored; wrapped titles are joined and a piece
+  of a title is never one; tiny modules are merged; certain ligature losses are repaired (EN/ES word list); page headers and
+  footers are found when only their page number changes (`documents/running-lines.ts`); the tables of a PDF are found from
+  the columns of its text (`documents/tables.ts`) and shown as tables, or one line per printed row when a table cannot be
+  read reliably. A rebuild reads the tables of older uploads from the stored file. Terms of the course's other modules serve
+  as wrong options when a document has few; at most a third of a test is about acronyms when others exist.
 - **I. CLI.** `pnpm --filter api study-pack:dry-run <file.pdf>` prints stats, timings and samples and writes JSON to
   gitignored `apps/api/.study-pack-dry-run/`.
 
@@ -159,6 +167,21 @@ Table `study_packs` (migration 0048): one row per revision; statuses `draft`, `s
 
 Audit actions: `study_pack.built`, `.regenerated`, `.edited`, `.submitted`, `.approved`, `.returned`, `.published` (ids, counts and
 field names only; never document text).
+
+**Presentation (AP-REBUILD-01 C1), the same for both course types.** One main document is one module, named after its
+course section; its chapters are sections (`student-pack.ts`). The course home shows the current module (progress, time left,
+next section) and the steps Content, Practice, Study assistant and Exam; `/courses/{id}/content`, `/practice` and `/exam` are
+their pages. The reader has a module page (`…/study?module=m1`: sections, key takeaway) and a page per section: key points,
+visual blocks, the full lesson (collapsible), a quick check and "Continue to …".
+- **Visual blocks** (`visuals.ts`) are derived when a pack is read, only from what the document itself marks: a numbered list
+  or "Step 1, 2, 3…" → a stepper; "A vs B" or a small table → comparison cards; a labelled example or case study → an example
+  card. Nothing is shown without a source.
+- **Weak key terms** (`weak-terms.ts`) are hidden from students and marked for staff: one everyday word that is not a topic of
+  the document ("People", "Good"), or a text that is not a definition. Terms the course team added or edited always show.
+- **Practice** asks 10 questions on a module (`{kind: practice, moduleId}`; the team's own questions first), and the **mock
+  exam** draws on every module with questions, whichever document it is opened from. It names the modules it covers.
+- **Study assistant:** "What is X?" about a key term answers with its definition and page, then at most one short passage.
+- Practice, flashcards and the exam are not offered when a module or course has no material for them.
 
 **Reader (Phase 2).** Route `/courses/{id}/activities/{activityId}/study` (`?section=m1s2`; `?segment=N` opens the
 section holding that page; staff `?version=working` previews the draft, saving nothing). Migration 0049:

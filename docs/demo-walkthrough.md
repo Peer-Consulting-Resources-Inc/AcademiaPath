@@ -1,15 +1,15 @@
 # AcademiaPath demo walkthrough (local, synthetic data)
 
 This walkthrough presents the LMS end to end on a developer machine: three published courses in term 2026-2, the five
-roles, review and approval, quizzes and assignments with server-side grading and release, the course tutor and course
+roles, review and approval, quizzes and assignments with server-side grading and release, the study assistant and course
 documents.
 
 - **Everything is synthetic.** Accounts use the reserved `academiapath.example` domain and the names "Demo …". All
   course material, documents, answers and grades were written for this demo. There are no real student or institutional
   records.
-- **No generative AI.** The guided tutor, the document summaries and the study briefs are deterministic local
+- **No generative AI.** The study assistant, the document summaries and the study briefs are deterministic local
   programs that quote the approved course material or the document. No AI model or external service is called. The UI
-  says so next to their output: **"Guided study assistant — rule-based, no generative AI"** (tutor), **"Extractive
+  says so next to their output: **"Guided study assistant — rule-based, no generative AI"** (study assistant), **"Extractive
   summary — no generative AI"** (document summary) and **"Selected from the document — not written by AI"** (study
   brief); in Spanish **"Asistente de estudio guiado — basado en reglas, sin IA generativa"**, **"Resumen extractivo —
   sin IA generativa"** and **"Seleccionado del documento — no escrito por IA"**.
@@ -212,10 +212,10 @@ Release publishes the current grades of every graded student for that activity. 
 ### Student
 **12. See released grades.** As `student@`, open ITIL 4 Foundation → **My grades**. The released quiz and assignment appear on the 0–20 scale with feedback. Project Management Fundamentals already shows released grades (15 and 18). Introduction to AI shows the quiz as not yet released.
 
-**13. Use the guided tutor.** Open ITIL 4 Foundation → **Tutor** (labelled "Guided study assistant — rule-based, no generative AI"). Its responses follow the interface language: switch **EN** / **ES** in the header. Quoted course material is never translated.
+**13. Use the study assistant.** Open ITIL 4 Foundation → **Study assistant** (labelled "Guided study assistant — rule-based, no generative AI"). Its responses follow the interface language: switch **EN** / **ES** in the header. Quoted course material is never translated.
 - Ask "What are the four dimensions of service management?". The answer cites approved lessons of this course only.
 - Ask about "change enablement" before that lesson is approved: it is not cited.
-- In Introduction to AI the tutor answers in Spanish from the Spanish lessons, for example "¿Qué es el aprendizaje supervisado?".
+- In Introduction to AI it answers in Spanish from the Spanish lessons, for example "¿Qué es el aprendizaje supervisado?".
 
 ### Instructor
 **14. Upload a document and refresh its extractive summary.** As `instructor@`, open ITIL 4 Foundation → **Document library** → **Upload a document**.
