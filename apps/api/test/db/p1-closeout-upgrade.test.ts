@@ -88,7 +88,7 @@ describe('AP-P1-CLOSE upgrade from 0038 (PostgreSQL)', { skip: testServerUrl ? f
   });
 
   it('applies 0039 on top of existing data, which stays unchanged', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 62, 'migrations 0000–0061');
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 63, 'migrations 0000–0062');
     assert.deepEqual(await snapshot(), before0039);
   });
 
@@ -138,7 +138,7 @@ describe('AP-P1-CLOSE upgrade from 0038 (PostgreSQL)', { skip: testServerUrl ? f
   it('running the migrations again, or the 0039 SQL itself again, changes nothing', async () => {
     const definitions = await indexes();
     await migrate(database.db, { migrationsFolder });
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 62);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 63);
     const statements = (await readFile(join(migrationsFolder, `${TAG}.sql`), 'utf8')).split('--> statement-breakpoint');
     for (const statement of statements) await raw(statement);
     assert.deepEqual(await indexes(), definitions);

@@ -9,9 +9,9 @@
  * enrollment (`recording_available`, once per recording, respecting notification preferences), in the same
  * transaction. Removing it withdraws that notification.
  *
- * AP-MEET-03: recordings imported from a Microsoft Teams meeting open through `…/recordings/:recordingId/open`: after
- * the same visibility check, the browser is sent to Microsoft's short-lived pre-authenticated link (no video passes
- * through AcademiaPath). When one cannot be resolved, staff paste a share link instead (editing its link).
+ * AP-MEET-08: recordings imported from a Microsoft Teams meeting play inside AcademiaPath: after the same visibility
+ * check, `…/recordings/:recordingId/playback` gives the player Microsoft's short-lived pre-authenticated link (no video
+ * passes through AcademiaPath) or, to staff, why there is none; staff can then paste a share link (editing its link).
  */
 import { and, asc, count, eq, gt, isNotNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -27,15 +27,18 @@ import { requireMeetConfig } from '../integrations/google-meet/connection.js';
 import { checkNow } from '../integrations/google-meet/recordings-import.js';
 import { importRecordingsOnVisit } from '../integrations/live-class/registry.js';
 import { microsoftTeamsProvider } from '../integrations/microsoft-teams/provider.js';
-import { opensThroughTeams, resolveTeamsRecording, TEAMS_RECORDING_URL, teamsOpenPath } from '../integrations/microsoft-teams/recordings.js';
+import { opensThroughTeams, resolveTeamsRecording, TEAMS_RECORDING_URL, teamsPlayerPath } from '../integrations/microsoft-teams/recordings.js';
 import { withdrawNotifications } from '../messaging/notify.js';
-import { courseRecordingsSchema, eventParamsSchema, recordingCheckSchema, recordingInputSchema, recordingListSchema, recordingOrderSchema, recordingParamsSchema, recordingSchema, recordingVisibilitySchema } from './communication-schemas.js';
+import { courseRecordingsSchema, eventParamsSchema, recordingCheckSchema, recordingInputSchema, recordingListSchema, recordingOrderSchema, recordingParamsSchema, recordingPlaybackSchema, recordingSchema, recordingVisibilitySchema } from './communication-schemas.js';
 import { courseParamsSchema } from './grading-schemas.js';
 
 type EventRecord = typeof calendarEvents.$inferSelect;
 type RecordingRecord = typeof sessionRecordings.$inferSelect;
 type Reader = Pick<Database, 'select'>;
 type RecordingBody = { title: string; url: string };
+
+/** AP-MEET-08: links a person may ask for; each asks Microsoft. Far above what watching needs (one now, one when it expires). */
+const PLAYBACK_LIMIT = { max: 120, timeWindow: 10 * 60_000 };
 
 const sessionNotFound = () => new ApiProblem(404, 'NOT_FOUND', 'Teaching session not found.');
 const recordingNotFound = () => new ApiProblem(404, 'NOT_FOUND', 'Recording not found.');
@@ -194,8 +197,8 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
       const updated = await db.transaction(async (tx) => {
         const { row: event } = await managed(tx, request, request.params.eventId);
         const current = await loadRecording(tx, event.id, request.params.recordingId);
-        // AP-MEET-03: a Teams recording keeps opening through AcademiaPath while its link is left as shown.
-        const url = opensThroughTeams(current) && request.body.url === teamsOpenPath(current) ? TEAMS_RECORDING_URL : checkRecordingUrl(request.body.url);
+        // AP-MEET-03: a Teams recording keeps playing inside AcademiaPath while its link is left as shown.
+        const url = opensThroughTeams(current) && request.body.url === teamsPlayerPath(current) ? TEAMS_RECORDING_URL : checkRecordingUrl(request.body.url);
         const [row] = await tx
           .update(sessionRecordings)
           .set({ title: request.body.title.trim(), url, updatedAt: app.now() })
@@ -278,23 +281,44 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  /** A recording the caller may play or open: hidden ones exist only for staff. */
+  async function visibleRecording(request: FastifyRequest<{ Params: { eventId: string; recordingId: string } }>) {
+    const { row: event, staff } = await sessionAccess(db, request, request.params.eventId, false);
+    const recording = await loadRecording(db, event.id, request.params.recordingId);
+    if (!staff && !recording.visibleToStudents) throw recordingNotFound();
+    return { event, recording, staff };
+  }
+
   /**
-   * AP-MEET-03: opens a Teams recording (a browser navigation). Whoever may see the session's recordings is sent to
-   * Microsoft's short-lived pre-authenticated link; if it cannot be resolved, back to the course's Class recordings page
-   * with `?recording=unavailable`. Any other recording opens its own link. No video passes through AcademiaPath.
+   * AP-MEET-08: what the player page plays: Microsoft's short-lived pre-authenticated link for a Teams recording, asked
+   * for again when it expires. `url` is null when it cannot be played; only staff are told why (`failure`). The link is
+   * not cached, logged or stored. No video passes through AcademiaPath.
    */
+  app.get<{ Params: { eventId: string; recordingId: string } }>(
+    '/calendar/events/:eventId/recordings/:recordingId/playback',
+    {
+      ...authenticated,
+      schema: { params: recordingParamsSchema, response: { 200: recordingPlaybackSchema } },
+      config: { rateLimit: { ...PLAYBACK_LIMIT, hook: 'preHandler', keyGenerator: (request: FastifyRequest) => `recording-playback:${getAuth(request).user.id}` } },
+    },
+    async (request, reply) => {
+      const { event, recording, staff } = await visibleRecording(request);
+      if (!opensThroughTeams(recording)) throw new ApiProblem(409, 'RECORDING_NOT_PLAYABLE', 'This recording opens where it is hosted.');
+      reply.header('cache-control', 'no-store');
+      const playback = await resolveTeamsRecording(app, event, recording);
+      return { url: playback.url, failure: staff ? playback.failure : null };
+    },
+  );
+
+  /** AP-MEET-03: opens a recording (a browser navigation): a Teams recording in its player page, any other at its own link. */
   app.get<{ Params: { eventId: string; recordingId: string } }>(
     '/calendar/events/:eventId/recordings/:recordingId/open',
     { ...authenticated, schema: { params: recordingParamsSchema } },
     async (request, reply) => {
-      const { row: event, staff } = await sessionAccess(db, request, request.params.eventId, false);
-      const recording = await loadRecording(db, event.id, request.params.recordingId);
-      if (!staff && !recording.visibleToStudents) throw recordingNotFound();
+      const { recording } = await visibleRecording(request);
       reply.header('cache-control', 'no-store');
       reply.header('referrer-policy', 'no-referrer');
-      if (!opensThroughTeams(recording)) return reply.redirect(recording.url, 302);
-      const target = await resolveTeamsRecording(app, event, recording);
-      return reply.redirect(target ?? `/courses/${event.courseId}/recordings?recording=unavailable`, 302);
+      return reply.redirect(opensThroughTeams(recording) ? teamsPlayerPath(recording) : recording.url, 302);
     },
   );
 

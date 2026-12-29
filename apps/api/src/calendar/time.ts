@@ -23,7 +23,7 @@ export function isCalendarDate(value: string): boolean {
 }
 
 /** Offset (ms) of `timeZone` from UTC at `instant`, read from the platform's IANA database. */
-function offsetMs(instant: number, timeZone: string): number {
+export function offsetMs(instant: number, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     hourCycle: 'h23',

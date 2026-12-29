@@ -190,6 +190,7 @@ import type {
   SessionRecordingCheck,
   SessionRecordingInput,
   SessionRecordingList,
+  SessionRecordingPlayback,
   StudentAssignmentStatus,
   StudentAssignmentSubmission,
   StudentGradebook,
@@ -550,6 +551,9 @@ export const api = {
   applyRubricTemplate: (courseId: string, activityId: string, templateId: string, csrfToken: string) =>
     apiRequest<Activity>('POST', `${course(courseId)}/activities/${encodeURIComponent(activityId)}/rubric-template`, { body: { templateId }, csrfToken }),
   // AP-MEET-01 class recordings (links hosted elsewhere); the API decides who may see or manage them.
+  // AP-MEET-08: a fresh short-lived link for the player page of a Teams recording.
+  recordingPlayback: (eventId: string, recordingId: string) =>
+    apiRequest<SessionRecordingPlayback>('GET', `/calendar/events/${encodeURIComponent(eventId)}/recordings/${encodeURIComponent(recordingId)}/playback`),
   courseRecordings: (courseId: string) => apiRequest<CourseRecordings>('GET', `${course(courseId)}/recordings`),
   addRecording: (eventId: string, body: SessionRecordingInput, csrfToken: string) =>
     apiRequest<SessionRecording>('POST', `/calendar/events/${encodeURIComponent(eventId)}/recordings`, { body, csrfToken }),

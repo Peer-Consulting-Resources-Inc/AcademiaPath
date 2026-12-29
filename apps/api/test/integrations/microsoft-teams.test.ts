@@ -11,10 +11,9 @@ import { after, before, describe, it } from 'node:test';
 import { loadConfig } from '../../src/config.js';
 import { webBase } from '../../src/messaging/email/send.js';
 import { readIdToken } from '../../src/integrations/microsoft-teams/graph.js';
-import { matchRecordingFile } from '../../src/integrations/microsoft-teams/recordings.js';
 import { COOKIE, createWorld, expectProblem, expectStatus, WEB_ORIGIN, type World } from '../helpers/authz.js';
 import { testServerUrl } from '../helpers/database.js';
-import { MEDIA_ORIGIN, MS_SCOPES } from '../helpers/fake-microsoft.js';
+import { MS_SCOPES } from '../helpers/fake-microsoft.js';
 import { connectGoogle, connectTeams, liveClass, teamsResult, teamsWorld, visitAs, type TeamsWorld } from '../helpers/microsoft-teams.js';
 
 const MINUTE = 60_000;
@@ -45,17 +44,6 @@ describe('Live-class platform settings (AP-MEET-03, no database)', () => {
     } catch (error) {
       assert.ok(!(error as Error).message.includes('bad secret value'), 'never echoes a value');
     }
-  });
-
-  it('a recording\'s OneDrive file is found only when exactly one video file matches the title and the time', () => {
-    const end = new Date('2026-12-01T15:00:00Z');
-    const recording = { id: 'r', createdAt: new Date('2026-12-01T13:30:00Z'), endAt: end };
-    const file = (name: string, minutesAfterEnd: number, video = true) => ({ id: name, name, createdAt: new Date(end.getTime() + minutesAfterEnd * MINUTE), video });
-    assert.equal(matchRecordingFile([file('Clase 3 – Álgebra-20261201_083000-Grabación de la reunión.mp4', 4)], recording, 'Clase 3 – Álgebra')?.id, 'Clase 3 – Álgebra-20261201_083000-Grabación de la reunión.mp4');
-    assert.equal(matchRecordingFile([file('Clase 3-x.mp4', 90)], recording, 'Clase 3'), null, 'too late');
-    assert.equal(matchRecordingFile([file('Clase 4-x.mp4', 5)], recording, 'Clase 3'), null, 'another title');
-    assert.equal(matchRecordingFile([file('Clase 3-a.mp4', 5), file('Clase 3-b.mp4', 6)], recording, 'Clase 3'), null, 'ambiguous');
-    assert.equal(matchRecordingFile([file('Clase 3-notes.docx', 5, false)], recording, 'Clase 3'), null, 'not a video');
   });
 });
 
@@ -305,53 +293,43 @@ describe('Microsoft Teams and the live-class platform (AP-MEET-03)', { skip: tes
     assert.equal(meeting.deleted, true);
   });
 
-  it('recordings: looked for whoever opens the class, opened through a short-lived link, never streamed; unresolved ones go back with a notice', async () => {
+  it('recordings: looked for whoever opens the class, shown with their player page; a pasted share link replaces it', async () => {
     number += 1;
     const created = await liveClass(w, { number, title: `Taller ${number}`, startsInMinutes: 10, minutes: 60 });
     const meeting = fakeMeeting((await teamsMeeting(created.id)).session.joinUrl!);
     const end = new Date(created.endsAt);
-    const redirecting = w.ms.addRecording(meeting.id, { createdAt: new Date(end.getTime() - 50 * MINUTE), endAt: end, content: 'redirect' });
-    const viaFile = w.ms.addRecording(meeting.id, { createdAt: new Date(end.getTime() - 20 * MINUTE), endAt: end, content: 'bytes', file: { name: `Taller ${number}-20261201_1500-Meeting Recording.mp4`, createdAt: new Date(end.getTime() + 5 * MINUTE) } });
-    const unresolved = w.ms.addRecording(meeting.id, { createdAt: new Date(end.getTime() - 10 * MINUTE), endAt: new Date(end.getTime() + 3 * 60 * MINUTE), content: 'bytes' });
-    w.clock.set(new Date(end.getTime() + 10 * MINUTE));
+    const at = (minutes: number) => new Date(end.getTime() + minutes * MINUTE);
+    w.ms.addRecording(meeting.id, { createdAt: at(-50), endAt: at(-30) });
+    w.ms.addRecording(meeting.id, { createdAt: at(-20), endAt: end });
+    w.clock.set(at(10));
     // AP-REBUILD-01: a student opening the class after it ended is enough; Graph is asked once per 10 minutes, whoever opens it.
     const before = w.ms.count('recordings.list');
-    assert.equal((await event('student', created.id)).session.recordings.length, 3);
-    assert.equal((await event('classmate', created.id)).session.recordings.length, 3);
+    assert.equal((await event('student', created.id)).session.recordings.length, 2);
+    assert.equal((await event('classmate', created.id)).session.recordings.length, 2);
     const staff = await event('instructor', created.id);
     assert.equal(w.ms.count('recordings.list'), before + 1);
-    assert.equal(staff.session.recordings.length, 3);
-    assert.ok(staff.session.recordings.every((recording) => recording.host === 'teams.microsoft.com' && recording.url === `/api/v1/calendar/events/${created.id}/recordings/${recording.id}/open`));
+    assert.equal(staff.session.recordings.length, 2);
+    assert.ok(staff.session.recordings.every((recording) => recording.host === 'teams.microsoft.com' && recording.url === `/courses/${w.courses.A.id}/recordings/${recording.id}`));
     const notified = await raw("SELECT 1 FROM notifications WHERE type = 'recording_available' AND user_id = $1", [w.userId('student')]);
-    assert.ok(notified.length >= 3, 'students are told as for any new recording');
-    const ids = await raw<{ id: string; teams_recording_id: string }>('SELECT id, teams_recording_id FROM session_recordings WHERE event_id = $1 ORDER BY position', [created.id]);
-    const rowOf = (graphId: string) => ids.find((row) => row.teams_recording_id === graphId)!.id;
-    const open = (who: Parameters<TeamsWorld['call']>[0], graphId: string) => visitAs(w, who, `/api/v1/calendar/events/${created.id}/recordings/${rowOf(graphId)}/open`);
-    // Redirecting content, then a OneDrive file: both resolve to a pre-authenticated address, with no body.
-    const direct = await open('student', redirecting);
-    assert.equal(direct.statusCode, 302);
-    assert.match(String(direct.headers.location), new RegExp(`^${MEDIA_ORIGIN}/recordings/`));
-    assert.equal(direct.headers['cache-control'], 'no-store');
-    assert.equal(direct.body, '');
-    const drive = await open('student', viaFile);
-    assert.equal(drive.statusCode, 302);
-    assert.match(String(drive.headers.location), new RegExp(`^${MEDIA_ORIGIN}/drive/`));
-    assert.ok(drive.rawPayload.length < 200, 'no video passed through the API');
-    // Not resolvable: back to the course's recordings with a notice.
-    const failed = await open('student', unresolved);
-    assert.equal(failed.headers.location, `/courses/${w.courses.A.id}/recordings?recording=unavailable`);
-    // Course members only.
-    for (const who of ['outsider', 'studentB'] as const) expectStatus(await open(who, redirecting), 404);
-    // Staff paste a share link instead; leaving the link as shown keeps it opening through AcademiaPath.
-    const shown = `/api/v1/calendar/events/${created.id}/recordings/${rowOf(redirecting)}/open`;
-    await w.ok('instructor', 'PUT', `/calendar/events/${created.id}/recordings/${rowOf(redirecting)}`, 200, { payload: { title: 'Renamed', url: shown } });
-    assert.equal((await open('student', redirecting)).statusCode, 302);
+    assert.ok(notified.length >= 2, 'students are told as for any new recording');
+    const first = staff.session.recordings[0]!;
+    const second = staff.session.recordings[1]!;
+    const recordingPath = (id: string) => `/calendar/events/${created.id}/recordings/${id}`;
+    const open = (who: Parameters<TeamsWorld['call']>[0], id: string) => visitAs(w, who, `/api/v1${recordingPath(id)}/open`);
+    // An old link still leads to the player page.
+    const opened = await open('student', first.id);
+    assert.deepEqual([opened.statusCode, opened.headers.location, opened.headers['cache-control']], [302, first.url, 'no-store']);
+    for (const who of ['outsider', 'studentB'] as const) expectStatus(await open(who, first.id), 404);
+    // Leaving the link as shown keeps it playing here; a pasted share link opens where it is hosted.
+    await w.ok('instructor', 'PUT', recordingPath(first.id), 200, { payload: { title: 'Renamed', url: first.url } });
+    assert.equal((await open('student', first.id)).headers.location, first.url);
     const share = 'https://contoso-my.sharepoint.example/:v:/g/personal/share-link';
-    const replaced = await w.ok<{ url: string; host: string }>('instructor', 'PUT', `/calendar/events/${created.id}/recordings/${rowOf(unresolved)}`, 200, { payload: { title: 'Grabación', url: share } });
+    const replaced = await w.ok<{ url: string; host: string }>('instructor', 'PUT', recordingPath(second.id), 200, { payload: { title: 'Grabación', url: share } });
     assert.deepEqual([replaced.url, replaced.host], [share, 'contoso-my.sharepoint.example']);
-    assert.equal((await open('student', unresolved)).headers.location, share);
+    assert.equal((await open('student', second.id)).headers.location, share);
+    expectProblem(await w.call('student', 'GET', `${recordingPath(second.id)}/playback`), 409, 'RECORDING_NOT_PLAYABLE');
     // "Check for recordings now" adds new ones without waiting.
-    w.ms.addRecording(meeting.id, { createdAt: new Date(end.getTime() - 5 * MINUTE), endAt: end, content: 'redirect' });
+    w.ms.addRecording(meeting.id, { createdAt: at(-5), endAt: end });
     const check = await w.ok<{ result: string; imported: number }>('instructor', 'POST', `/calendar/events/${created.id}/recordings/check`, 200);
     assert.deepEqual([check.result, check.imported], ['checked', 1]);
     expectStatus(await w.call('student', 'POST', `/calendar/events/${created.id}/recordings/check`), 403);

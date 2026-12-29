@@ -4,8 +4,8 @@
  * connected), chooses Zoom and "Other" (the class form asks for a meeting link), connects the Microsoft account through
  * the fake consent page and chooses Teams (the class form offers "Create a Microsoft Teams meeting automatically"). An
  * instructor creates a Teams class in an isolated course; once it has ended and the fake reports a recording, the Teams
- * recording panel's "Check for recordings now" imports it, and the student's link opens through AcademiaPath (a redirect
- * to the fake's pre-authenticated address). EN and ES. The platform is set back to Google Meet and Teams disconnected.
+ * recording panel's "Check for recordings now" imports it, and the student's link opens its player page (watching it:
+ * recording-player.test.ts). EN and ES. The platform is set back to Google Meet and Teams disconnected.
  */
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
@@ -13,7 +13,6 @@ import type { Browser, Page } from 'playwright';
 import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGES, settle, type Locale, type Role } from './support.ts';
 
 const FAKE_MS = process.env.E2E_FAKE_MICROSOFT ?? 'http://127.0.0.1:4556';
-const MEDIA = 'https://media.fake-microsoft.invalid/';
 const TAG = Date.now().toString(36).toUpperCase();
 const TITLE = `Teams seminar ${TAG}`;
 const MINUTE = 60_000;
@@ -142,7 +141,7 @@ describe('Live class platform and Microsoft Teams (AP-MEET-03)', () => {
     await student.context().close();
   });
 
-  it('ES: the Teams recording panel imports the recording; the student opens it through AcademiaPath', async () => {
+  it('ES: the Teams recording panel imports the recording; the student has its player page', async () => {
     const s = MESSAGES.es.communications.calendar.session;
     const [event] = await sql('SELECT event_id FROM calendar_event_teams_meetings tm JOIN calendar_events e ON e.id = tm.event_id WHERE e.title = $1', [TITLE]);
     const eventId = event.event_id as string;
@@ -152,7 +151,7 @@ describe('Live class platform and Microsoft Teams (AP-MEET-03)', () => {
     const added = await fetch(`${FAKE_MS}/__fake/recording`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ meetingId, createdAt: new Date(Date.now() - 60 * MINUTE).toISOString(), endAt: new Date(Date.now() - 6 * MINUTE).toISOString(), content: 'redirect' }),
+      body: JSON.stringify({ meetingId, createdAt: new Date(Date.now() - 60 * MINUTE).toISOString(), endAt: new Date(Date.now() - 6 * MINUTE).toISOString() }),
     });
     assert.equal(added.status, 200);
 
@@ -175,22 +174,16 @@ describe('Live class platform and Microsoft Teams (AP-MEET-03)', () => {
     const link = student.locator('[data-recording]').first().getByRole('link');
     await link.waitFor();
     const href = (await link.getAttribute('href')) ?? '';
-    assert.match(href, new RegExp(`^/api/v1/calendar/events/${eventId}/recordings/[0-9a-f-]{36}/open$`));
-    assert.equal(await student.locator('[data-recording-host]').first().innerText(), '(teams.microsoft.com)');
-    const opened = await student.request.get(`${BASE}${href}`, { maxRedirects: 0 });
-    assert.equal(opened.status(), 302);
-    assert.ok((opened.headers().location ?? '').startsWith(MEDIA), 'sent to Microsoft\'s pre-authenticated address');
+    assert.match(href, new RegExp(`^/courses/${course.courseId}/recordings/[0-9a-f-]{36}$`));
+    // A link from before the player page existed still leads to it.
+    const opened = await student.request.get(`${BASE}/api/v1/calendar/events/${eventId}/recordings/${href.split('/').at(-1)}/open`, { maxRedirects: 0 });
+    assert.deepEqual([opened.status(), opened.headers().location], [302, href]);
     assert.deepEqual(await leaks(student, 'es'), []);
     await student.context().close();
   });
 
   for (const locale of ['en', 'es'] as const) {
-    it(`${locale.toUpperCase()}: a recording that cannot be opened brings the student back with a notice; the settings and the Teams class form read in ${locale.toUpperCase()}`, async () => {
-      const r = MESSAGES[locale].communications.recordings;
-      const page = await open('student', locale, `/courses/${course.courseId}/recordings?recording=unavailable`);
-      assert.equal((await page.locator('[data-recording-unavailable]').innerText()).trim(), r.unavailable);
-      assert.deepEqual(await leaks(page, locale), []);
-      await page.context().close();
+    it(`${locale.toUpperCase()}: the settings and the Teams class form read in ${locale.toUpperCase()}`, async () => {
       const p = MESSAGES[locale].integrations.platform;
       const admin = await open('admin', locale, '/admin/integrations');
       await admin.getByRole('heading', { level: 2, name: p.heading }).waitFor();

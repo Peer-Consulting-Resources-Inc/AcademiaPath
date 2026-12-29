@@ -13,7 +13,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { expectProblem, expectStatus, WEB_ORIGIN, type Person } from '../helpers/authz.js';
 import { testServerUrl } from '../helpers/database.js';
 import { SCOPE_CREATED, SCOPE_GMAIL_SEND, SCOPE_SETTINGS } from '../helpers/fake-google.js';
-import { MS_SCOPES } from '../helpers/fake-microsoft.js';
+import { MEDIA_ORIGIN, MS_SCOPES } from '../helpers/fake-microsoft.js';
 import { connectGoogle, connectTeams, liveClass, teamsWorld, visitAs, type TeamsWorld } from '../helpers/microsoft-teams.js';
 
 const MINUTE = 60_000;
@@ -275,12 +275,13 @@ describe('Own meeting accounts (AP-MEET-04)', { skip: testServerUrl ? false : 'T
     assert.deepEqual([teamsOf(own.session.joinUrl).subject, teamsOf(shared.session.joinUrl).subject], ['Seminario propio (2)', 'Seminario compartido (2)']);
     for (const view of [own, shared]) {
       const end = new Date(view.endsAt);
-      w.ms.addRecording(teamsOf(view.session.joinUrl).id, { createdAt: new Date(view.startsAt), endAt: end, content: 'redirect' });
+      w.ms.addRecording(teamsOf(view.session.joinUrl).id, { createdAt: new Date(view.startsAt), endAt: end });
     }
     w.clock.set(new Date(new Date(own.endsAt).getTime() + 5 * MINUTE));
     for (const view of [own, shared]) assert.equal((await event('instructor', view.id)).session.recordings.length, 1, view.title);
     const [recording] = await raw<{ id: string }>('SELECT id FROM session_recordings WHERE event_id = $1', [own.id]);
-    assert.match(String((await visitAs(w, 'student', `/api/v1/calendar/events/${own.id}/recordings/${recording!.id}/open`)).headers.location), /^https:\/\/media\.fake-microsoft\.invalid\//);
+    const { url } = await w.ok<{ url: string }>('student', 'GET', `/calendar/events/${own.id}/recordings/${recording!.id}/playback`, 200);
+    assert.ok(url.startsWith(`${MEDIA_ORIGIN}/`), 'found in the teacher\'s own OneDrive');
     // Cancelling and deleting.
     for (const who of ['instructor', 'admin'] as const) {
       const view = await hosted('microsoft_teams', { who });
@@ -344,9 +345,11 @@ describe('Own meeting accounts (AP-MEET-04)', { skip: testServerUrl ? false : 'T
     await w.ok('instructor', 'POST', `/calendar/events/${own.id}/cancel`, 200);
     assert.equal(w.ms.calls.length, calls);
     assert.deepEqual([teamsOf(own.session.joinUrl).subject, teamsOf(own.session.joinUrl).deleted], ['Clase revocada', false]);
-    // A recording it had imported can no longer be opened through that account: back to the page with the notice.
+    // A recording it had imported can no longer be played through that account; staff are told why.
     const [recording] = await raw<{ id: string; event_id: string }>("SELECT r.id, r.event_id FROM session_recordings r JOIN calendar_event_meeting_hosts h ON h.event_id = r.event_id WHERE h.platform = 'microsoft_teams' AND h.host = 'personal'");
-    assert.equal((await visitAs(w, 'student', `/api/v1/calendar/events/${recording!.event_id}/recordings/${recording!.id}/open`)).headers.location, `/courses/${w.courses.A.id}/recordings?recording=unavailable`);
+    const playback = `/calendar/events/${recording!.event_id}/recordings/${recording!.id}/playback`;
+    assert.deepEqual(await w.ok('student', 'GET', playback, 200), { url: null, failure: null });
+    assert.deepEqual(await w.ok('instructor', 'GET', playback, 200), { url: null, failure: 'account_not_connected' });
     // New classes are on the shared account again.
     assert.equal(teamsOf((await hosted('microsoft_teams')).session.joinUrl).owner, sharedTeams.oid);
   });

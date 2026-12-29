@@ -51,15 +51,17 @@ function proxyTimeoutMs(): number {
 }
 
 /**
- * Baseline browser protections for the web app's pages and assets: no MIME-type sniffing, only the origin
- * (never the full URL) as the referrer to other sites, and no framing by any site (clickjacking). The
- * Content-Security-Policy carries only `frame-ancestors`; it does not restrict scripts, styles or connections.
+ * Baseline browser protections for the web app's pages and assets: no MIME-type sniffing, no referrer to other
+ * sites, and no framing by any site (clickjacking). The Content-Security-Policy carries `frame-ancestors` and, for the
+ * recording player (AP-MEET-08), `media-src`: video and audio load only from SharePoint, where Microsoft serves the
+ * files of an institution's OneDrive (`<tenant>-my.sharepoint.com`; the tenant depends on the account that hosts
+ * the class). It does not restrict scripts, styles or connections.
  */
 const SECURITY_HEADERS = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
-  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Referrer-Policy', value: 'same-origin' },
   { key: 'X-Frame-Options', value: 'DENY' },
-  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; media-src https://*.sharepoint.com" },
 ];
 
 // AP-SEC-06: an invalid CLIENT_IP_PROXY_HOPS stops the server at start (next start loads this file), like the

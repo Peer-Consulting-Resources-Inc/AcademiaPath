@@ -66,5 +66,5 @@ export function isTeamsMeeting(url: string): boolean {
   }
 }
 
-/** AP-MEET-03: a Teams recording that opens through AcademiaPath (the API sends the browser on to Microsoft). */
-export const opensThroughApp = (url: string) => /^\/api\/v1\/calendar\/events\/[0-9a-f-]{36}\/recordings\/[0-9a-f-]{36}\/open$/.test(url);
+/** AP-MEET-08: a Teams recording that plays inside AcademiaPath: its link is its player page. */
+export const playsInApp = (url: string) => /^\/courses\/[0-9a-f-]{36}\/recordings\/[0-9a-f-]{36}$/.test(url);

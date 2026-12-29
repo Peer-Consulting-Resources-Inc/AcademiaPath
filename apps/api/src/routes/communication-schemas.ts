@@ -262,6 +262,14 @@ export const recordingOrderSchema = {
 
 export const recordingSchema = recordingView;
 
+/** AP-MEET-08: the link the player page plays, or (staff only) why there is none. */
+export const recordingPlaybackSchema = {
+  type: 'object',
+  required: ['url', 'failure'],
+  additionalProperties: false,
+  properties: { url: { type: ['string', 'null'] }, failure: { type: ['string', 'null'] } },
+} as const;
+
 export const recordingVisibilitySchema = {
   type: 'object',
   required: ['visibleToStudents'],

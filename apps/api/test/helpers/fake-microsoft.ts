@@ -8,8 +8,13 @@
  *   Microsoft gives for the granted scopes: `oid`, `preferred_username` and `name` only with `profile`, `email` only
  *   with `email` and for an account that has a mailbox (AP-MEET-05). Granted scopes are reported with Graph's prefix.
  * - Microsoft Graph v1.0 as the signed-in account: GET /me (User.Read); onlineMeetings create, update, delete; the meeting's recordings
- *   (list, get, content: a redirect to a pre-authenticated address, or the bytes, per recording); the account's
- *   OneDrive "Recordings" folder and a file's content (a redirect). Calls need a valid bearer token with the scope.
+ *   (list, get, content: 200 with the video's bytes as documented; a redirect only when a test asks for it); the
+ *   account's OneDrive (AP-MEET-08): Teams saves each recording there as "<title>-<UTC start>-Meeting Recording.mp4" in a
+ *   recordings folder whose name depends on the account's language (`drive.folder`), reached as the special folder
+ *   `recordings`, by its name, or by a search of the drive; a file's content is a redirect to a pre-authenticated
+ *   SharePoint address. Calls need a valid bearer token with the scope. The addresses are never fetched by the API; the
+ *   browser suite has them answered by GET /__fake/media, which serves a made-up video with byte ranges, as a download,
+ *   while its link is valid (POST /__fake/expire-links ends them).
  *   Meetings keep `lobbyBypassSettings.scope`, `allowedPresenters` (AP-MEET-06) and `recordAutomatically` (AP-REBUILD-01); a value Graph does not know is 400.
  * - Graph sendMail (AP-MAIL-02): needs Mail.Send (403 ErrorAccessDenied otherwise), sends as the signed-in account and
  *   answers 202 with no body. Nothing is delivered: the message is recorded for tests (`emails`, GET /__fake/emails).
@@ -18,13 +23,16 @@
  * browser suite uses its /__fake/* control endpoints. Everything it issues is random and synthetic.
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 const GRAPH = 'https://graph.microsoft.com/';
 export const MS_SCOPES = { meetings: 'OnlineMeetings.ReadWrite', recordings: 'OnlineMeetingRecording.Read.All', files: 'Files.Read', user: 'User.Read', mail: 'Mail.Send' } as const;
-/** Where the fake's pre-authenticated links point (never fetched by AcademiaPath). */
-export const MEDIA_ORIGIN = 'https://media.fake-microsoft.invalid';
+/** Where the fake's pre-authenticated links point (never fetched by AcademiaPath, never a real tenant). */
+export const MEDIA_ORIGIN = 'https://ap-fake-tenant-my.sharepoint.com';
+/** 60 made-up seconds of a test pattern (WebM: the tests' Chromium has no MP4 codecs). */
+const VIDEO = readFileSync(new URL('./fake-recording.webm', import.meta.url));
 
 export type FakeMsEndpoint =
   | 'token'
@@ -36,7 +44,9 @@ export type FakeMsEndpoint =
   | 'recordings.list'
   | 'recordings.get'
   | 'recordings.content'
+  | 'drive.special'
   | 'drive.list'
+  | 'drive.search'
   | 'drive.content'
   | 'mail.send';
 /** A message sendMail accepted, as the fake recorded it (never delivered). */
@@ -44,8 +54,8 @@ export type FakeMsEmail = { from: string; to: string[]; bcc: string[]; cc: strin
 export type FakeMsFailure = { status: number; body?: unknown } | 'hang';
 type Grant = { redirectUri: string; challenge: string; requested: string[]; scopes: string[]; email: string; mailbox: boolean; oid: string; tid: string; used: boolean };
 type Meeting = { id: string; owner: string; subject: string; startDateTime: string; endDateTime: string; joinWebUrl: string; deleted: boolean; lobbyScope: string; allowedPresenters: string; recordAutomatically: boolean };
-type Recording = { id: string; meetingId: string; createdDateTime: string; endDateTime: string; content: 'redirect' | 'bytes' };
-type DriveFile = { id: string; owner: string; name: string; createdDateTime: string; mimeType: string };
+type Recording = { id: string; meetingId: string; createdDateTime: string; endDateTime: string; content: 'redirect' | 'elsewhere' | 'bytes' };
+type DriveFile = { id: string; owner: string; name: string; createdDateTime: string; mimeType: string; durationMs: number | null; inFolder: boolean };
 
 export type FakeMicrosoftOptions = {
   clientId: string;
@@ -80,6 +90,10 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
   const updates: Array<{ id: string; fields: string[] }> = [];
   const recordings: Recording[] = [];
   const files: DriveFile[] = [];
+  /** The recordings folder's name, and whether OneDrive knows it as the special folder. */
+  const drive = { folder: 'Recordings', special: true, hidden: false };
+  /** The pre-authenticated links given out, and whether they still work. */
+  const links = new Map<string, { fileId: string; valid: boolean }>();
   const emails: FakeMsEmail[] = [];
   /** Each signed-in account's sign-in name, by object id (sendMail sends as it), and whether it has a mailbox. */
   const accounts = new Map<string, string>();
@@ -269,7 +283,18 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     const meeting = meetings.get(id);
     return meeting && !meeting.deleted && meeting.owner === oid ? meeting : null;
   };
-  const media = (path: string) => `${MEDIA_ORIGIN}/${path}?sig=${random(18)}&se=${encodeURIComponent(new Date(now().getTime() + 3_600_000).toISOString())}`;
+  /** A short-lived pre-authenticated download address, as SharePoint gives them. */
+  const media = (fileId: string) => {
+    const token = random(32);
+    links.set(token, { fileId, valid: true });
+    secrets.add(token);
+    return `${MEDIA_ORIGIN}/personal/teams_organizer/_layouts/15/download.aspx?UniqueId=${encodeURIComponent(fileId)}&Translate=false&tempauth=${token}`;
+  };
+  const expireLinks = () => {
+    const valid = [...links.values()].filter((link) => link.valid);
+    for (const link of valid) link.valid = false;
+    return valid.length;
+  };
 
   async function graph(method: string, segments: string[], url: URL, request: IncomingMessage, response: ServerResponse, entry: (typeof calls)[number]) {
     const who = bearer(request, response);
@@ -353,11 +378,11 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
         const recording = own.find((item) => item.id === recordingId);
         if (!recording) return graphError(response, 404, 'NotFound', 'The recording was not found.');
         if (entry.endpoint === 'recordings.get') return json(response, 200, view(recording));
-        if (recording.content === 'redirect') {
-          response.writeHead(302, { location: media(`recordings/${encodeURIComponent(recording.id)}`) });
+        if (recording.content !== 'bytes') {
+          response.writeHead(302, { location: recording.content === 'elsewhere' ? 'https://files.example/recording.mp4' : media(recording.id) });
           return response.end();
         }
-        response.writeHead(200, { 'content-type': 'application/octet-stream' });
+        response.writeHead(200, { 'content-type': 'video/mp4' });
         return response.end(randomBytes(4096));
       }
     }
@@ -387,23 +412,32 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
       response.writeHead(202);
       return response.end();
     }
-    // /me/drive/root:/Recordings:/children and /me/drive/items/{id}/content
+    // /me/drive/special/recordings/children, /me/drive/root:/{folder}:/children, /me/drive/root/search(q='…'), /me/drive/items/{id}/content
     if (segments[0] === 'me' && segments[1] === 'drive' && method === 'GET') {
-      if (segments[2] === 'root:' && segments[3] === 'Recordings:' && segments[4] === 'children') {
-        entry.endpoint = 'drive.list';
-        if (injected('drive.list', response)) return;
+      const own = drive.hidden ? [] : files.filter((file) => file.owner === who.oid);
+      const listing = (found: DriveFile[]) =>
+        json(response, 200, {
+          value: found.map((file) => ({ id: file.id, name: file.name, createdDateTime: file.createdDateTime, file: { mimeType: file.mimeType }, ...(file.durationMs === null ? {} : { video: { duration: file.durationMs } }) })),
+        });
+      const special = segments[2] === 'special' && segments[3] === 'recordings' && segments[4] === 'children';
+      const byName = segments[2] === 'root:' && segments[4] === 'children' ? decodeURIComponent(segments[3]!).replace(/:$/, '') : null;
+      const search = segments[2] === 'root' ? /^search\(q='(.*)'\)$/.exec(decodeURIComponent(segments[3] ?? ''))?.[1] : undefined;
+      if (special || byName !== null || search !== undefined) {
+        entry.endpoint = special ? 'drive.special' : byName !== null ? 'drive.list' : 'drive.search';
+        if (injected(entry.endpoint, response)) return;
         if (!requireScope(who.scopes, MS_SCOPES.files, response)) return;
-        const own = files.filter((file) => file.owner === who.oid);
-        if (!own.length && !files.some((file) => file.owner === who.oid)) return graphError(response, 404, 'itemNotFound', 'The resource could not be found.');
-        return json(response, 200, { value: own.map((file) => ({ id: file.id, name: file.name, createdDateTime: file.createdDateTime, file: { mimeType: file.mimeType } })) });
+        if (search !== undefined) return listing(own.filter((file) => file.name.toLowerCase().includes(search.toLowerCase())));
+        // The folder exists once Teams saved something in it.
+        const exists = own.some((file) => file.inFolder) && (special ? drive.special : byName === drive.folder);
+        return exists ? listing(own.filter((file) => file.inFolder)) : graphError(response, 404, 'itemNotFound', 'The resource could not be found.');
       }
       if (segments[2] === 'items' && segments[3] && segments[4] === 'content') {
         entry.endpoint = 'drive.content';
         if (injected('drive.content', response)) return;
         if (!requireScope(who.scopes, MS_SCOPES.files, response)) return;
-        const file = files.find((item) => item.id === decodeURIComponent(segments[3]!) && item.owner === who.oid);
+        const file = own.find((item) => item.id === decodeURIComponent(segments[3]!));
         if (!file) return graphError(response, 404, 'itemNotFound', 'The resource could not be found.');
-        response.writeHead(302, { location: media(`drive/${encodeURIComponent(file.id)}`) });
+        response.writeHead(302, { location: media(file.id) });
         return response.end();
       }
     }
@@ -413,16 +447,51 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
 
   // ---- Control (tests and the browser suite) ----
 
-  /** A recording of a meeting (its content redirects, or answers with the bytes), optionally with its OneDrive file. */
-  function addRecording(meetingId: string, values: { createdAt: Date; endAt: Date; content?: 'redirect' | 'bytes'; file?: { name: string; createdAt: Date } }): string {
+  /**
+   * A recording of a meeting and, as Teams does, its file in the organizer's OneDrive (`file: null`: not there; its values
+   * replace what Teams would give, for example a renamed file).
+   */
+  function addRecording(meetingId: string, values: { createdAt: Date; endAt: Date; content?: 'redirect' | 'elsewhere' | 'bytes'; file?: Partial<NewFile> | null }): string {
     const id = `VjEj${random(48)}`;
-    recordings.push({ id, meetingId, createdDateTime: values.createdAt.toISOString(), endDateTime: values.endAt.toISOString(), content: values.content ?? 'redirect' });
-    const owner = meetings.get(meetingId)?.owner ?? consent.oid;
-    if (values.file) files.push({ id: `01${random(18)}`, owner, name: values.file.name, createdDateTime: values.file.createdAt.toISOString(), mimeType: 'video/mp4' });
+    recordings.push({ id, meetingId, createdDateTime: values.createdAt.toISOString(), endDateTime: values.endAt.toISOString(), content: values.content ?? 'bytes' });
+    const meeting = meetings.get(meetingId);
+    if (values.file !== null) {
+      const stamp = values.createdAt.toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
+      addFile({
+        name: `${meeting?.subject ?? ''}-${stamp}-Meeting Recording.mp4`,
+        createdAt: new Date(values.endAt.getTime() + 90_000),
+        durationMs: values.endAt.getTime() - values.createdAt.getTime() - 4_000,
+        owner: meeting?.owner,
+        ...values.file,
+      });
+    }
     return id;
   }
-  function addFile(values: { name: string; createdAt: Date; owner?: string; mimeType?: string }) {
-    files.push({ id: `01${random(18)}`, owner: values.owner ?? consent.oid, name: values.name, createdDateTime: values.createdAt.toISOString(), mimeType: values.mimeType ?? 'video/mp4' });
+  type NewFile = { name: string; createdAt: Date; owner?: string; mimeType?: string; durationMs?: number | null; inFolder?: boolean };
+  function addFile(values: NewFile): string {
+    const id = `01${random(18)}`;
+    files.push({ id, owner: values.owner ?? consent.oid, name: values.name, createdDateTime: values.createdAt.toISOString(), mimeType: values.mimeType ?? 'video/mp4', durationMs: values.durationMs ?? null, inFolder: values.inFolder ?? true });
+    return id;
+  }
+
+  /** What SharePoint does with a pre-authenticated link: the file, in full or the asked range, marked as a download. */
+  function serveMedia(url: URL, request: IncomingMessage, response: ServerResponse) {
+    const link = links.get(url.searchParams.get('tempauth') ?? '');
+    if (!link?.valid) return json(response, 401, { error: { code: 'unauthenticated', message: 'The link has expired.' } });
+    const headers = { 'content-type': 'video/webm', 'content-disposition': 'attachment; filename="recording.mp4"', 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=0' };
+    const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '');
+    if (!range) {
+      response.writeHead(200, { ...headers, 'content-length': VIDEO.length });
+      return response.end(VIDEO);
+    }
+    const from = Number(range[1]);
+    const to = Math.min(range[2] ? Number(range[2]) : VIDEO.length - 1, VIDEO.length - 1);
+    if (from > to) {
+      response.writeHead(416, { 'content-range': `bytes */${VIDEO.length}` });
+      return response.end();
+    }
+    response.writeHead(206, { ...headers, 'content-length': to - from + 1, 'content-range': `bytes ${from}-${to}/${VIDEO.length}` });
+    return response.end(VIDEO.subarray(from, to + 1));
   }
 
   async function control(url: URL, request: IncomingMessage, response: ServerResponse) {
@@ -438,10 +507,17 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     if (url.pathname === '/__fake/calls' && request.method === 'GET') return json(response, 200, { calls });
     if (url.pathname === '/__fake/emails' && request.method === 'GET') return json(response, 200, { emails: emails.map(({ content: _content, ...email }) => email) });
     if (url.pathname === '/__fake/recording' && request.method === 'POST') {
-      const body = JSON.parse(await readBody(request)) as { meetingId: string; createdAt: string; endAt: string; content?: 'redirect' | 'bytes' };
+      const body = JSON.parse(await readBody(request)) as { meetingId: string; createdAt: string; endAt: string; withoutFile?: boolean };
       if (!meetings.has(body.meetingId)) return json(response, 404, { error: 'unknown meeting' });
-      return json(response, 200, { id: addRecording(body.meetingId, { createdAt: new Date(body.createdAt), endAt: new Date(body.endAt), content: body.content }) });
+      return json(response, 200, { id: addRecording(body.meetingId, { createdAt: new Date(body.createdAt), endAt: new Date(body.endAt), ...(body.withoutFile ? { file: null } : {}) }) });
     }
+    if (url.pathname === '/__fake/drive' && request.method === 'POST') return json(response, 200, Object.assign(drive, JSON.parse(await readBody(request))));
+    if (url.pathname === '/__fake/hide-files' && request.method === 'POST') {
+      drive.hidden = (JSON.parse(await readBody(request)) as { hidden: boolean }).hidden;
+      return json(response, 200, { hidden: drive.hidden ? files.length : 0 });
+    }
+    if (url.pathname === '/__fake/media' && request.method === 'GET') return serveMedia(url, request, response);
+    if (url.pathname === '/__fake/expire-links' && request.method === 'POST') return json(response, 200, { expired: expireLinks() });
     return json(response, 404, { error: 'unknown control endpoint' });
   }
 
@@ -472,6 +548,9 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     updates,
     recordings,
     files,
+    drive,
+    links,
+    addFile,
     emails,
     secrets,
     count: (endpoint: FakeMsEndpoint | 'authorize') => calls.filter((call) => call.endpoint === endpoint).length,
@@ -494,7 +573,6 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
       for (const entry of accessTokens.values()) entry.expiresAt = 0;
     },
     addRecording,
-    addFile,
     reset() {
       calls.length = 0;
       emails.length = 0;

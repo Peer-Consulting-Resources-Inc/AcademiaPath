@@ -60,7 +60,7 @@ async function teamsClass(title: string, minutes: number): Promise<string> {
 /** The class is over and Microsoft has one recording of it. */
 async function recorded(eventId: string, title: string) {
   await sql("UPDATE calendar_events SET starts_at = now() - interval '65 minutes', ends_at = now() - interval '5 minutes' WHERE id = $1", [eventId]);
-  await fake('recording', { meetingId: (await meetingOf(title)).id, createdAt: new Date(Date.now() - 60 * MINUTE).toISOString(), endAt: new Date(Date.now() - 6 * MINUTE).toISOString(), content: 'redirect' });
+  await fake('recording', { meetingId: (await meetingOf(title)).id, createdAt: new Date(Date.now() - 60 * MINUTE).toISOString(), endAt: new Date(Date.now() - 6 * MINUTE).toISOString() });
 }
 async function restore() {
   for (const provider of ['microsoft-teams', 'google-meet']) {
@@ -144,7 +144,7 @@ describe('automatic recording and recordings for students (AP-REBUILD-01 A)', ()
     await student.goto(`${BASE}/courses/${course.courseId}/recordings`);
     await settle(student);
     const link = student.locator('[data-recording]').first().getByRole('link');
-    assert.match((await link.getAttribute('href')) ?? '', new RegExp(`^/api/v1/calendar/events/${id}/recordings/[0-9a-f-]{36}/open$`), 'opened through the short-lived link');
+    assert.match((await link.getAttribute('href')) ?? '', new RegExp(`^/courses/${course.courseId}/recordings/[0-9a-f-]{36}$`), 'it plays inside AcademiaPath');
     await student.context().close();
   });
 
