@@ -1,16 +1,17 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { describeApiError } from '@/components/session/useCsrfAction';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import type { StudyPackAnswerResult, StudyPackStudentQuestion } from '@/lib/api/types';
-import { ExplanationList, OPTION_LETTERS as LETTERS } from './shared';
+import { AnsweredOptions, OPTION_LETTERS } from './shared';
 
 /**
- * AP-STUDY-02 quick check: one question from the section. The answer key is never sent to the browser: the server
- * checks the chosen option and returns correctness and an explanation for every option. Nothing is graded or stored.
+ * AP-STUDY-02 quick check: one question from the section, answered with one tap (AP-REBUILD-01 C1). The answer key is
+ * never sent to the browser: the server checks the chosen option and returns correctness and an explanation for every
+ * option. Nothing is graded or stored.
  */
 export function QuickCheck({
   question,
@@ -27,18 +28,25 @@ export function QuickCheck({
   const { t, locale } = useLocale();
   const r = t.studyPacks.reader;
   const id = useId();
-  const [choice, setChoice] = useState<number | null>(null);
-  const [result, setResult] = useState<StudyPackAnswerResult | null>(null);
+  const [answered, setAnswered] = useState<{ choice: number; result: StudyPackAnswerResult } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [missing, setMissing] = useState(false);
+  const verdict = useRef<HTMLParagraphElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  const retried = useRef(false);
 
-  const submit = async () => {
-    if (choice === null) return setMissing(true);
+  // The options are replaced by the answer (and the other way round): keyboard and screen reader users stay in place.
+  useEffect(() => {
+    if (answered) verdict.current?.focus();
+    else if (retried.current) first.current?.focus();
+  }, [answered]);
+
+  const choose = async (choice: number) => {
+    if (pending) return;
     setPending(true);
     setError(null);
     try {
-      setResult(await check(choice));
+      setAnswered({ choice, result: await check(choice) });
       onAnswered?.();
     } catch (failure) {
       setError(failure);
@@ -48,75 +56,64 @@ export function QuickCheck({
   };
 
   return (
-    <section aria-labelledby={`${id}-heading`} className="rounded-2xl border border-brand-100 bg-brand-50/40 p-4 sm:p-5" data-testid="quick-check">
-      <h3 id={`${id}-heading`} className="eyebrow text-brand-700">
+    <section aria-labelledby={`${id}-heading`} className="rounded-2xl border border-brand-200 bg-brand-50/60 p-5 sm:p-7" data-testid="quick-check">
+      <h2 id={`${id}-heading`} className="eyebrow !text-brand-700">
         {r.quickCheck}
-      </h3>
-      <fieldset className="mt-2 space-y-2" disabled={pending || result !== null}>
-        <legend className="text-sm text-slate-600">
-          {t.studyPacks.questionFrames[question.kind] || null}
-          {question.team ? <span className="ml-1 text-xs text-slate-500">({t.studyPacks.team.badge})</span> : null}
-          <span lang={language} className="mt-1 block text-base font-semibold break-words text-slate-900">
-            {question.prompt}
-          </span>
-        </legend>
-        {question.options.map((option, index) => (
-          <label
-            key={index}
-            className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 has-[:checked]:border-brand-600 has-[:checked]:ring-1 has-[:checked]:ring-brand-600"
-          >
-            <input
-              type="radio"
-              name={`${id}-choice`}
-              value={index}
-              checked={choice === index}
-              onChange={() => {
-                setChoice(index);
-                setMissing(false);
-              }}
-              className="mt-1"
-            />
-            <span>
-              <span className="font-semibold">{LETTERS[index]}. </span>
-              <span lang={language} className="break-words">
-                {option}
-              </span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {result ? (
+      </h2>
+      <p id={`${id}-question`} className="mt-2">
+        {t.studyPacks.questionFrames[question.kind] ? <span className="block text-sm text-slate-600">{t.studyPacks.questionFrames[question.kind]}</span> : null}
+        <span lang={language} className="mt-1 block text-lg leading-snug font-semibold break-words text-slate-900">
+          {question.prompt}
+        </span>
+        {question.team ? <span className="mt-1 block text-xs text-slate-500">{t.studyPacks.team.badge}</span> : null}
+      </p>
+      {answered ? (
+        <div className="mt-4 space-y-4">
+          <p ref={verdict} tabIndex={-1} className={`text-lg font-semibold focus:outline-none ${answered.result.correct ? 'text-emerald-700' : 'text-red-700'}`}>
+            {answered.result.correct ? r.correct : r.incorrect}
+          </p>
+          <AnsweredOptions question={question} result={answered.result} choice={answered.choice} language={language} />
           <Button
             size="sm"
             variant="secondary"
             onClick={() => {
-              setResult(null);
-              setChoice(null);
+              retried.current = true;
+              setAnswered(null);
             }}
           >
             {r.tryAgain}
           </Button>
-        ) : (
-          <Button size="sm" onClick={() => void submit()} disabled={pending}>
-            {r.checkAnswer}
-          </Button>
-        )}
-        {missing ? <p className="text-sm text-red-700">{r.chooseAnswer}</p> : null}
-      </div>
+        </div>
+      ) : (
+        <>
+          <p className="mt-1 text-sm text-slate-600">{r.tapToAnswer}</p>
+          <ol className="mt-4 space-y-2.5" aria-labelledby={`${id}-question`}>
+            {question.options.map((option, index) => (
+              <li key={index}>
+                <button
+                  ref={index === 0 ? first : undefined}
+                  type="button"
+                  onClick={() => void choose(index)}
+                  aria-disabled={pending}
+                  className="flex w-full items-center gap-3 rounded-xl border border-slate-300 bg-white p-3.5 text-left text-slate-900 transition-colors hover:border-brand-700 hover:bg-brand-50 aria-disabled:opacity-60 sm:p-4"
+                >
+                  <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-300 text-sm font-semibold text-slate-600">
+                    {OPTION_LETTERS[index]}
+                  </span>
+                  <span lang={language} className="min-w-0 break-words">
+                    {option}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
       {error ? (
         <Alert tone="error" className="mt-3">
           {describeApiError(error, locale)}
         </Alert>
       ) : null}
-      <div aria-live="polite">
-        {result ? (
-          <div className="mt-3 space-y-2">
-            <p className={result.correct ? 'font-semibold text-emerald-800' : 'font-semibold text-amber-800'}>{result.correct ? r.correct : r.incorrect}</p>
-            <ExplanationList options={question.options} result={result} choice={choice} language={language} />
-          </div>
-        ) : null}
-      </div>
     </section>
   );
 }

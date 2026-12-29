@@ -320,7 +320,7 @@ describe('Short demo: a new program, its content and a Teams class (AP-DEMO-08)'
         await student.follow(page.locator('main').getByRole('link', { name: h.backToCourse }).first(), new RegExp(`/courses/${ids.course}(\\?|$)`));
         await student.click(tabs.filter({ hasText: h.tabs.chapters }));
         await student.follow(section.getByRole('link', { name: new RegExp(`^${m.studyPacks.home.start}`) }), /\/study/);
-        await page.getByTestId('reader-section').waitFor();
+        await page.getByTestId('reader-module').waitFor();
         await shot(page, `${locale}-10-student-reader`);
         await student.follow(page.locator('aside').getByRole('link', { name: m.nav.liveClasses }), /\/calendar$/);
         const entry = page.locator(`[data-agenda] [data-event="${text.session}"]`);

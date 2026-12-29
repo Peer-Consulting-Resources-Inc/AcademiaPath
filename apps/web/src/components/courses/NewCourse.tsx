@@ -22,6 +22,7 @@ import { isApiError } from '@/lib/api/client';
 import { api, loadAll } from '@/lib/api/endpoints';
 import type { CourseTemplate, CurrentUser, ProgramType, Term } from '@/lib/api/types';
 import { localizeTermName, type Messages } from '@/lib/i18n/messages';
+import { institutionZone, todayIn } from '@/lib/timeZone';
 
 type ProgramChoice = { id: string; code: string; name: string; type: ProgramType };
 type SubjectChoice = { id: string; programId: string | null; code: string; title: string };
@@ -184,8 +185,11 @@ function Steps({ data, isAdmin, initialProgram, initialSubject }: { data: Data; 
   const [subjectCode, setSubjectCode] = useState('');
   const [subjectTitle, setSubjectTitle] = useState('');
   const [sections, setSections] = useState('');
+  // AP-REBUILD-01 C1: no sections yet; the team sets them up from the syllabus file on the course page.
+  const [sectionSource, setSectionSource] = useState<'write' | 'syllabus'>('write');
+  const newSections = sectionSource === 'write' ? sectionLines(sections) : [];
 
-  const [termId, setTermId] = useState(() => currentTerm(data.terms, new Date().toISOString().slice(0, 10))?.id ?? '');
+  const [termId, setTermId] = useState(() => currentTerm(data.terms, todayIn(institutionZone()))?.id ?? '');
   // Null: still the suggestion, which follows the subject and the term.
   const [typedCode, setTypedCode] = useState<string | null>(null);
   const [typedTitle, setTypedTitle] = useState<string | null>(null);
@@ -215,11 +219,10 @@ function Steps({ data, isAdmin, initialProgram, initialSubject }: { data: Data; 
       set('programName', textError(programName, cat.errors.enterName, cat));
     } else if (!programId) set('programId', cat.newCourse.chooseProgram);
     if (newSubject) {
-      const lines = sectionLines(sections);
       set('subjectCode', codeError(subjectCode, cat));
       set('subjectTitle', textError(subjectTitle, cat.errors.enterTitle, cat));
-      if (!lines.length) set('subjectSections', cat.setup.hierarchy.sectionsRequired);
-      else if (lines.length > 100 || lines.some((line) => line.length > 200)) set('subjectSections', cat.setup.hierarchy.sectionsLimit);
+      if (sectionSource === 'write' && !newSections.length) set('subjectSections', cat.setup.hierarchy.sectionsRequired);
+      else if (newSections.length > 100 || newSections.some((line) => line.length > 200)) set('subjectSections', cat.setup.hierarchy.sectionsLimit);
     } else if (programId && !chosenSubject) set('subjectId', cat.newCourse.chooseSubject);
     if (isAdmin) {
       set('courseCode', codeError(courseCode, cat));
@@ -250,9 +253,8 @@ function Steps({ data, isAdmin, initialProgram, initialSubject }: { data: Data; 
       }
       let ofSubject = chosenSubject?.id ?? '';
       if (newSubject) {
-        const lines = sectionLines(sections);
         const created = await api.createCourseTemplate(
-          { code: subjectCode.trim(), programId: inProgram, title: subjectTitle.trim(), baseVersion: 0, sections: lines.map((title) => ({ title, isVisible: true })) },
+          { code: subjectCode.trim(), programId: inProgram, title: subjectTitle.trim(), baseVersion: 0, sections: newSections.map((title) => ({ title, isVisible: true })) },
           csrf,
         );
         setSubjects((list) => [...list, { id: created.templateId, programId: inProgram, code: created.code, title: created.title }]);
@@ -310,7 +312,19 @@ function Steps({ data, isAdmin, initialProgram, initialSubject }: { data: Data; 
           <>
             <TextField id={fieldId('subjectCode')} label={f.code} value={subjectCode} onChange={(event) => setSubjectCode(event.target.value)} error={errors.subjectCode} />
             <TextField id={fieldId('subjectTitle')} label={f.title} value={subjectTitle} onChange={(event) => setSubjectTitle(event.target.value)} error={errors.subjectTitle} />
-            <Textarea id={fieldId('subjectSections')} label={h.sections} value={sections} onChange={setSections} error={errors.subjectSections} hint={h.sectionsHint} rows={5} />
+            <Choices
+              name="section-source"
+              legend={n.sectionSource}
+              value={sectionSource}
+              options={[
+                { value: 'write', label: n.sectionOptions.write },
+                { value: 'syllabus', label: n.sectionOptions.syllabus, hint: n.syllabusHint },
+              ]}
+              onChange={setSectionSource}
+            />
+            {sectionSource === 'write' ? (
+              <Textarea id={fieldId('subjectSections')} label={h.sections} value={sections} onChange={setSections} error={errors.subjectSections} hint={h.sectionsHint} rows={5} />
+            ) : null}
           </>
         ) : (
           <SelectField

@@ -1,7 +1,8 @@
 /**
  * AP-STUDY-02 study pack reader in the browser (run through e2e/run.sh against the production build): a synthetic
  * handbook with an approved study pack. Students open the reader from the document page (no raw text or old summary
- * any more), read with the key takeaway, key-term popovers, quick checks checked by the server and Mark read; private
+ * any more), start from the module's overview with its key takeaway (AP-REBUILD-01 C1: one document is one module, its
+ * chapters are groups of sections), read with key-term popovers, quick checks checked by the server and Mark read; private
  * notes save automatically and the reader resumes at the last section; links to a page of the document open its
  * section; English and Spanish, a 390 px phone with reduced motion, the keyboard, the contents dialog and the study
  * assistant panel; staff keep the raw text and preview the working revision. No request leaves the app (the reader's
@@ -96,14 +97,17 @@ describe('study pack reader (AP-STUDY-02)', () => {
     assert.equal(await page.getByTestId('study-pack-source').count(), 0);
     assert.equal(await page.locator('[id^="segment-"]').count(), 0);
     assert.ok(await entry.locator('[data-module]').count() > 0, 'the modules with their states');
-    // Start opens the reader at the first section (Continue: where the student left off); the reader's own home follows.
-    assert.match((await entry.getByTestId('study-pack-continue').getAttribute('href')) ?? '', /\/study\?section=m1s1$/);
-    await page.goto(`${BASE}${readerPath()}`);
-    await page.waitForURL(/\/study$/);
+    // Start opens the module's overview (Continue: where the student left off), named after the course section.
+    await entry.getByTestId('study-pack-continue').click();
+    await page.waitForURL(/\/study\?module=m1$/);
     await settle(page);
-    assert.equal(await page.locator('main h1').innerText(), 'Lighthouse handbook');
+    assert.equal(await page.locator('main h1').innerText(), 'Unit 1');
     await page.getByTestId('reader-top-bar').waitFor();
-    assert.equal(await page.getByTestId('study-reader').locator('[data-testid^="reader-module-"]').count(), 4);
+    // One document is one module: its four chapters are headings over their sections in the contents.
+    const contents = page.getByTestId('reader-outline').first();
+    for (const chapter of ['Foundations of lighthouse operations', 'Maintaining the optical system']) await contents.getByText(chapter).waitFor();
+    assert.equal(await contents.locator('li').count(), 12);
+    assert.ok((await page.getByTestId('key-takeaway').innerText()).length > 40);
     // The reader's variable font, bundled in the repository (AP-STUDY-04: next/font/local) and served by the app.
     assert.match(await page.locator('main h1').evaluate((el) => getComputedStyle(el).fontFamily), /readerFont/);
     const loaded = await page.evaluate(async () => {
@@ -111,10 +115,12 @@ describe('study pack reader (AP-STUDY-02)', () => {
       return [...document.fonts].some((face) => face.family.replace(/["']/g, '') === 'readerFont' && face.status === 'loaded');
     });
     assert.equal(loaded, true, 'the bundled font loads');
-    await page.getByTestId('reader-module-m1').getByRole('button', { name: new RegExp(`^${EN.reader.start}`) }).click();
+    await page.getByTestId('module-start').click();
     await page.getByTestId('reader-section').waitFor();
-    await page.getByTestId('key-takeaway').waitFor();
     assert.match(page.url(), /section=m1s1/);
+    // The browser's Back returns to the overview.
+    await page.goBack();
+    await page.getByTestId('reader-module').waitFor();
     assert.deepEqual(external, [], 'no request leaves the app');
     await page.context().close();
   });
@@ -135,12 +141,13 @@ describe('study pack reader (AP-STUDY-02)', () => {
 
     // Quick check: the browser never has the answer; the server says which option is right and why, with pages.
     const check = section.getByTestId('quick-check');
-    await check.getByRole('button', { name: EN.reader.checkAnswer }).click();
-    await check.getByText(EN.reader.chooseAnswer).waitFor();
-    await check.getByRole('radio').first().check();
-    await check.getByRole('button', { name: EN.reader.checkAnswer }).click();
-    await check.getByText(new RegExp(`^(${EN.reader.correct}|${EN.reader.incorrect})$`)).waitFor();
-    assert.equal(await check.getByText(EN.reader.correctAnswer).count(), 1);
+    assert.equal(await check.locator('li button').count(), 4);
+    await check.locator('li button').first().focus();
+    await page.keyboard.press('Enter');
+    const verdict = check.getByText(new RegExp(`^(${EN.reader.correct}|${EN.reader.incorrect})$`));
+    await verdict.waitFor();
+    assert.equal(await verdict.evaluate((el) => el === document.activeElement), true, 'the verdict has the focus');
+    assert.equal(await check.locator('[data-option="correct"]').count(), 1);
     assert.equal(await check.locator('li').count(), 4);
     assert.match(await check.innerText(), /Source: Page \d+/);
 
@@ -162,7 +169,7 @@ describe('study pack reader (AP-STUDY-02)', () => {
     await mark(true).waitFor();
     await sectionsRead(1).waitFor();
     // Next section moves focus to its heading.
-    await section.getByRole('button', { name: EN.reader.next }).click();
+    await section.getByTestId('section-continue').click();
     await page.waitForFunction(() => document.activeElement?.id === 'reader-section-heading');
     assert.match(page.url(), /section=m1s2/);
     await page.context().close();
@@ -178,7 +185,7 @@ describe('study pack reader (AP-STUDY-02)', () => {
 
     // Coming back without a section resumes where the reader left off, with their note.
     const again = await open('student', readerPath());
-    await again.page.getByText(new RegExp(`^${EN.reader.resumed('').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)).waitFor();
+    await again.page.getByText(EN.reader.resumed).waitFor();
     assert.match(again.page.url(), /section=m1s3/);
     assert.equal(await again.page.getByTestId('section-notes').getByRole('textbox').inputValue(), 'Compare both signals before the night shift.');
     await again.page.context().close();
@@ -186,15 +193,18 @@ describe('study pack reader (AP-STUDY-02)', () => {
 
   it('a link to a page of the document opens the section that holds it', async () => {
     const outline = await apiGet<{ modules: Array<{ sections: Array<{ id: string; segmentIndex: number }> }> }>('student', `/courses/${course.courseId}/activities/${activityId}/study-pack/student`);
-    const target = outline.modules[1]!.sections[0]!;
+    const target = outline.modules[0]!.sections[6]!;
     const { page } = await open('student', `${documentPath()}#segment-${target.segmentIndex}`);
     await page.waitForURL(new RegExp(`section=${target.id}`));
     await page.getByTestId('reader-section').waitFor();
     await page.context().close();
   });
 
-  it('cards appear as they scroll in; with reduced motion everything is shown at once', async () => {
+  it('the full lesson opens on demand; its cards appear as they scroll in, with reduced motion all at once', async () => {
+    const openLesson = (page: Page) => page.getByTestId('full-lesson').locator('summary').first().click();
     const moving = await open('student', readerPath('?section=m2s1'), { height: 600 });
+    assert.equal(await moving.page.locator('[data-revealed]').first().isVisible(), false, 'the lesson starts closed');
+    await openLesson(moving.page);
     const cards = moving.page.locator('[data-revealed]');
     await cards.first().waitFor();
     const last = cards.last();
@@ -204,6 +214,7 @@ describe('study pack reader (AP-STUDY-02)', () => {
     await moving.page.context().close();
 
     const still = await open('student', readerPath('?section=m2s1'), { height: 600, reducedMotion: true });
+    await openLesson(still.page);
     await still.page.locator('[data-revealed]').first().waitFor();
     assert.deepEqual(await still.page.locator('[data-revealed]').evaluateAll((els) => [...new Set(els.map((el) => el.getAttribute('data-revealed')))]), ['true']);
     await still.page.context().close();

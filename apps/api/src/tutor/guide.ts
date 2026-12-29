@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { GUIDE_TEXT, type GuideText } from './guide-text.js';
+import type { AskedTerm } from './key-terms.js';
 import type { DocumentHit, Material, QuizInfo } from './materials.js';
 import type { TutorLanguage } from './provider.js';
 import { minimumMatches, type SegmentLocation } from './retrieval.js';
-import { fold, keyTerms, matchedTerms, passageLanguage, searchTerms, splitPassages, spreadIndexes, spreadOrder, type SourceLanguage } from './text.js';
+import { fold, keyTerms, matchedTerms, passageLanguage, searchTerms, splitPassages, spreadIndexes, spreadOrder, words, type SourceLanguage } from './text.js';
 
 /*
  * AP-030D guided demo tutor: deterministic, explainable learning actions over the approved course material the
@@ -65,6 +66,8 @@ export type GuideInput = {
   isStudent: boolean;
   /** AP-TUTOR-02: topic matches anywhere in the approved documents (indexed search of every page). */
   documentHits?: DocumentHit[];
+  /** AP-REBUILD-01 C1: the course's key term a typed question asks the meaning of. */
+  askedTerm?: AskedTerm | null;
 };
 
 const LIMITS = { summary: 6, detail: 6, review: 6, courseItems: 8, examples: 2, related: 5, options: 4 } as const;
@@ -631,10 +634,39 @@ const distinctBy = <T>(items: T[], key: (item: T) => string) => {
 };
 const distinctMaterials = (hits: Hit[]) => distinctBy(hits, (hit) => hit.material.activityId);
 
-/** Free text: a recognised request (optionally about a topic), a topic search, or a clear limitation. */
+/** Whole words of `text`, to tell whether one text repeats another. */
+const wordsOf = (text: string) => ` ${words(text).join(' ')} `;
+const PASSAGE = { min: 40, max: 300 } as const;
+
+/**
+ * "What is X?" about a key term: its definition with the page, then at most one short sentence elsewhere in the material
+ * that mentions it. Null when the term's document is not among the materials the caller may read.
+ */
+function define(input: GuideInput, asked: AskedTerm): GuideResult | null {
+  const material = input.materials.find((m) => m.activityId === asked.activityId);
+  if (!material) return null;
+  const t = GUIDE_TEXT[input.language];
+  const response = new Response(input.language);
+  response.text(t.define(asked.term));
+  response.quote(asked.definition, material, asked.location);
+  const definition = wordsOf(asked.definition);
+  const name = wordsOf(asked.term.replace(/\([^)]*\)/g, ' '));
+  const more = searchMaterials(input.materials, input.topicTerms, input.documentHits)
+    .flatMap((hit) => sentences(hit.passage).map((sentence) => ({ hit, sentence, words: wordsOf(sentence) })))
+    .find(({ sentence, words: said }) => sentence.length >= PASSAGE.min && sentence.length <= PASSAGE.max && said.includes(name) && !said.includes(definition) && !definition.includes(said));
+  if (more) {
+    response.text(t.defineMore);
+    response.quote(more.sentence, more.hit.material, more.hit.location);
+  }
+  return result({ ...input, action: 'explain' }, response, 'grounded', { activityId: material.activityId, title: material.title }, FOLLOW_UPS.explain, null);
+}
+
+/** Free text: the meaning of a key term, a recognised request (optionally about a topic), a topic search, or a clear limitation. */
 export function answerQuestion(question: string, input: Omit<GuideInput, 'action' | 'topicTerms'>): GuideResult & { intent: SuggestedAction | null } {
   const { intent, topicTerms } = resolveQuestion(question);
   const t = GUIDE_TEXT[input.language];
+  const defined = input.askedTerm ? define({ ...input, action: 'explain', topicTerms }, input.askedTerm) : null;
+  if (defined) return { ...defined, intent: 'explain' };
   if (intent) return { ...guide({ ...input, action: intent, topicTerms: TOPICLESS.has(intent) ? [] : topicTerms }), intent };
   if (topicTerms.length && searchMaterials(input.materials, topicTerms, input.documentHits).length) return { ...guide({ ...input, action: 'explain', topicTerms }), intent: null };
   return { ...unsupported({ ...input, action: 'explain', topicTerms }, t, new Response(input.language), t.unsupported), intent: null };

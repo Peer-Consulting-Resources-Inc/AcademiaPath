@@ -21,11 +21,13 @@ function pdfString(text: string): string {
   return `(${out})`;
 }
 
-export type StyledLine = string | { text: string; size?: number; bold?: boolean };
+/** `cells`: pieces printed on one baseline at their own x (a table row); `gap`: extra space above the line, in points. */
+export type StyledLine = string | { text: string; size?: number; bold?: boolean; gap?: number } | { cells: Array<{ x: number; text: string }>; size?: number; bold?: boolean; gap?: number };
 export type OutlineEntry = { title: string; page: number; children?: OutlineEntry[] };
 
 /**
- * One page per entry; each line drawn with Helvetica (or Helvetica-Bold) at its own size, top to bottom. `outline`
+ * One page per entry; each line (or each cell of a table row) drawn with Helvetica (or Helvetica-Bold) at its own size,
+ * top to bottom. `outline`
  * adds PDF bookmarks (page numbers are 1-based).
  */
 export function makeStructuredPdf(pages: StyledLine[][], options: { outline?: OutlineEntry[]; compress?: boolean } = {}): Buffer {
@@ -42,7 +44,8 @@ export function makeStructuredPdf(pages: StyledLine[][], options: { outline?: Ou
     for (const raw of lines) {
       const line = typeof raw === 'string' ? { text: raw } : raw;
       const size = line.size ?? 11;
-      ops.push(`BT /${line.bold ? 'F2' : 'F1'} ${size} Tf 72 ${y} Td ${pdfString(line.text)} Tj ET`);
+      y -= line.gap ?? 0;
+      for (const cell of 'cells' in line ? line.cells : [{ x: 72, text: line.text }]) ops.push(`BT /${line.bold ? 'F2' : 'F1'} ${size} Tf ${cell.x} ${y} Td ${pdfString(cell.text)} Tj ET`);
       y -= Math.round(size * 1.45);
     }
     const raw = latin1(ops.length ? ops.join('\n') : '0 0 1 rg 100 100 200 200 re f');

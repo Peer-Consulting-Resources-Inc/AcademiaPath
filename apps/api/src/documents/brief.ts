@@ -1,6 +1,7 @@
 import type { DocumentExtractionStatus, DocumentFormat, DocumentSegment } from '../db/schema/index.js';
 import { definitionOf, enumeration } from '../tutor/guide.js';
 import { detectLanguage, fold, keyTerms, type SourceLanguage } from '../tutor/text.js';
+import { runningLinesIn, runningLinesOf } from './running-lines.js';
 import { overlap, sentenceScorer, sentencesOf, type Sentence } from './summary.js';
 
 /*
@@ -111,10 +112,16 @@ function boundedSegments(segments: DocumentSegment[]) {
   return { kept, characters };
 }
 
-/** Lines repeated on at least half of the pages or slides (running headers and footers) and bare page numbers. */
+/**
+ * Lines repeated on at least half of the pages or slides, and running headers and footers (AP-REBUILD-01 C1: also those
+ * of short documents, and those that change with the page number).
+ */
 function repeatedLines(format: DocumentFormat, segments: DocumentSegment[]): Set<string> {
   const repeated = new Set<string>();
-  if (format === 'docx' || segments.length < 3) return repeated;
+  if (format === 'docx') return repeated;
+  const running = runningLinesOf(segments);
+  if (running.size) for (const segment of segments) for (const line of runningLinesIn(segment, running)) repeated.add(normalized(line));
+  if (segments.length < 3) return repeated;
   const counts = new Map<string, number>();
   for (const segment of segments) {
     const unique = new Set(segment.text.split('\n').map(normalized).filter((line) => line && line.length <= 120));

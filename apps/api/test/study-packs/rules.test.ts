@@ -250,7 +250,9 @@ describe('step C: structure', () => {
   it('caps modules at 20 and sections at 15 by merging neighbours, never dropping text', () => {
     const name = (index: number) => `Topic ${String.fromCharCode(65 + (index % 26))}${index >= 26 ? 'x' : ''}`;
     const idea = (index: number) => `Sentence number ${index + 1} explains one more idea in full for the reader.`;
-    const chapters = pages(Array.from({ length: 25 }, (_, index) => [`Chapter ${index + 1} ${name(index)}`, idea(index)]));
+    // Long enough not to be merged as tiny modules (AP-REBUILD-01 C1, bookmarks.test.ts).
+    const long = (index: number) => Array.from({ length: 15 }, (_, line) => idea(index * 100 + line));
+    const chapters = pages(Array.from({ length: 25 }, (_, index) => [`Chapter ${index + 1} ${name(index)}`, ...long(index)]));
     const many = structured(input(chapters));
     assert.equal(many.modules.length, 20);
     // Evenly spread merges: chapters 4 and 5 share a module; the second chapter's title becomes its section title.
@@ -263,7 +265,7 @@ describe('step C: structure', () => {
     assert.equal(one.sections.length, 15);
     const text = one.sections.flatMap((section) => section.paras.filter((para) => para.kind === 'text').map((para) => para.text));
     assert.equal(text.length, 20);
-    const forty = pages(Array.from({ length: 40 }, (_, index) => [`Chapter ${index + 1} ${name(index)}`, idea(index)]));
+    const forty = pages(Array.from({ length: 40 }, (_, index) => [`Chapter ${index + 1} ${name(index)}`, ...long(index)]));
     assert.equal(structured(input(forty)).modules.length, 20);
   });
 

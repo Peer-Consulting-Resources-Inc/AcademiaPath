@@ -361,7 +361,7 @@ export function StudyPackPanel({
                 </ItemGroup>
               ) : null}
               {shown.pack.modules.map((module) => (
-                <ModuleEditor key={module.id} module={module} editable={editable} onEdit={edit} />
+                <ModuleEditor key={module.id} module={module} weakTermIds={shown.weakTermIds} editable={editable} onEdit={edit} />
               ))}
             </section>
           </>
@@ -456,7 +456,7 @@ function RemovedList({ pack, restoredPages, canRestore, onRestore }: { pack: Stu
 }
 
 /** Marks shown next to an item: "added by the course team" (AP-STUDY-07B), "edited by the course team" and "Excluded". */
-function Marks({ edited, excluded, team = false }: { edited: boolean; excluded: boolean; team?: boolean }) {
+function Marks({ edited, excluded, team = false, weak = false }: { edited: boolean; excluded: boolean; team?: boolean; weak?: boolean }) {
   const { t } = useLocale();
   return (
     <>
@@ -471,11 +471,13 @@ function Marks({ edited, excluded, team = false }: { edited: boolean; excluded: 
         </Badge>
       ) : null}
       {excluded ? <Badge tone="warning">{t.studyPacks.excluded}</Badge> : null}
+      {/* AP-REBUILD-01 C1: a key term students do not see. */}
+      {weak && !excluded ? <Badge tone="warning">{t.studyPacks.editor.weakTerm}</Badge> : null}
     </>
   );
 }
 
-function ModuleEditor({ module, editable, onEdit }: { module: StudyPackModule; editable: boolean; onEdit: Edit }) {
+function ModuleEditor({ module, weakTermIds, editable, onEdit }: { module: StudyPackModule; weakTermIds: string[]; editable: boolean; onEdit: Edit }) {
   const { t } = useLocale();
   const e = t.studyPacks.editor;
   return (
@@ -502,6 +504,7 @@ function ModuleEditor({ module, editable, onEdit }: { module: StudyPackModule; e
           </div>
         ))}
         <ItemGroup title={`${e.terms} (${module.keyTerms.length})`}>
+          {module.keyTerms.some((term) => weakTermIds.includes(term.id)) ? <p className="text-xs text-slate-600">{e.weakTermsHint}</p> : null}
           {module.keyTerms.map((term) => (
             <PairEditor
               key={term.id}
@@ -509,6 +512,7 @@ function ModuleEditor({ module, editable, onEdit }: { module: StudyPackModule; e
               values={[term.term, term.definition]}
               source={term.source?.label}
               team={term.origin === 'team'}
+              weak={weakTermIds.includes(term.id)}
               editable={editable}
               edited={term.edited}
               excluded={term.excluded}
@@ -608,7 +612,7 @@ function MockExamEditor({ mockExam, editable, onEdit }: { mockExam: StudyPack['m
         {e.mockExamCountHint(mockExam.bankSize)} {e.mockExamSettingsHint}
       </p>
       <p className="text-xs text-slate-600" data-testid="mock-exam-summary">
-        {t.studyPacks.exam.intro(Math.min(mockExam.questionCount || 100, mockExam.bankSize), mockExam.timeLimitMinutes, mockExam.passPercent)}
+        {t.studyPacks.exam.summary(Math.min(mockExam.questionCount || 100, mockExam.bankSize), mockExam.timeLimitMinutes, mockExam.passPercent)}
       </p>
     </fieldset>
   );
@@ -701,6 +705,7 @@ function PairEditor(props: {
   /** Null for a team item without a page (AP-STUDY-07B). */
   source: string | undefined;
   team?: boolean;
+  weak?: boolean;
   editable: boolean;
   edited: boolean;
   excluded: boolean;
@@ -725,7 +730,7 @@ function PairEditor(props: {
             <dd className="text-slate-700">{props.values[1]}</dd>
           </dl>
           <span className="flex flex-wrap items-center gap-1">
-            <Marks edited={props.edited} excluded={props.excluded} team={props.team} />
+            <Marks edited={props.edited} excluded={props.excluded} team={props.team} weak={props.weak} />
             {props.source ? <span className="text-xs text-slate-500">{t.studyPacks.source(sourceLabel(props.source))}</span> : null}
             {props.editable ? (
               <>

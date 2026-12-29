@@ -2,7 +2,7 @@
  * AP-STUDY-01 step E (MCQ quality gates). Three question kinds, all backed by a quoted sentence and its page: which term
  * matches this definition, which definition matches this term, which term completes this sentence (cloze). Exactly four
  * options and one correct; distractors are other key terms (or their definitions) from the same module, else the same
- * pack, of similar length and the same form, never the answer's synonym, abbreviation or substring, never named in the
+ * pack, else (AP-REBUILD-01 C1) the course's other modules, of similar length and the same form, never the answer's synonym, abbreviation or substring, never named in the
  * stem, and (AP-STUDY-05) always the answer's kind: never a person's name or a label when the answer is a concept. No
  * "all/none of the above", no negative or trick wording. Every option has an explanation: the correct one
  * quotes its source; a wrong one gives that option's own definition. A question that fails a gate is dropped and
@@ -25,6 +25,9 @@ export const emptyRejections = (): Record<QualityGate, number> => Object.fromEnt
 
 export const QUESTION_KINDS: QuestionKind[] = ['term_for_definition', 'definition_for_term', 'cloze'];
 export const MAX_QUESTIONS_PER_MODULE = 36;
+
+/** Ids of the terms that come from the course's other modules (they have no page in this document). */
+export const COURSE_TERM = 'course-';
 
 const NEGATIVE = /\b(?:all|none) of the above\b|\b(?:todas|ninguna) de las anteriores\b|\b(?:both|neither) of these\b/i;
 const NEGATIVE_CAPS = /\b(?:NOT|EXCEPT|NEVER|EXCEPTO|SALVO|NUNCA|NO)\b/;
@@ -86,7 +89,7 @@ function distractorsFor(
       lengthOff += 1;
       continue;
     }
-    ranked.push({ other, rank: [moduleIds.has(other.id) ? 0 : 1, formOf(text) === formOf(answerText) ? 0 : 1, Math.abs(Math.log(ratio)), random()] });
+    ranked.push({ other, rank: [moduleIds.has(other.id) ? 0 : other.id.startsWith(COURSE_TERM) ? 2 : 1, formOf(text) === formOf(answerText) ? 0 : 1, Math.abs(Math.log(ratio)), random()] });
   }
   ranked.sort((a, b) => a.rank[0]! - b.rank[0]! || a.rank[1]! - b.rank[1]! || a.rank[2]! - b.rank[2]! || a.rank[3]! - b.rank[3]!);
   const chosen: KeyTerm[] = [];

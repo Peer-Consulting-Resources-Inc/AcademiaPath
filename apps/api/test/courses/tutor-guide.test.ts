@@ -17,6 +17,7 @@ import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
 import { GUIDE_TEXT } from '../../src/tutor/guide-text.js';
 import { definitionOf, enumeration, isExample, resolveQuestion } from '../../src/tutor/guide.js';
+import { askedAbout, matchesTerm } from '../../src/tutor/key-terms.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 
 const PASSWORD = randomBytes(18).toString('base64url');
@@ -73,6 +74,18 @@ describe('guided tutor text rules (unit)', () => {
     assert.equal(resolveQuestion('quiz me on risks').intent, 'practice');
     assert.equal(resolveQuestion('What should I study next?').intent, 'next');
     assert.deepEqual(resolveQuestion('Tell me about photosynthesis'), { intent: null, topicTerms: ['photosynthesis'] });
+  });
+
+  it('recognises questions about the meaning of a key term, by name, acronym, plural or article (AP-REBUILD-01 C1)', () => {
+    const asks = (question: string, term: string) => matchesTerm(askedAbout(question), term);
+    for (const question of ['What is a tidal lock?', 'what are tidal locks', 'What’s the tidal lock?', 'Define tidal lock.', 'What does tidal lock mean?', 'What is the meaning of tidal lock?', 'Tidal lock']) {
+      assert.ok(asks(question, 'Tidal lock'), question);
+    }
+    for (const question of ['¿Qué es la esclusa de marea?', '¿Qué son las esclusas de marea?', '¿Qué significa esclusa de marea?', '¿Cuál es la definición de esclusa de marea?', 'Define esclusa de marea']) {
+      assert.ok(asks(question, 'Esclusa de marea'), question);
+    }
+    for (const question of ['What is a Night Watch Log?', 'What is the NWL?', 'What is a night watch log (NWL)?']) assert.ok(asks(question, 'Night Watch Log (NWL)'), question);
+    for (const question of ['What is a tidal lock gate?', 'Explain the tidal lock', 'What should I study next?', '¿?', '']) assert.ok(!asks(question, 'Tidal lock'), question);
   });
 
   it('English and Spanish tutor wording has the same shape and states that no generative AI is used (AP-042)', () => {

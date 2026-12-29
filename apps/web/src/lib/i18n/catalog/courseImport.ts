@@ -60,7 +60,7 @@ const en = {
   approvedVersion: 'Published version (what students saw), or the draft when never published',
   workingVersion: 'Authors’ latest working copy',
   dueDate: 'Due date for every imported assignment',
-  dueDateHint: 'Dates in the package belong to the source term, so they are not reused. You can change each assignment later.',
+  dueDateHint: (zone: string) => `Time in ${zone}. Dates in the package belong to the source term, so they are not reused. You can change each assignment later.`,
   acknowledge: (n: number) =>
     n === 1 ? 'Import the course without the 1 activity listed under “Not imported”.' : `Import the course without the ${n} activities listed under “Not imported”.`,
   draftNotice: 'The new course is a draft and every activity is a draft: nothing is visible to students until the content and the course are published.',
@@ -300,7 +300,7 @@ const es: CourseImportMessages = {
   approvedVersion: 'Versión publicada (la que vieron los estudiantes), o el borrador si nunca se publicó',
   workingVersion: 'Última copia de trabajo de los autores',
   dueDate: 'Fecha de entrega de todas las tareas importadas',
-  dueDateHint: 'Las fechas del paquete pertenecen al periodo de origen, así que no se reutilizan. Puedes cambiar cada tarea después.',
+  dueDateHint: (zone: string) => `Hora de ${zone}. Las fechas del paquete pertenecen al periodo de origen, así que no se reutilizan. Puedes cambiar cada tarea después.`,
   acknowledge: (n: number) =>
     n === 1 ? 'Importar el curso sin la actividad indicada en «No se importa».' : `Importar el curso sin las ${n} actividades indicadas en «No se importa».`,
   draftNotice: 'El nuevo curso es un borrador y cada actividad también: nada es visible para los estudiantes hasta que se revise el contenido y se publique el curso.',

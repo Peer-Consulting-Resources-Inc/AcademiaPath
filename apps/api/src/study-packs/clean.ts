@@ -6,8 +6,10 @@
  * can be restored by staff (`restoredPages`).
  */
 import type { DocumentFormat, DocumentSegment, DocumentStructure } from '../db/schema/index.js';
+import { atPageEdge, findRunningLines, repeatKey, type RunningLines } from '../documents/running-lines.js';
 import { detectLanguage } from '../tutor/text.js';
-import { BULLET, cleanInline, endsSentence, fold, NUMBERED, pageOf, sourceOf, wordCount } from './text.js';
+import { repairLigatures } from './ligatures.js';
+import { BULLET, cleanInline, endsSentence, fold, NUMBERED, pageOf, phraseKey, sourceOf, wordCount } from './text.js';
 import type { PackLanguage, Removal, RemovalReason, StudyPackInput } from './types.js';
 
 export type Line = {
@@ -22,7 +24,13 @@ export type Line = {
   heading: 0 | 1 | 2 | 3;
   /** AP-STUDY-05: the joined title of a text-only chapter title page. */
   chapterPage?: true;
+  /** AP-REBUILD-01 C1: a title that was printed over several lines. */
+  joined?: true;
+  /** AP-REBUILD-01 C1: the table this line is printed in (the same object for all its lines). */
+  table?: LineTable;
 };
+/** Its first row is the header, unless there is none; an unreliable table has one text per printed row. */
+export type LineTable = Pick<NonNullable<DocumentStructure['tables']>[number], 'rows' | 'header' | 'reliable'>;
 
 export type CleanResult = {
   lines: Line[];
@@ -54,7 +62,7 @@ const RESOURCES_TITLE = /^(?:additional resources|further resources|resources|re
 const THANKS_PAGE = /^¡?\s*(?:thank you|many thanks|thanks(?!\s+to\b)|muchas gracias|gracias(?!\s+a\b))/i;
 const FOLLOW_PAGE = /^¡?\s*(?:follow us|s[ií]guenos)\b/i;
 const PERSON_TALK = /^\p{Lu}[\p{L}'’.-]+(?:\s+\p{Lu}[\p{L}'’.-]+){1,2}\s+:\s+\S/u;
-const PAGE_NUMBER = /^(?:(?:page|p[aá]gina|p[aá]g\.?|p\.)\s*)?\d{1,4}(?:\s*(?:of|de|\/)\s*\d{1,4})?$|^[ivxlc]{1,6}$|^[-–—]\s*\d{1,4}\s*[-–—]$/i;
+const PAGE_NUMBER = /^(?:(?:page|p[aá]gina|p[aá]g\.?|p\.|slide(?: number)?|(?:n[uú]mero de )?diapositiva)\s*)?\d{1,4}(?:\s*(?:of|de|\/)\s*\d{1,4})?$|^[ivxlc]{1,6}$|^[-–—]\s*\d{1,4}\s*[-–—]$/i;
 /** A legal notice (AP-STUDY-05: a ® or ™ inside a sentence is not one). */
 const LEGAL = /©|\bcopyright\b|\ball rights reserved\b|\btodos los derechos reservados\b|\bderechos de autor\b|\bISBN\b|\b(?:is|are)\s+(?:a\s+)?(?:registered\s+)?trademarks?\b|\btrademarks?\s+of\b|\bmarcas? registradas?\b|\bdep[oó]sito legal\b/i;
 /** A wrapped line of a paragraph is only dropped when it starts a legal notice. */
@@ -68,14 +76,25 @@ const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/;
 const PHONE = /\+?\(?\d[\d ().-]{6,}\d/;
 const PHONE_WORDS = /\b(?:tel|phone|tel[eé]fono|fax|call|llame|ll[aá]manos|whatsapp|m[oó]vil|celular|contact|contacto)\b/i;
 const MARKETING_START = /^(?:congratulations|felicidades|felicitaciones|visit|vis[ií]tanos|visita|visite|subscribe|suscr[ií]bete|follow us|s[ií]guenos|order now|buy now|compra ya|register now|reg[ií]strate|download|descarga)\b/i;
+/**
+ * AP-REBUILD-01 C1: a title that stops in the middle: it ends with a word that needs another one, a possessive, a comma
+ * or an open bracket ("9. Discover the Fundamentals of", "Teaching students to read is one of education's").
+ */
+const OPEN_END =
+  /(?:[,;(–—-]|['’]s|(?:^|\s)(?:of|the|and|or|to|in|a|an|for|with|on|at|by|from|as|into|than|between|about|through|over|under|its|their|your|our|vs\.?|versus|de|la|el|los|las|y|e|o|u|en|con|para|por|del|un|una|unos|unas|al|su|sus|sin|sobre|entre|hacia|desde|como|que|frente))$/i;
+/** Most words and lines of a title wrapped over several lines. */
+const WRAPPED_TITLE = { words: 18, lines: 4 } as const;
+/** Whether a title is only a piece of one: it stops in the middle, starts in the middle, or is one word and a "?". */
+export function isTitleFragment(title: string): boolean {
+  const text = title.trim();
+  if (!/\p{L}/u.test(text)) return true;
+  return OPEN_END.test(text) || /^\p{Ll}/u.test(text) || (/^\S+\?$/.test(text) && !/^[¿"']/.test(text)) || (text.match(/\(/g)?.length ?? 0) > (text.match(/\)/g)?.length ?? 0);
+}
 const SECOND_PERSON = /\b(?:you|your|yours|you're|tu|tus|t[uú]|usted|ustedes|te)\b/i;
 
-const EDGE_TOP = 2;
-const EDGE_BOTTOM = 3;
 const MAX_REMOVAL_ENTRIES = 400;
 
-const isEdge = (line: Line) => line.position < EDGE_TOP || line.position >= line.total - EDGE_BOTTOM;
-const repeatKey = (text: string) => fold(text).replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+const isEdge = (line: Line) => atPageEdge(line.position, line.total);
 const sample = (text: string) => (text.length > 120 ? `${text.slice(0, 117)}…` : text);
 
 function isPhone(text: string): boolean {
@@ -94,8 +113,8 @@ export function lineNoise(text: string): RemovalReason | null {
   return null;
 }
 
-const shortTitle = (text: string) =>
-  wordCount(text) <= 12 && text.length <= 120 && !/[.;,:]$/.test(text) && /\p{L}/u.test(text) && !BULLET.test(text) && !VERSUS.test(text);
+const shortTitle = (text: string, maxWords = 12) =>
+  wordCount(text) <= maxWords && text.length <= maxWords * 10 && !/[.;,:]$/.test(text) && /\p{L}/u.test(text) && !BULLET.test(text) && !VERSUS.test(text);
 
 /** Short Title Case line ("Safety And Emergency Response", "Introduction"): the text-only heading fallback. */
 function titleCase(text: string): boolean {
@@ -218,31 +237,14 @@ function increasing<T extends { number: number }>(items: T[]): T[] {
   return out;
 }
 
-/** Lines repeated at the top or bottom of at least 30 % of the pages (digits ignored): running headers and footers. */
-export function repeatedEdgeLines(lines: Line[], pageCount: number): Set<string> {
-  const repeated = new Set<string>();
-  if (pageCount < 5) return repeated;
-  const pagesByKey = new Map<string, Set<number>>();
-  for (const line of lines) {
-    // A full sentence of more than eight words is content, even when it repeats.
-    if (!isEdge(line) || (endsSentence(line.text) && wordCount(line.text) > 8)) continue;
-    const key = repeatKey(line.text);
-    if (!key) continue;
-    const set = pagesByKey.get(key) ?? new Set<number>();
-    set.add(line.segment.index);
-    pagesByKey.set(key, set);
-  }
-  const threshold = Math.max(3, Math.ceil(pageCount * 0.3));
-  for (const [key, pages] of pagesByKey) if (pages.size >= threshold) repeated.add(key);
-  return repeated;
-}
+/** The document's running headers and footers (documents/running-lines.ts). */
+export const runningLines = (lines: readonly Line[], pageCount: number): RunningLines => findRunningLines(lines.map(placeOf), pageCount);
+const placeOf = (line: Line) => ({ text: line.text, page: pageOf(line.segment), position: line.position, total: line.total });
 
 /** Why a line is dropped by its position on the page (a page number, a running header or footer), or null. */
-export function positionNoise(line: Line, repeated: Set<string>): 'page_number' | 'header_footer' | null {
-  if (!isEdge(line)) return null;
-  if (PAGE_NUMBER.test(line.text)) return 'page_number';
-  if (repeated.has(repeatKey(line.text)) && !(endsSentence(line.text) && wordCount(line.text) > 8)) return 'header_footer';
-  return null;
+export function positionNoise(line: Line, running: RunningLines): 'page_number' | 'header_footer' | null {
+  if (isEdge(line) && PAGE_NUMBER.test(line.text)) return 'page_number';
+  return running.has(placeOf(line)) ? 'header_footer' : null;
 }
 
 function bySegmentOf(lines: Line[]): Map<number, Line[]> {
@@ -264,8 +266,8 @@ function bySegmentOf(lines: Line[]): Map<number, Line[]> {
  */
 function classifyTextOnly(lines: Line[]): void {
   const pages = bySegmentOf(lines);
-  const repeated = repeatedEdgeLines(lines, pages.size);
-  const content = new Map([...pages].map(([segment, own]) => [segment, own.filter((line) => !positionNoise(line, repeated))]));
+  const running = runningLines(lines, pages.size);
+  const content = new Map([...pages].map(([segment, own]) => [segment, own.filter((line) => !positionNoise(line, running))]));
 
   const candidates = [...content].flatMap(([segment, own]) => {
     const found = chapterTitlePage(own);
@@ -312,8 +314,15 @@ function classifyTextOnly(lines: Line[]): void {
     if (title) title.heading = 2;
     const body = own.filter((line) => line !== title && !merged.has(line));
     body.forEach((line, index) => {
+      if (merged.has(line)) return;
       line.heading = 0;
       if (!shortTitle(line.text)) return;
+      const rest = body[index + 1];
+      // AP-REBUILD-01 C1: "Module 3: The Basics of" + "Machine Learning" is one title.
+      if (MODULE_HEADING.test(line.text) && !hasChapters && rest && OPEN_END.test(line.text) && shortTitle(joinTitle(line.text, rest.text), WRAPPED_TITLE.words)) {
+        line.text = joinTitle(line.text, rest.text);
+        merged.add(rest);
+      }
       const allowed = headingAllowed(line.text, body[index - 1]?.text, body[index + 1]?.text);
       if (MODULE_HEADING.test(line.text) && !hasChapters) line.heading = 1;
       else if (SUBNUMBERED.test(line.text)) line.heading = SUBNUMBERED.exec(line.text)![1] || title ? 3 : 2;
@@ -327,7 +336,7 @@ function classifyTextOnly(lines: Line[]): void {
     const title = slides ? titled.get(segment) : undefined;
     const rest = own.filter((line) => !merged.has(line) && line !== title);
     if (title) {
-      const first = rest.findIndex((line) => !positionNoise(line, repeated));
+      const first = rest.findIndex((line) => !positionNoise(line, running));
       rest.splice(first < 0 ? rest.length : first, 0, title);
     }
     ordered.push(...rest);
@@ -344,20 +353,96 @@ function mostCommon(values: number[]): number {
   return best;
 }
 
-/** Lines of every segment with their hints (PDF font size and font id per non-empty line). */
+/** The language of the extracted text (English when it cannot be told). */
+export const languageOf = (texts: string[]): PackLanguage => (detectLanguage(texts.slice(0, 4000).join(' ')) === 'es' ? 'es' : 'en');
+
+/**
+ * Lines of every segment with their hints (PDF font size and font id per non-empty line). AP-REBUILD-01 C1: words that
+ * lost a letter of a ligature are repaired where that is certain.
+ */
 export function linesOf(segments: DocumentSegment[], structure: DocumentStructure | null): Line[] {
   const out: Line[] = [];
+  const cleaned = segments.map((segment) => segment.text.split('\n').filter((line) => line.trim()).map(cleanInline));
+  const language = languageOf(cleaned.flat());
+  const tidy = (text: string) => repairLigatures(cleanInline(text), language);
+  const tables = new Map<string, LineTable>();
+  for (const { segmentIndex, lines, rows, header, reliable } of structure?.tables ?? []) {
+    const table: LineTable = { rows: rows.map((row) => row.map(tidy)), header, reliable };
+    for (const position of lines) tables.set(`${segmentIndex}:${position}`, table);
+  }
   segments.forEach((segment, order) => {
-    const raw = segment.text.split('\n').filter((line) => line.trim());
     const hints = structure?.lineHints?.[order] ?? null;
-    const texts = raw.map(cleanInline);
+    const texts = cleaned[order]!.map((text) => repairLigatures(text, language));
     texts.forEach((text, position) => {
       if (!text) return;
       const hint = hints?.[position];
-      out.push({ text, segment, position, total: texts.length, size: hint?.[0] ?? 0, font: hint?.[1] ?? -1, heading: 0 });
+      const table = tables.get(`${segment.index}:${position}`);
+      out.push({ text, segment, position, total: texts.length, size: hint?.[0] ?? 0, font: hint?.[1] ?? -1, heading: 0, ...(table ? { table } : {}) });
     });
   });
   return out;
+}
+
+const CHAPTER_LABEL = /^(?:(?:module|m[oó]dulo|chapter|cap[ií]tulo|unit|unidad|lesson|lecci[oó]n|part|parte|tema)\s+)?(?:\d{1,2}|[ivxlc]{1,5})\s*[.:)–—-]?$/i;
+
+/**
+ * AP-REBUILD-01 C1: joins headings printed over two or more lines ("Is AI a Friend or a" + "Competitor?"). Lines follow
+ * each other on the page in the same large size, and the first is left open: it ends with a word that needs another one,
+ * the next one starts in lowercase or is a lone word, it is only a chapter's label, or it is as long as that size's
+ * lines get. A run too long for a title, or lines that fill a page's block of large text, are body text in a large size:
+ * none of them is a heading. Returns those lines.
+ */
+function joinWrappedHeadings(lines: Line[], body: number): Set<Line> {
+  const plain = new Set<Line>();
+  const large = lines.filter((line) => line.size >= body * 1.12 && !line.table);
+  const longest = new Map<number, number>();
+  const onPage = new Map<string, { count: number; longest: number }>();
+  const pageKey = (line: Line) => `${line.segment.index}:${line.size}`;
+  for (const line of large) {
+    longest.set(line.size, Math.max(longest.get(line.size) ?? 0, line.text.length));
+    const page = onPage.get(pageKey(line)) ?? { count: 0, longest: 0 };
+    onPage.set(pageKey(line), { count: page.count + 1, longest: Math.max(page.longest, line.text.length) });
+  }
+  /** Whether `next` goes on with `line`: as the rest of a title, or as the next line of a paragraph. */
+  const link = (line: Line, next: Line): 'title' | 'text' | null => {
+    const { text } = line;
+    if (CHAPTER_LABEL.test(text)) return BULLET.test(next.text) ? null : 'title';
+    if ([BULLET, NUMBERED, SUBNUMBERED, MODULE_HEADING].some((pattern) => pattern.test(next.text)) || ENDS_CLAUSE.test(text)) return null;
+    if (OPEN_END.test(text) || /^\p{Ll}/u.test(next.text) || (!/\s/.test(next.text) && wordCount(text) >= 3)) return 'title';
+    if (text.length < 24) return null;
+    if (text.length >= (longest.get(line.size) ?? 0) * 0.75) return 'title';
+    const page = onPage.get(pageKey(line))!;
+    return page.count >= 3 && text.length >= page.longest * 0.75 ? 'text' : null;
+  };
+  const kept: Line[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const first = lines[index]!;
+    kept.push(first);
+    if (first.size < body * 1.12 || first.table || BULLET.test(first.text)) continue;
+    const group = [first];
+    let text = first.text;
+    let paragraph = false;
+    for (let next = lines[index + 1]; next; next = lines[index + group.length]) {
+      const last = group[group.length - 1]!;
+      const how = next.segment === last.segment && next.position === last.position + 1 && next.size === first.size && !next.table ? link(last, next) : null;
+      if (!how) break;
+      paragraph ||= how === 'text';
+      text = joinTitle(text, next.text);
+      group.push(next);
+    }
+    if (group.length === 1) continue;
+    if (!paragraph && group.length <= WRAPPED_TITLE.lines && wordCount(text) <= WRAPPED_TITLE.words && !/[.;,]$/.test(text)) {
+      // The other lines are part of this one now.
+      first.text = text;
+      first.joined = true;
+    } else {
+      for (const line of group) plain.add(line);
+      kept.push(...group.slice(1));
+    }
+    index += group.length - 1;
+  }
+  lines.splice(0, lines.length, ...kept);
+  return plain;
 }
 
 /** Heading levels from DOCX styles, PPTX slide titles, numbering patterns, font sizes and emphasis, or Title Case. */
@@ -391,8 +476,20 @@ export function classifyHeadings(lines: Line[], format: DocumentFormat, structur
   }
   const body = mostCommon(hinted.map((line) => line.size));
   const bodyFont = mostCommon(hinted.filter((line) => line.size === body).map((line) => line.font));
+  const plain = joinWrappedHeadings(lines, body);
+  const previousOf = new Map(lines.map((line, index) => [line, lines[index - 1]] as const));
+  /** A lone word under a line left open is the rest of it ("General", "Learning"), not a title. */
+  const loose = (line: Line) => {
+    const previous = previousOf.get(line);
+    return !/\s/.test(line.text) && previous?.segment === line.segment && previous.size === line.size && !ENDS_CLAUSE.test(previous.text) && wordCount(previous.text) >= 3;
+  };
   const candidate = (line: Line) =>
-    shortTitle(line.text) && (line.size >= body * 1.12 || (line.font >= 0 && line.font !== bodyFont && line.size >= body && wordCount(line.text) <= 10 && /^[\p{Lu}\d]/u.test(line.text)));
+    !line.table &&
+    shortTitle(line.text, line.joined ? WRAPPED_TITLE.words : 12) &&
+    !plain.has(line) &&
+    !isTitleFragment(line.text) &&
+    !loose(line) &&
+    (line.size >= body * 1.12 || (line.font >= 0 && line.font !== bodyFont && line.size >= body && wordCount(line.text) <= 10 && /^[\p{Lu}\d]/u.test(line.text)));
   const candidates = lines.filter(candidate);
   const modulePattern = candidates.filter((line) => MODULE_HEADING.test(line.text));
   let level1: number;
@@ -416,7 +513,7 @@ export function classifyHeadings(lines: Line[], format: DocumentFormat, structur
     else line.heading = 2;
   }
   // Numbered "1.2 Title" lines in the body font are still section headings.
-  for (const line of lines) if (!line.heading && shortTitle(line.text) && SUBNUMBERED.test(line.text) && !DOT_LEADER.test(line.text)) line.heading = SUBNUMBERED.exec(line.text)![1] ? 3 : 2;
+  for (const line of lines) if (!line.heading && !line.table && shortTitle(line.text) && !isTitleFragment(line.text) && SUBNUMBERED.test(line.text) && !DOT_LEADER.test(line.text)) line.heading = SUBNUMBERED.exec(line.text)![1] ? 3 : 2;
 }
 
 /** Steps B: removes noise and records why. */
@@ -425,9 +522,15 @@ export function cleanDocument(input: StudyPackInput, lines: Line[], outlineChapt
   const paged = input.format !== 'docx';
   const bySegment = bySegmentOf(lines);
   const segments = input.segments;
-  // Running headers and footers: the same line (digits ignored) at the top or bottom of at least 30 % of the pages.
-  const repeated = repeatedEdgeLines(lines, paged ? segments.length : 0);
-  const atPosition = (line: Line) => (paged ? positionNoise(line, repeated) : null);
+  const running = runningLines(lines, paged ? segments.length : 0);
+  // AP-REBUILD-01 C1: a chapter's name (or its first words, cut to one line) printed above or below the chapter's pages.
+  const chapterLines = lines.filter((line) => line.heading === 1).map((line) => ({ line, key: phraseKey(line.text) }));
+  const chapterLabel = (line: Line) => {
+    if (!isEdge(line) || line.table || (line.heading && !isTitleFragment(line.text)) || wordCount(line.text) < 3) return false;
+    const key = phraseKey(line.text);
+    return chapterLines.some((chapter) => chapter.line !== line && chapter.line.segment !== line.segment && chapter.key.startsWith(key));
+  };
+  const atPosition = (line: Line) => (paged && !line.table ? (positionNoise(line, running) ?? (chapterLabel(line) ? ('header_footer' as const) : null)) : null);
   /** A page's lines without page numbers, running headers and footers. */
   const contentOf = (index: number) => (bySegment.get(index) ?? []).filter((line) => !atPosition(line));
   const removed: Removal[] = [];
@@ -501,15 +604,22 @@ export function cleanDocument(input: StudyPackInput, lines: Line[], outlineChapt
     content.forEach((line, position) => {
       const previous = content[position - 1];
       const next = content[position + 1];
-      if ((previous && !previous.heading && wraps(previous.text, line.text)) || (next && !line.heading && wraps(line.text, next.text))) wrapped.add(line);
+      if (line.table || (previous && !previous.heading && wraps(previous.text, line.text)) || (next && !line.heading && wraps(line.text, next.text))) wrapped.add(line);
     });
   }
 
   const aggregated = new Map<string, Removal>();
   const kept: Line[] = [];
   let linesRemoved = 0;
+  let table: LineTable | undefined;
   for (const line of lines) {
     if (removedPages.has(line.segment.index)) continue;
+    // AP-REBUILD-01 C1: a table is one line from here on, whatever its cells hold.
+    if (line.table) {
+      if (line.table !== table) kept.push({ ...line, text: line.table.rows.map((row) => row.filter(Boolean).join(' ')).join('\n'), heading: 0 });
+      table = line.table;
+      continue;
+    }
     let reason: RemovalReason | null = atPosition(line);
     if (!reason && ONLY_CONTACT.test(line.text)) reason = 'contact';
     else if (!reason && wrapped.has(line)) reason = LEGAL_START.test(line.text) ? 'legal' : null;
@@ -532,8 +642,6 @@ export function cleanDocument(input: StudyPackInput, lines: Line[], outlineChapt
   }
 
   const keptSegments = new Set(kept.map((line) => line.segment.index));
-  const text = kept.slice(0, 4000).map((line) => line.text).join(' ');
-  const detected = detectLanguage(text);
   return {
     lines: kept,
     removed,
@@ -541,7 +649,7 @@ export function cleanDocument(input: StudyPackInput, lines: Line[], outlineChapt
     pagesKept: paged ? keptSegments.size : 0,
     pagesRemoved: removedPages.size,
     linesRemoved,
-    language: detected === 'es' ? 'es' : 'en',
+    language: languageOf(kept.map((line) => line.text)),
     firstChapter,
   };
 }

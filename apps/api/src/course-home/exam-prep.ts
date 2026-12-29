@@ -4,6 +4,7 @@
  * document's own (or the course team's), exactly as the study reader shows it; nothing is written or guessed here, and
  * excluded items never appear because everything is read through the student views.
  */
+import { courseMockExam } from '../study-packs/course-exam.js';
 import type { CoursePack } from '../study-packs/course-packs.js';
 import type { Block } from '../study-packs/types.js';
 import { studentModule, studentOutline } from '../study-packs/views.js';
@@ -37,15 +38,14 @@ export const isFinalTitle = (title: string) => {
 };
 
 export type ExamFactValues = { questionCount: number; timeLimitMinutes: number; passPercent: number; answersPerQuestion: number };
-export type MockExamFacts = ExamFactValues & { activityId: string; title: string };
+/** `modules` names the modules it draws on. */
+export type MockExamFacts = ExamFactValues & { activityId: string; title: string; modules: string[] };
 
-/** The settings of the first mock exam in course order that has questions; null when the course has none. */
+/** The course's mock exam (AP-REBUILD-01 C1: it draws on every module with questions); null when no document has questions. */
 export function mockExamFacts(packs: readonly CoursePack[]): MockExamFacts | null {
-  for (const { activityId, title, pack } of packs) {
-    const { mockExam } = studentOutline(pack);
-    if (mockExam.questionCount > 0) return { ...mockExam, answersPerQuestion: MOCK_EXAM_ANSWERS, activityId, title };
-  }
-  return null;
+  const start = packs.find(({ pack }) => studentOutline(pack).mockExam.questionCount > 0);
+  if (!start) return null;
+  return { ...courseMockExam(packs), answersPerQuestion: MOCK_EXAM_ANSWERS, activityId: start.activityId, title: start.title };
 }
 
 /** The modules of a pack as students read them (visible sections, points and terms only). */
@@ -66,8 +66,8 @@ export function tackleAdvice(packs: readonly CoursePack[]) {
     .flatMap((entry) =>
       modulesOf(entry).flatMap((module) =>
         module.sections.flatMap((section) => {
-          const whole = isTackleHeading(module.title) || isTackleHeading(section.title);
-          let title = section.title ?? module.title;
+          const whole = isTackleHeading(module.title) || isTackleHeading(section.chapter) || isTackleHeading(section.title);
+          let title = section.title ?? section.chapter ?? module.title;
           let inside = whole;
           const items: string[] = [];
           for (const block of section.cards.flatMap((card) => card.blocks)) {
@@ -98,7 +98,7 @@ export function confusedPairs(packs: readonly CoursePack[]) {
     .slice(0, LIMITS.pairs);
 }
 
-/** The cheat sheet: per document, a card per reader section with its key points and key terms (empty ones left out). */
+/** The cheat sheet: per document (a module of the course), a card per reader section with its key points and key terms (empty ones left out). */
 export function cheatSheet(packs: readonly CoursePack[]) {
   return packs.flatMap((entry) => {
     const termSection = new Map(entry.pack.modules.flatMap((module) => module.keyTerms.map((term) => [term.id, term.sectionId] as const)));
@@ -109,7 +109,7 @@ export function cheatSheet(packs: readonly CoursePack[]) {
       return module.sections.flatMap((section) => {
         const keyPoints = section.keyPoints.map(({ id, text }) => ({ id, text }));
         const terms = module.keyTerms.filter((term) => home(term.id) === section.id).map(({ id, term, definition }) => ({ id, term, definition }));
-        return keyPoints.length || terms.length ? [{ sectionId: section.id, moduleNumber: module.number, moduleTitle: module.title, title: section.title, keyPoints, terms }] : [];
+        return keyPoints.length || terms.length ? [{ sectionId: section.id, moduleTitle: module.title, title: section.title, keyPoints, terms }] : [];
       });
     });
     return cards.length ? [{ activityId: entry.activityId, courseSectionId: entry.sectionId, title: entry.title, language: entry.pack.language, cards }] : [];

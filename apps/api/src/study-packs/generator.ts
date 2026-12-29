@@ -3,7 +3,8 @@
  * same input and generator version give byte-identical JSON (seeded ordering, no clock, no randomness, no network).
  */
 import { createHash } from 'node:crypto';
-import { classifyHeadings, cleanDocument, linesOf } from './clean.js';
+import type { DocumentStructure } from '../db/schema/index.js';
+import { classifyHeadings, cleanDocument, languageOf, linesOf } from './clean.js';
 import {
   buildBlocks,
   buildFlashcards,
@@ -20,15 +21,19 @@ import {
   toItem,
   type SentenceRecord,
 } from './content.js';
-import { buildQuestions, emptyRejections, QUALITY_GATES } from './questions.js';
+import { repairLigatures } from './ligatures.js';
+import { balanceAcronyms } from './practice.js';
+import { buildQuestions, COURSE_TERM, emptyRejections, QUALITY_GATES } from './questions.js';
 import { outlineChapters, structureDocument } from './structure.js';
-import { fold, overlapRatio, seeded, significant, wordCount } from './text.js';
+import { cleanInline, fold, overlapRatio, phraseKey, seeded, significant, wordCount } from './text.js';
+import { weakTerms } from './weak-terms.js';
 import {
   PACK_LIMITS,
   STUDY_PACK_SCHEMA_VERSION,
   type KeyTerm,
   type Module,
   type ModuleFlag,
+  type PackLanguage,
   type PracticeTest,
   type Section,
   type StudyPack,
@@ -70,12 +75,27 @@ export function practiceSizes(count: number): number[] {
   return [];
 }
 
+const repairedOutline = (outline: DocumentStructure['outline'], language: PackLanguage) => outline.map((entry) => ({ ...entry, title: repairLigatures(cleanInline(entry.title), language) }));
+
+/** AP-REBUILD-01 C1: the course's other terms as wrong answers: in this language, and none that this document has. */
+function courseTermsOf(input: StudyPackInput, language: PackLanguage, own: readonly KeyTerm[]): KeyTerm[] {
+  const known = new Set(own.map((term) => phraseKey(term.term)));
+  return (input.courseTerms ?? [])
+    .filter((term) => {
+      const key = phraseKey(term.term);
+      return term.language === language && key && !known.has(key) && known.add(key);
+    })
+    .slice(0, PACK_LIMITS.courseTerms)
+    .map(({ term, definition, quote }, index) => ({ id: `${COURSE_TERM}${index + 1}`, term, definition, quote, source: null, sectionId: '', example: null, glossary: false, excluded: false, edited: false }));
+}
+
 function build(input: StudyPackInput): StudyPack {
   const lines = linesOf(input.segments, input.structure);
-  classifyHeadings(lines, input.format, input.structure);
-  const chapterPages = outlineChapters(input.structure).map((entry) => entry.page);
+  const structure = input.structure && { ...input.structure, outline: repairedOutline(input.structure.outline, languageOf(lines.map((line) => line.text))) };
+  classifyHeadings(lines, input.format, structure);
+  const chapterPages = outlineChapters(structure).map((entry) => entry.page);
   const clean = cleanDocument(input, lines, chapterPages);
-  const structured = structureDocument(clean, input.structure, input.title);
+  const structured = structureDocument(clean, structure, input.title);
   const rejected = emptyRejections();
   // AP-STUDY-05: words the document writes in lowercase tell person names apart from concepts.
   const vocabulary = lowercaseVocabulary(clean.lines.map((line) => line.text));
@@ -104,7 +124,15 @@ function build(input: StudyPackInput): StudyPack {
       .map(({ bare: _bare, ...term }, index) => ({ ...term, id: `${moduleId}-term${index + 1}`, excluded: false, edited: false }));
     return { moduleId, raw, sections, terms, offTopicTexts };
   });
-  const packTerms = drafts.flatMap((draft) => draft.terms);
+  // Terms students never see are neither asked nor offered as an answer.
+  const askable = new Map(
+    drafts.map(({ moduleId, raw, sections, terms }) => {
+      const weak = weakTerms({ title: raw.title, keyTerms: terms, sections: sections.map((section) => ({ id: section.id, title: section.raw.title })) });
+      return [moduleId, terms.filter((term) => !weak.has(term.id))] as const;
+    }),
+  );
+  const ownTerms = [...askable.values()].flat();
+  const answerTerms = [...ownTerms, ...courseTermsOf(input, clean.language, ownTerms)];
 
   const modules: Module[] = drafts.map(({ moduleId, raw, sections, terms, offTopicTexts }, moduleIndex) => {
     const records: SentenceRecord[] = sections.flatMap((section) => section.records).filter((record) => !offTopicTexts.has(fold(record.text)));
@@ -121,7 +149,7 @@ function build(input: StudyPackInput): StudyPack {
     const keyPoints = highlights.keyPoints.map((record, index) => toItem(record, `${moduleId}-kp${index + 1}`));
 
     const random = seeded(input.seed, moduleId);
-    const built = buildQuestions(moduleId, terms, packTerms, random, vocabulary);
+    const built = buildQuestions(moduleId, askable.get(moduleId)!, answerTerms, random, vocabulary);
     for (const gate of QUALITY_GATES) rejected[gate] += built.rejected[gate];
     const questions = built.questions;
 
@@ -145,11 +173,12 @@ function build(input: StudyPackInput): StudyPack {
       };
     });
 
-    // Two practice tests with no question in both.
+    // Two practice tests with no question in both, and at most a third about acronyms while there are others.
     const practiceTests: PracticeTest[] = [];
+    const practice = balanceAcronyms(questions);
     let offset = 0;
-    practiceSizes(questions.length).forEach((size, index) => {
-      practiceTests.push({ id: `${moduleId}-pt${index + 1}`, questionIds: questions.slice(offset, offset + size).map((question) => question.id) });
+    practiceSizes(practice.length).forEach((size, index) => {
+      practiceTests.push({ id: `${moduleId}-pt${index + 1}`, questionIds: practice.slice(offset, offset + size).map((question) => question.id) });
       offset += size;
     });
     const flags: ModuleFlag[] = [];
@@ -218,10 +247,18 @@ function build(input: StudyPackInput): StudyPack {
  * 1.3.0 (AP-STUDY-07B): a definition taken from before "called/known as X" drops a leading transition and first-person
  * phrasing (and the term goes when nothing defining is left); "X, which is a Y" names X's last noun phrase; "The reason
  * why …" never defines; "Let's …" lines are transitions; a proper noun the module mentions only once (a show or a game
- * in an anecdote) is neither a key term nor a key point. Stored packs keep the version they were built with until staff
- * rebuild them.
+ * in an anecdote) is neither a key term nor a key point.
+ * 1.4.0 (AP-REBUILD-01 C1): bookmarks that only number a slide or page are ignored (with few real ones left, the
+ * headings give the structure), and many tiny modules of one document are merged. Stored packs keep the version they
+ * were built with until staff rebuild them.
+ * 1.5.0 (AP-REBUILD-01 C1, after a test with real module PDFs): titles wrapped over several lines are joined and a piece
+ * of a title is never a title; chapter labels above the pages and sections that hold nothing else are dropped; letters
+ * lost with a ligature are repaired where that is certain; terms students never see are not asked about; the course's
+ * other modules give wrong answers when a document has few terms; at most a third of a practice test is about acronyms.
+ * 1.6.0 (AP-REBUILD-01 C1, after a live student test): headers and footers that change with the page number, or belong to
+ * a document of a few pages, are found too; the tables of a PDF are tables, or one line per printed row.
  */
-export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.3.0', build };
+export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.6.0', build };
 
 export type StudyPackFailureCode = 'no_text' | 'no_content' | 'too_large';
 export class StudyPackBuildError extends Error {

@@ -2,6 +2,7 @@ import { and, asc, eq, isNotNull, notInArray, sql } from 'drizzle-orm';
 import { lessonText } from '../content/lesson.js';
 import type { Database } from '../db/client.js';
 import { activities, sections } from '../db/schema/index.js';
+import { readablePages } from './page-text.js';
 import { approvedLessons, minimumMatches, searchApprovedDocumentPages, type SegmentLocation, type TutorScope } from './retrieval.js';
 import { detectLanguage, matchedTerms, splitPassages, TUTOR_LIMITS, type SourceLanguage } from './text.js';
 
@@ -115,8 +116,8 @@ async function documentPassages(executor: Executor, activityIds: string[]): Prom
   if (!activityIds.length) return out;
   const parts = MATERIAL_LIMITS.documentParts;
   const result = await executor.execute(sql`
-    SELECT activity_id, segment_index, kind, label, text FROM (
-      SELECT p.activity_id, p.segment_index, p.kind, p.label, p.text,
+    SELECT activity_id, document_id AS "documentId", segment_index, kind, label, text FROM (
+      SELECT p.activity_id, p.document_id, p.segment_index, p.kind, p.label, p.text,
         row_number() OVER (PARTITION BY p.activity_id ORDER BY p.segment_index) - 1 AS position,
         count(*) OVER (PARTITION BY p.activity_id) AS total
       FROM document_search_pages p
@@ -129,9 +130,9 @@ async function documentPassages(executor: Executor, activityIds: string[]): Prom
   type Page = { location: SegmentLocation; passages: Array<{ text: string; index: number }> };
   const byActivity = new Map<string, Page[]>();
   const wordCount = (text: string) => text.split(/\s+/).length;
-  for (const row of result.rows as Array<{ activity_id: string; segment_index: number; kind: string; label: string; text: string }>) {
+  for (const row of await readablePages(executor, result.rows as Array<{ activity_id: string; documentId: string; segment_index: number; kind: string; label: string; text: string }>)) {
     const pages = byActivity.get(row.activity_id) ?? [];
-    // Within a page, substantive passages are taken first (a running header is rarely the passage to quote).
+    // Within a page, substantive passages are taken first (a title alone is rarely the passage to quote).
     const passages = splitPassages(row.text).map((text, index) => ({ text, index }));
     passages.sort((a, b) => Number(wordCount(b.text) >= 8) - Number(wordCount(a.text) >= 8) || a.index - b.index);
     pages.push({ location: { segmentIndex: row.segment_index, kind: row.kind as SegmentLocation['kind'], label: row.label }, passages });

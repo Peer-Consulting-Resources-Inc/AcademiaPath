@@ -20,22 +20,8 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { Calendar, CalendarDueDate, CalendarEvent, CalendarEventInput, Course, CurrentUser, GoogleMeetStatus, LivePlatform, MicrosoftTeamsStatus, SessionRecording, TeachingSessionMode } from '@/lib/api/types';
-import {
-  DEFAULT_TIME_ZONE,
-  EventStatusBadge,
-  PlainText,
-  TIME_ZONES,
-  addDays,
-  dateInZone,
-  eventDay,
-  formatEventWhen,
-  formatInZone,
-  formatPlainDate,
-  formatTimeInZone,
-  instantToWall,
-  todayIn,
-  wallTimeToInstant,
-} from './communicationDisplay';
+import { addDays, dateInZone, formatInZone, formatPlainDate, formatTimeInZone, instantToWall, institutionZone, todayIn, wallTimeToInstant, zoneOptions } from '@/lib/timeZone';
+import { EventStatusBadge, PlainText, eventDay, formatEventWhen } from './communicationDisplay';
 import { isGoogleMeet, isTeamsMeeting, joinPhase, linkHost, playsInApp, startsSoon } from './joinWindow';
 import { LiveClassTabs } from '@/components/layout/CourseTabs';
 
@@ -65,9 +51,9 @@ function useLoader<T>(fetcher: () => Promise<T>) {
 
 /** A 30-day window starting at local midnight of `start` in the institution's zone (sent as explicit instants). */
 function useWindow() {
-  const [start, setStart] = useState(() => todayIn(DEFAULT_TIME_ZONE));
+  const [start, setStart] = useState(() => todayIn(institutionZone()));
   const range = useMemo(
-    () => ({ from: wallTimeToInstant(start, '00:00', DEFAULT_TIME_ZONE), to: wallTimeToInstant(addDays(start, WINDOW_DAYS), '00:00', DEFAULT_TIME_ZONE) }),
+    () => ({ from: wallTimeToInstant(start, '00:00', institutionZone()), to: wallTimeToInstant(addDays(start, WINDOW_DAYS), '00:00', institutionZone()) }),
     [start],
   );
   return { start, setStart, range };
@@ -81,7 +67,7 @@ function WindowControls({ start, setStart }: { start: string; setStart: (value: 
       <Button size="sm" variant="secondary" onClick={() => setStart(addDays(start, -WINDOW_DAYS))}>
         {c.previous}
       </Button>
-      <Button size="sm" variant="secondary" onClick={() => setStart(todayIn(DEFAULT_TIME_ZONE))}>
+      <Button size="sm" variant="secondary" onClick={() => setStart(todayIn(institutionZone()))}>
         {c.today}
       </Button>
       <Button size="sm" variant="secondary" onClick={() => setStart(addDays(start, WINDOW_DAYS))}>
@@ -358,8 +344,8 @@ function SessionPlan({ courseId, version, staff, onLastNumber }: { courseId: str
   const c = t.communications.calendar;
   const s = c.session;
   const range = useMemo(() => {
-    const today = todayIn(DEFAULT_TIME_ZONE);
-    return { from: wallTimeToInstant(addDays(today, -PLAN_PAST_DAYS), '00:00', DEFAULT_TIME_ZONE), to: wallTimeToInstant(addDays(today, PLAN_FUTURE_DAYS), '00:00', DEFAULT_TIME_ZONE) };
+    const today = todayIn(institutionZone());
+    return { from: wallTimeToInstant(addDays(today, -PLAN_PAST_DAYS), '00:00', institutionZone()), to: wallTimeToInstant(addDays(today, PLAN_FUTURE_DAYS), '00:00', institutionZone()) };
   }, []);
   const fetcher = useCallback(() => {
     void version;
@@ -596,7 +582,7 @@ export function EventCalendar({ target, staff, canManage }: { target: EventTarge
     async (): Promise<Calendar> =>
       courseId
         ? api.courseCalendar(courseId, range)
-        : { timeZone: DEFAULT_TIME_ZONE, ...range, events: (await api.institutionEvents(range)).items, dueDates: [] },
+        : { timeZone: institutionZone(), ...range, events: (await api.institutionEvents(range)).items, dueDates: [] },
     [courseId, range],
   );
   const { state, load } = useLoader<Calendar>(fetcher);
@@ -981,7 +967,7 @@ function EventForm({
   prefix,
   target,
   event,
-  defaultZone = DEFAULT_TIME_ZONE,
+  defaultZone = institutionZone(),
   nextNumber,
   onSaved,
   onClose,
@@ -1002,7 +988,7 @@ function EventForm({
   const zone = chosenZone ?? defaultZone;
   const startWall = event && !event.allDay ? instantToWall(event.startsAt, event.timeZone) : null;
   const endWall = event && !event.allDay ? instantToWall(event.endsAt, event.timeZone) : null;
-  const defaultDate = addDays(todayIn(DEFAULT_TIME_ZONE), 1);
+  const defaultDate = addDays(todayIn(institutionZone()), 1);
   const [title, setTitle] = useState(event?.title ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
   const [allDay, setAllDay] = useState(event?.allDay ?? false);
@@ -1015,7 +1001,7 @@ function EventForm({
   const [endTime, setEndTime] = useState(endWall?.time ?? '20:00');
   const [status, setStatus] = useState<'hidden' | 'published'>(event?.status === 'published' ? 'published' : 'hidden');
   const [error, setError] = useLocalizedState<string | null>(null);
-  const zones = TIME_ZONES.includes(zone) ? TIME_ZONES : [zone, ...TIME_ZONES];
+  const zones = zoneOptions(zone);
   const customEnd = !allDay && duration === 'custom';
   /** When it ends, or null while a date or time is missing. */
   const endsAtFor = (): string | null => {

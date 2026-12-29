@@ -2,11 +2,10 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { CourseHomeAnnouncements } from '@/components/communications/CourseHomeAnnouncements';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useStudyHref } from '@/components/study/chrome';
-import { MockExamView } from '@/components/study/MockExamView';
 import { TutorConversation, useTutorConversation } from '@/components/tutor/TutorView';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
@@ -15,6 +14,7 @@ import { cn } from '@/lib/cn';
 import type { Course, CourseHome } from '@/lib/api/types';
 import { CheatSheetTab } from './CheatSheetTab';
 import { HomeSections } from './CourseHomeSections';
+import { CourseExam } from './CourseStudyPages';
 
 const TABS = ['overview', 'cheat-sheet', 'chapters', 'mock-exam', 'assistant'] as const;
 type Tab = (typeof TABS)[number];
@@ -24,7 +24,7 @@ const isTab = (value: string | null): value is Tab => TABS.includes(value as Tab
  * AP-PROG-02 the exam-prep course home: one row of tabs, each its own address (`?tab=…`), so a tab can be linked,
  * reloaded and opened with the Back button.
  */
-export function CertificationHome({ course, home, staff, tutor, tab, onChanged }: { course: Course; home: CourseHome; staff: boolean; tutor: boolean; tab: string | null; onChanged: () => Promise<void> }) {
+export function CertificationHome({ course, home, staff, tutor, tab, study, onChanged }: { course: Course; home: CourseHome; staff: boolean; tutor: boolean; tab: string | null; study: ReactNode; onChanged: () => Promise<void> }) {
   const { t } = useLocale();
   const h = t.courseHome;
   const router = useRouter();
@@ -67,17 +67,17 @@ export function CertificationHome({ course, home, staff, tutor, tab, onChanged }
         </ul>
       </nav>
       <div data-home-tab={current}>
-        {current === 'overview' ? <Overview home={home} /> : null}
+        {current === 'overview' ? <Overview home={home} study={study} /> : null}
         {current === 'cheat-sheet' ? <CheatSheetTab courseId={home.courseId} /> : null}
         {current === 'chapters' ? <HomeSections kind="chapter" home={home} staff={staff} onChanged={onChanged} /> : null}
-        {current === 'mock-exam' ? <MockExamTab home={home} /> : null}
+        {current === 'mock-exam' ? <CourseExam home={home} /> : null}
         {current === 'assistant' ? <AssistantTab courseId={home.courseId} allowed={tutor} /> : null}
       </div>
     </div>
   );
 }
 
-function Overview({ home }: { home: CourseHome }) {
+function Overview({ home, study }: { home: CourseHome; study: ReactNode }) {
   const { t } = useLocale();
   const studyHref = useStudyHref();
   const h = t.courseHome;
@@ -89,12 +89,14 @@ function Overview({ home }: { home: CourseHome }) {
     </Link>
   );
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
+      {study}
       {facts ? (
         <section aria-labelledby="exam-facts-heading" data-testid="exam-facts">
           <h2 id="exam-facts-heading" className="text-xl font-semibold tracking-tight text-brand-600">
-            {h.factsHeading}
+            {facts.mockExam ? h.mockFactsHeading : h.factsHeading}
           </h2>
+          {facts.mockExam ? <p className="mt-1 text-sm break-words text-slate-600">{h.mockCovers(facts.mockExam.modules)}</p> : null}
           <dl className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
             {(
               [
@@ -169,33 +171,6 @@ function Disclosure({ title, testId, children }: { title: string; testId: string
         <div className="border-t border-slate-200 px-5 py-4">{children}</div>
       </details>
     </Card>
-  );
-}
-
-/** The existing mock exam (AP-STUDY-03) of the course's approved study packs; with several, the student picks one. */
-function MockExamTab({ home }: { home: CourseHome }) {
-  const { t } = useLocale();
-  const h = t.courseHome;
-  const packs = home.sections.flatMap((section) => section.studyPack ?? []);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const activityId = chosen ?? home.examFacts?.mockExam?.activityId ?? packs[0]?.activityId;
-  if (!activityId) return <EmptyState titleAs="h2" title={h.tabs['mock-exam']} description={h.mockEmpty} />;
-  return (
-    <div className="space-y-4">
-      {packs.length > 1 ? (
-        <label className="block max-w-xl text-sm font-medium text-slate-800">
-          {h.mockChoose}
-          <select value={activityId} onChange={(event) => setChosen(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm">
-            {packs.map((pack) => (
-              <option key={pack.activityId} value={pack.activityId}>
-                {pack.title}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      <MockExamView key={activityId} courseId={home.courseId} activityId={activityId} embedded />
-    </div>
   );
 }
 

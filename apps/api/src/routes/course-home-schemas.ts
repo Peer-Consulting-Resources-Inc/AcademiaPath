@@ -28,7 +28,7 @@ const examFacts = nullable(
   strict([...factKeys, 'source', 'mockExam'], {
     ...factValues,
     source: { type: 'string', enum: ['mock_exam', 'course_setting'] },
-    mockExam: nullable(strict(['activityId', 'title'], { activityId: uuid, title: text })),
+    mockExam: nullable(strict(['activityId', 'title', 'modules'], { activityId: uuid, title: text, modules: { type: 'array', items: text } })),
   }),
 );
 export const examFactsSchema = strict(['examFacts'], { examFacts });
@@ -61,7 +61,7 @@ const homeSection = strict(['id', 'title', 'summary', 'position', 'locked', 'sta
 });
 
 export const courseHomeSchema = strict(
-  ['courseId', 'programType', 'preview', 'timeZone', 'progress', 'nextClass', 'nextDue', 'sections', 'closingActivityIds', 'examFacts', 'tackle', 'confusedPairs'],
+  ['courseId', 'programType', 'preview', 'timeZone', 'progress', 'nextClass', 'nextDue', 'sections', 'closingActivityIds', 'study', 'examFacts', 'tackle', 'confusedPairs'],
   {
     courseId: uuid,
     programType: programTypeSchema,
@@ -72,6 +72,39 @@ export const courseHomeSchema = strict(
     nextDue: nullable(strict(['activityId', 'title', 'dueAt'], { activityId: uuid, title: text, dueAt: dateTime })),
     sections: list(homeSection),
     closingActivityIds: list(uuid),
+    study: nullable(
+      strict(['moduleCount', 'doneCount', 'sectionCount', 'readCount', 'current', 'practice', 'exam'], {
+        moduleCount: { type: 'integer' },
+        doneCount: { type: 'integer' },
+        sectionCount: { type: 'integer' },
+        readCount: { type: 'integer' },
+        current: nullable(
+          strict(['activityId', 'language', 'moduleId', 'number', 'title', 'readCount', 'sectionCount', 'remainingMinutes', 'nextSection', 'started'], {
+            activityId: uuid,
+            language,
+            moduleId: text,
+            number: { type: 'integer' },
+            title: text,
+            readCount: { type: 'integer' },
+            sectionCount: { type: 'integer' },
+            remainingMinutes: { type: 'integer' },
+            nextSection: nullable(strict(['id', 'title'], { id: text, title: nullableText })),
+            started: { type: 'boolean' },
+          }),
+        ),
+        practice: strict(['moduleCount', 'questionCount'], { moduleCount: { type: 'integer' }, questionCount: { type: 'integer' } }),
+        exam: nullable(
+          strict(['activityId', 'title', 'questionCount', 'timeLimitMinutes', 'passPercent', 'modules'], {
+            activityId: uuid,
+            title: text,
+            questionCount: { type: 'integer' },
+            timeLimitMinutes: { type: 'integer' },
+            passPercent: { type: 'integer' },
+            modules: { type: 'array', items: { type: 'string' } },
+          }),
+        ),
+      }),
+    ),
     examFacts,
     tackle: list(strict(['activityId', 'sectionId', 'language', 'title', 'items'], { activityId: uuid, sectionId: text, language, title: text, items: list(text) })),
     confusedPairs: list(
@@ -95,9 +128,8 @@ export const cheatSheetSchema = strict(['items'], {
       title: text,
       language,
       cards: list(
-        strict(['sectionId', 'moduleNumber', 'moduleTitle', 'title', 'keyPoints', 'terms'], {
+        strict(['sectionId', 'moduleTitle', 'title', 'keyPoints', 'terms'], {
           sectionId: text,
-          moduleNumber: { type: 'integer' },
           moduleTitle: text,
           title: nullableText,
           keyPoints: list(strict(['id', 'text'], { id: text, text })),

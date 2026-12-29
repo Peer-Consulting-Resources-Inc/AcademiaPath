@@ -16,6 +16,7 @@ import { SelectField, TextField } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { api, loadAll } from '@/lib/api/endpoints';
 import type { CourseImportPreview, CourseImportResult, Program, Term } from '@/lib/api/types';
+import { fromZonedInput, institutionZone } from '@/lib/timeZone';
 
 /** Largest course package (the API refuses larger bodies too). */
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -102,7 +103,7 @@ function ImportContent() {
       if (!form.termId) found.termId = c.required.term;
       if (!CODE_PATTERN.test(form.code.trim())) found.code = c.required.code;
       if (!form.title.trim()) found.title = c.required.title;
-      if (preview.requiresDueDate && (!form.dueAt || Number.isNaN(Date.parse(form.dueAt)))) found.dueAt = c.required.dueDate;
+      if (preview.requiresDueDate && !fromZonedInput(form.dueAt)) found.dueAt = c.required.dueDate;
       if (preview.requiresAcknowledgement && !form.acknowledge) found.acknowledge = c.required.acknowledge;
       return found;
     };
@@ -119,7 +120,7 @@ function ImportContent() {
           title: form.title.trim(),
           versionPreference: form.versionPreference,
           acknowledgeSkipped: form.acknowledge,
-          ...(preview.requiresDueDate ? { assignmentDueAt: new Date(form.dueAt).toISOString() } : {}),
+          ...(preview.requiresDueDate ? { assignmentDueAt: fromZonedInput(form.dueAt)! } : {}),
         },
         csrf,
       ),
@@ -246,7 +247,7 @@ function ImportContent() {
               ))}
             </fieldset>
             {preview.requiresDueDate ? (
-              <TextField id="import-due" type="datetime-local" label={c.dueDate} hint={c.dueDateHint} value={form.dueAt} error={errors.dueAt} onChange={(event) => setForm({ ...form, dueAt: event.target.value })} className="max-w-sm" />
+              <TextField id="import-due" type="datetime-local" label={c.dueDate} hint={c.dueDateHint(institutionZone())} value={form.dueAt} error={errors.dueAt} onChange={(event) => setForm({ ...form, dueAt: event.target.value })} className="max-w-sm" />
             ) : null}
             {preview.requiresAcknowledgement ? (
               <div>

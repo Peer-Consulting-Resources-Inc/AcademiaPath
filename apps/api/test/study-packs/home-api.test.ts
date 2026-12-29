@@ -18,6 +18,7 @@ import { buildApp } from '../../src/app.js';
 import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
 import { activities, studyPacks, userCredentials, users } from '../../src/db/schema/index.js';
+import { studentPack } from '../../src/study-packs/student-pack.js';
 import type { StudyPack } from '../../src/study-packs/types.js';
 import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
@@ -83,7 +84,8 @@ describe('study pack home, insights and mock settings API (PostgreSQL)', { skip:
     expectStatus(await call('instructor', 'POST', `${base()}/study-pack/submit`), 200);
     expectStatus(await call('reviewer', 'POST', `${base()}/study-pack/review`, { decision: 'approve' }), 200);
     const [row] = await database.db.select().from(studyPacks).where(and(eq(studyPacks.activityId, ids.activity!), eq(studyPacks.status, 'approved')));
-    pack = row!.pack!;
+    // As students read it: one module, named after the course section.
+    pack = studentPack(row!.pack!, 'Readings');
   };
   /** Starts a practice test and answers every question: right, or one option off. */
   const takePractice = async (who: Person, testId: string, right: boolean) => {
@@ -177,16 +179,23 @@ describe('study pack home, insights and mock settings API (PostgreSQL)', { skip:
       readCount: 0,
       sectionCount: pack.modules[0]!.sections.length,
       bestPracticePercent: null,
+      // AP-REBUILD-01 C1: what is left, where to go next and what can be practised.
+      remainingMinutes: pack.modules[0]!.readingMinutes,
+      nextSection: { id: pack.modules[0]!.sections[0]!.id, title: pack.modules[0]!.sections[0]!.title },
+      questionCount: pack.modules[0]!.questions.length,
+      practiceQuestionCount: 10,
     });
     // A hidden document drops out for students (staff still see it).
     await database.db.update(activities).set({ isVisible: false }).where(eq(activities.id, ids.activity!));
     assert.deepEqual(expectStatus(await call('student', 'GET', summary()), 200).items, []);
     assert.equal(expectStatus(await call('instructor', 'GET', summary()), 200).items.length, 1);
+    assert.deepEqual(expectStatus(await call('instructor', 'GET', `${summary()}?view=student`), 200).items, [], 'a preview sees what students see');
+    expectProblem(await call('instructor', 'GET', `${summary()}?view=staff`), 400, 'VALIDATION_ERROR');
     await database.db.update(activities).set({ isVisible: true }).where(eq(activities.id, ids.activity!));
   });
 
   it('progress: concurrent first writes keep every section read (the reader saving its position at the same time)', async () => {
-    const sections = pack.modules[2]!.sections.map((section) => section.id);
+    const sections = pack.modules[0]!.sections.slice(2, 5).map((section) => section.id);
     const writes = await Promise.all([
       call('classmate', 'PUT', `${me()}/position`, { sectionId: sections[0] }),
       ...sections.map((sectionId) => call('classmate', 'PUT', `${me()}/sections/${sectionId}`, { read: true })),
@@ -206,11 +215,14 @@ describe('study pack home, insights and mock settings API (PostgreSQL)', { skip:
     let item = expectStatus(await call('student', 'GET', summary()), 200).items[0];
     assert.deepEqual([item.readCount, item.dueCards, item.started, item.modules[0].state], [1, item.cardCount - 1, true, 'reading']);
     assert.deepEqual(item.continue, { moduleId: 'm1', sectionId: sectionsM1[0] });
+    // The section last opened is read, so the next one is the first unread section.
+    assert.equal(item.modules[0].nextSection.id, sectionsM1[1]);
 
     for (const sectionId of sectionsM1) expectStatus(await call('student', 'PUT', `${me()}/sections/${sectionId}`, { read: true }), 200);
     assert.equal((await takePractice('student', pack.modules[0]!.practiceTests[0]!.id, true)).percent, 100);
     item = expectStatus(await call('student', 'GET', summary()), 200).items[0];
     assert.deepEqual([item.masteredCount, item.modules[0].state, item.modules[0].bestPracticePercent, item.readCount], [1, 'mastered', 100, sectionsM1.length]);
+    assert.deepEqual([item.modules[0].nextSection, item.modules[0].remainingMinutes], [null, 0]);
 
     // The classmate's own figures (they only opened sections in the previous test).
     const theirs = expectStatus(await call('classmate', 'GET', summary()), 200).items[0];
@@ -246,7 +258,7 @@ describe('study pack home, insights and mock settings API (PostgreSQL)', { skip:
         assert.equal(missed.optionCounts[(source.correct + 1) % 4], 1);
         assert.equal(missed.optionCounts.reduce((sum: number, value: number) => sum + value, 0), 2);
       }
-      assert.deepEqual([body.modules[1].started, body.modules[1].mastered, body.modules[1].averageBestPracticePercent, body.modules[1].mostMissed], [0, 0, null, []]);
+      assert.deepEqual([body.modules.length, m1.title], [1, 'Readings']);
       // Aggregates only: no student is named or identified.
       const keys = keysOf(body);
       for (const personal of ['userId', 'email', 'givenName', 'familyName', 'student']) assert.ok(!keys.has(personal), personal);
@@ -257,7 +269,7 @@ describe('study pack home, insights and mock settings API (PostgreSQL)', { skip:
     const testQuestions = pack.modules[0]!.practiceTests[0]!.questionIds;
     const wrongTerms = new Set(testQuestions.map((id) => question(id).termId));
     const expected = pack.modules[0]!.flashcards.filter((card) => !card.excluded && wrongTerms.has(card.termId)).map((card) => card.id);
-    const list = async (who: Person, moduleId = 'm1') => expectStatus(await call(who, 'GET', `${me()}/flashcards?moduleId=${moduleId}`), 200).practiceMistakeCardIds as string[];
+    const list = async (who: Person) => expectStatus(await call(who, 'GET', `${me()}/flashcards?moduleId=m1`), 200).practiceMistakeCardIds as string[];
     assert.ok(expected.length > 1);
     assert.deepEqual((await list('classmate')).sort(), [...expected].sort());
     assert.deepEqual(await list('student'), [], 'the student answered everything right');
@@ -269,14 +281,15 @@ describe('study pack home, insights and mock settings API (PostgreSQL)', { skip:
 
     // Exam-mode answers count only once the exam is finished.
     const exam = expectStatus(await call('classmate', 'POST', `${me()}/attempts`, { kind: 'mock', mode: 'exam' }), 201);
-    const m2 = (exam.questions as Array<{ id: string; moduleId: string }>).find((entry) => entry.moduleId === 'm2')!;
+    // About a term not missed before.
+    const known = new Set(await list('classmate'));
+    const cardsOf = (id: string) => pack.modules[0]!.flashcards.filter((card) => !card.excluded && card.termId === question(id).termId).map((card) => card.id);
+    const m2 = (exam.questions as Array<{ id: string }>).find((entry) => cardsOf(entry.id).length > 0 && cardsOf(entry.id).every((id) => !known.has(id)) && !wrongTerms.has(question(entry.id).termId))!;
     const wrong = (question(m2.id).correct + 1) % 4;
     expectStatus(await call('classmate', 'PUT', `${me()}/attempts/${exam.id}/answers/${m2.id}`, { choice: wrong }), 200);
-    assert.deepEqual(await list('classmate', 'm2'), []);
+    assert.deepEqual((await list('classmate')).sort(), [...known].sort());
     expectStatus(await call('classmate', 'POST', `${me()}/attempts/${exam.id}/finish`), 200);
-    const term = question(m2.id).termId;
-    const m2Cards = pack.modules[1]!.flashcards.filter((card) => !card.excluded && card.termId === term).map((card) => card.id);
-    assert.deepEqual((await list('classmate', 'm2')).sort(), m2Cards.sort());
+    assert.deepEqual((await list('classmate')).sort(), [...known, ...cardsOf(m2.id)].sort());
   });
 
   it('staff set the mock exam time limit and pass mark through the reviewed draft', async () => {
@@ -295,9 +308,9 @@ describe('study pack home, insights and mock settings API (PostgreSQL)', { skip:
       [10, 30, 70],
     );
     // Students keep the approved settings until the draft is approved.
-    assert.deepEqual(expectStatus(await call('student', 'GET', `${base()}/study-pack/student`), 200).mockExam, { questionCount: 40, timeLimitMinutes: 60, passPercent: 65 });
+    assert.deepEqual(expectStatus(await call('student', 'GET', `${base()}/study-pack/student`), 200).mockExam, { questionCount: 40, timeLimitMinutes: 60, passPercent: 65, modules: ['Readings'] });
     await approvePack();
-    assert.deepEqual(expectStatus(await call('student', 'GET', `${base()}/study-pack/student`), 200).mockExam, { questionCount: 10, timeLimitMinutes: 30, passPercent: 70 });
+    assert.deepEqual(expectStatus(await call('student', 'GET', `${base()}/study-pack/student`), 200).mockExam, { questionCount: 10, timeLimitMinutes: 30, passPercent: 70, modules: ['Readings'] });
     const exam = expectStatus(await call('student', 'POST', `${me()}/attempts`, { kind: 'mock', mode: 'exam' }), 201);
     assert.deepEqual([exam.total, exam.timeLimitMinutes, exam.passPercent], [10, 30, 70]);
     assert.ok(Math.abs(Date.parse(exam.deadlineAt) - Date.parse(exam.startedAt) - 30 * 60_000) < 1000);

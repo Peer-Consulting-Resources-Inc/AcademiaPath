@@ -317,6 +317,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{id}/study-packs/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild the study content of a whole course, a few modules per request
+         * @description AP-REBUILD-01. Staff who edit the course's content. Builds the study pack of every main study document of the
+         *     course again with the current rules, in course order, from the stored text. A pack waiting for review is
+         *     `skipped`. The course team's own terms and questions are kept; other edits of a pack are replaced. While content
+         *     review is off each new pack is published at once, else it becomes a draft. Each request builds a few documents
+         *     within the upload time budget: call it again with `after` set to `next` until `next` is null. A failed build
+         *     leaves the live pack as it is. Audited per document as `study_pack.regenerated` (or `study_pack.built`). Rate
+         *     limited per person (`429`).
+         */
+        post: operations["rebuildCourseStudyPacks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/study-packs/{activityId}/retry": {
         parameters: {
             query?: never;
@@ -2529,7 +2555,8 @@ export interface paths {
          * @description For each approved study pack of a document the caller may read (students: approved, visible documents of open
          *     sections), the caller's own module states, sections read, flashcards due now and where to continue. Used by the
          *     home page and the course home. Nobody else's progress is ever returned. AP-STUDY-07A: only the packs of main
-         *     study documents; `activityId` narrows the summary to one document (its document page).
+         *     study documents; `activityId` narrows the summary to one document (its document page). AP-REBUILD-01: with
+         *     `view=student` staff get the packs students can read, so a preview numbers the course's modules the same way.
          */
         get: operations["getMyCourseStudyPacks"];
         put?: never;
@@ -2612,18 +2639,22 @@ export interface paths {
         };
         /**
          * The caller's practice and mock exam attempts
-         * @description The caller's own attempts on this document (newest first, at most 50), optionally of one kind.
+         * @description The caller's own practices of this document and mock exams of its course (newest first, at most 50), optionally of one kind.
          */
         get: operations["listStudyPackAttempts"];
         put?: never;
         /**
          * Start (or resume) a practice test or a mock exam
          * @description Ungraded: nothing reaches the gradebook. `kind: practice` with a `testId` starts that practice test (feedback after
-         *     each answer). `kind: mock` with `mode: exam` (timed by the pack's limit, default 60 minutes; no feedback until it is
-         *     finished; pass mark default 65 %) or `mode: practice` (untimed, feedback after each answer) draws the pack's mock
-         *     exam count (staff set it; default min(40, bank)) from every module's questions. An unfinished attempt of the same
-         *     test or mode is resumed (`200`) unless `restart` (the old one is finished as it is) or its time ran out. Questions
-         *     never carry the correct option or explanations before they are revealed. Rate limited per person (`429`).
+         *     each answer). AP-REBUILD-01: `kind: practice` with a `moduleId` starts a practice of that module: 10 of its questions
+         *     (all of them when it has fewer), those never answered first, then those last answered wrong; it also continues, or
+         *     with `restart` closes, a practice test of the module left open. `kind: mock` with `mode: exam` (timed, default 60
+         *     minutes; no feedback until it is finished; pass mark default 65 %) or `mode: practice` (untimed, feedback after each
+         *     answer) is the course's mock exam, whichever document it is started from: it draws on every module the caller can
+         *     open, up to 40 questions (or as set in the first document whose mock exam settings staff changed). At most a third
+         *     of any test is about acronyms while there are other questions. An unfinished attempt of the same test, or of the
+         *     course's mock exam in the same mode, is resumed (`200`) unless `restart` (the old one is finished as it is) or its
+         *     time ran out. Questions never carry the correct option or explanations before they are revealed. Rate limited per person (`429`).
          */
         post: operations["startStudyPackAttempt"];
         delete?: never;
@@ -5842,7 +5873,9 @@ export interface paths {
          *     course order for staff), `practice` (a question built from a lesson sentence; check it with
          *     `/tutor/practice/check`), `material`, `quiz_prep` (quiz facts only, never questions or answers) and `ask`
          *     (free text: a fixed English/Spanish keyword match to one of the actions and a topic search; otherwise a clear
-         *     limitation with the supported actions).
+         *     limitation with the supported actions). A question about the meaning of a key term of the course's approved
+         *     study content ("What is X?") is answered with the term's definition and page first, then at most one short
+         *     passage.
          *
          *     Every course statement in a response is a verbatim quote with a reference; the tutor's own wording (in the
          *     requested language) only frames it, and study tips are labelled as general advice. Material is never
@@ -6720,10 +6753,18 @@ export interface components {
             csrfToken: string;
             /** Format: date-time */
             expiresAt: string;
+            timeZone: components["schemas"]["InstitutionTimeZone"];
         };
         MeResponse: {
             user: components["schemas"]["CurrentUser"];
+            timeZone: components["schemas"]["InstitutionTimeZone"];
         };
+        /**
+         * @description The institution's IANA time zone. Clients show every time in it and name it; a calendar event that has its own
+         *     zone keeps that one.
+         * @example America/Lima
+         */
+        InstitutionTimeZone: string;
         CsrfTokenResponse: {
             csrfToken: string;
         };
@@ -7016,6 +7057,11 @@ export interface components {
             course: {
                 /** @description Published and today between its dates (institution time zone). */
                 running: boolean;
+                /**
+                 * @description Why the course is not running; null while it is. `startsOn` and `endsOn` give the dates.
+                 * @enum {string|null}
+                 */
+                notRunningReason: "not_published" | "archived" | "not_started" | "ended" | null;
                 /** Format: date */
                 startsOn: string | null;
                 /** Format: date */
@@ -7093,11 +7139,62 @@ export interface components {
                 /** Format: uuid */
                 activityId: string;
                 title: string;
+                /** @description The titles of the modules it draws on. */
+                modules: string[];
             } | null;
         } | null;
         ExamFacts: {
             examFacts: components["schemas"]["ExamFactsOrNull"];
         };
+        /**
+         * @description AP-REBUILD-01 the study modules of the course for its home page, counted through all its approved study packs in
+         *     course order (sections still locked for the student are left out); null when there is none.
+         */
+        CourseStudyOrNull: {
+            moduleCount: number;
+            /** @description Modules with every section read. */
+            doneCount: number;
+            sectionCount: number;
+            readCount: number;
+            /**
+             * @description The module being read: the one last opened, else the next one with something to read. Null when everything
+             *     is read.
+             */
+            current: {
+                /** Format: uuid */
+                activityId: string;
+                /** @enum {string} */
+                language: "en" | "es";
+                moduleId: string;
+                /** @description Its number in the whole course. */
+                number: number;
+                title: string;
+                readCount: number;
+                sectionCount: number;
+                remainingMinutes: number;
+                nextSection: {
+                    id: string;
+                    title: string | null;
+                } | null;
+                started: boolean;
+            } | null;
+            practice: {
+                /** @description Modules with questions to practise. */
+                moduleCount: number;
+                questionCount: number;
+            };
+            /** @description The course's mock exam, opened from the first document that has questions; null when none has. */
+            exam: {
+                /** Format: uuid */
+                activityId: string;
+                title: string;
+                questionCount: number;
+                timeLimitMinutes: number;
+                passPercent: number;
+                /** @description The titles of the modules it draws on. */
+                modules: string[];
+            } | null;
+        } | null;
         /**
          * @description AP-PROG-02 the student's view of a course, for its home page: approved, visible activities of visible sections,
          *     published classes and approved study packs only.
@@ -7129,6 +7226,7 @@ export interface components {
              *     evaluation, exam, test, project or assignment (Spanish or English). They also stay in their section.
              */
             closingActivityIds: string[];
+            study: components["schemas"]["CourseStudyOrNull"];
             examFacts: components["schemas"]["ExamFactsOrNull"];
             /**
              * @description Certification courses: the text of approved study packs under a heading about answering exam questions,
@@ -7213,7 +7311,6 @@ export interface components {
                 language: "en" | "es";
                 cards: {
                     sectionId: string;
-                    moduleNumber: number;
                     moduleTitle: string;
                     title: string | null;
                     keyPoints: {
@@ -8583,6 +8680,7 @@ export interface components {
             }[];
             source: components["schemas"]["StudyPackSource"];
         };
+        /** @description A table of the document. `header` is empty when its first row does not name the columns; a table that cannot be read reliably has one cell per printed row, so its text is never a run-on paragraph. */
         StudyPackTableBlock: {
             id: string;
             /** @enum {string} */
@@ -8814,6 +8912,11 @@ export interface components {
             reviewedByUserId: string | null;
             reviewComment: string | null;
             stats: components["schemas"]["StudyPackStats"] | null;
+            /**
+             * @description AP-REBUILD-01 key terms of the pack that students do not see, with their flashcards and questions: a single
+             *     everyday word, or a text that does not define the term. Editing such a term shows it. Empty when `pack` is null.
+             */
+            weakTermIds: string[];
             /** @description The full pack (working revision only; null for a failed build and for `live`). */
             pack: components["schemas"]["StudyPack"] | null;
         };
@@ -8898,6 +9001,10 @@ export interface components {
             generatorVersion: string;
             /** @enum {string} */
             language: "en" | "es";
+            /**
+             * @description AP-REBUILD-01 one module (id `m1`), whatever chapters the document has: it carries the name of the course section
+             *     the document belongs to. Empty when the document has nothing to read.
+             */
             modules: {
                 id: string;
                 number: number;
@@ -8907,6 +9014,8 @@ export interface components {
                 sections: {
                     id: string;
                     title: string | null;
+                    /** @description AP-REBUILD-01 the document's chapter the section belongs to; null when the document has no chapters. */
+                    chapter: string | null;
                     readingMinutes: number;
                     edited: boolean;
                     /** @description The extracted page, slide or paragraph (segment index) where the section starts, so a link to a page of the document can open its section. */
@@ -8915,16 +9024,64 @@ export interface components {
                 keyTermCount: number;
                 flashcardCount: number;
                 questionCount: number;
+                /** @description AP-REBUILD-01 how many questions one practice of the module asks (at most 10). */
+                practiceQuestionCount: number;
                 practiceTests: {
                     id: string;
                     questionCount: number;
                 }[];
             }[];
+            /** @description AP-REBUILD-01 the course's mock exam, which draws on every module the reader can open (a preview of a draft shows the draft's own). */
             mockExam: {
+                /** @description The titles of the modules it draws on. */
+                modules: string[];
                 questionCount: number;
                 timeLimitMinutes: number;
                 passPercent: number;
             };
+        };
+        /** @description AP-REBUILD-01 a visual block of a section. `blockIds` are the reading blocks it shows completely. */
+        StudyPackVisual: components["schemas"]["StudyPackStepper"] | components["schemas"]["StudyPackComparisonCards"] | components["schemas"]["StudyPackExampleCard"];
+        /** @description The steps of an ordered list or of "Step 1", "Step 2"… lines or headings. */
+        StudyPackStepper: {
+            id: string;
+            /** @enum {string} */
+            kind: "stepper";
+            /** @description The heading right above it, if any. */
+            title: string | null;
+            source: components["schemas"]["StudyPackSource"];
+            blockIds: string[];
+            items: {
+                title: string | null;
+                text: string;
+            }[];
+        };
+        /** @description A card per side of an "A vs B" comparison (`text`), or per row of a table (`facts`, by column). */
+        StudyPackComparisonCards: {
+            id: string;
+            /** @enum {string} */
+            kind: "comparison";
+            title: string | null;
+            source: components["schemas"]["StudyPackSource"];
+            blockIds: string[];
+            items: {
+                title: string;
+                text: string | null;
+                facts: {
+                    label: string;
+                    value: string;
+                }[];
+            }[];
+        };
+        /** @description Text the document itself marks as an example or a case study. */
+        StudyPackExampleCard: {
+            id: string;
+            /** @enum {string} */
+            kind: "example";
+            title: string | null;
+            source: components["schemas"]["StudyPackSource"];
+            blockIds: string[];
+            paragraphs: string[];
         };
         StudyPackStudentModule: {
             /** Format: uuid */
@@ -8943,9 +9100,15 @@ export interface components {
                 sections: {
                     id: string;
                     title: string | null;
+                    chapter: string | null;
                     readingMinutes: number;
                     edited: boolean;
                     keyPoints: components["schemas"]["StudyPackStudentItem"][];
+                    /**
+                     * @description AP-REBUILD-01 what the section's text supports: steps, a comparison or an example, at most one of
+                     *     each, in reading order. Derived when the pack is read, in the document's own words; often empty.
+                     */
+                    visuals: components["schemas"]["StudyPackVisual"][];
                     cards: components["schemas"]["StudyPackReadingCard"][];
                     quickCheck: components["schemas"]["StudyPackStudentQuestion"] | null;
                 }[];
@@ -9049,6 +9212,17 @@ export interface components {
             readCount: number;
             sectionCount: number;
             bestPracticePercent: number | null;
+            /** @description AP-REBUILD-01 the reading time of the sections not read yet. */
+            remainingMinutes: number;
+            /** @description AP-REBUILD-01 the section to read next (the last one opened, else the first one not read); null when all are read. */
+            nextSection: {
+                id: string;
+                title: string | null;
+            } | null;
+            /** @description AP-REBUILD-01 how many questions of the module can be practised. */
+            questionCount: number;
+            /** @description AP-REBUILD-01 how many of them one practice asks (at most 10). */
+            practiceQuestionCount: number;
         };
         /**
          * @description AP-STUDY-07A pack status of a main study document: `none` (no pack yet), `draft`, `submitted` (in review),
@@ -9130,28 +9304,47 @@ export interface components {
              */
             courseId?: string;
         };
+        StudyPackBatchItem: {
+            /** Format: uuid */
+            activityId: string;
+            /** Format: uuid */
+            courseId: string;
+            title: string;
+            /**
+             * @description `published` (AP-REBUILD-01): built and published, while content review is off. `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt).
+             * @enum {string}
+             */
+            outcome: "published" | "draft" | "failed" | "skipped";
+            revision: number | null;
+            failure: {
+                code: string;
+                message: string;
+            } | null;
+        };
         StudyPackBatchResult: {
             /** @enum {string} */
             mode: "missing" | "outdated";
-            processed: {
-                /** Format: uuid */
-                activityId: string;
-                /** Format: uuid */
-                courseId: string;
-                title: string;
-                /**
-                 * @description `published` (AP-REBUILD-01): built and published, while content review is off. `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt).
-                 * @enum {string}
-                 */
-                outcome: "published" | "draft" | "failed" | "skipped";
-                revision: number | null;
-                failure: {
-                    code: string;
-                    message: string;
-                } | null;
-            }[];
+            processed: components["schemas"]["StudyPackBatchItem"][];
             /** @description Documents of this mode (and course filter) still to build after this request. */
             remaining: number;
+        };
+        StudyPackCourseRebuildRequest: {
+            /**
+             * Format: uuid
+             * @description The previous answer's `next`; leave it out to start with the first module.
+             */
+            after?: string;
+        };
+        StudyPackCourseRebuildResult: {
+            processed: components["schemas"]["StudyPackBatchItem"][];
+            /** @description Main study documents of the course. */
+            total: number;
+            remaining: number;
+            /**
+             * Format: uuid
+             * @description What to send as `after` in the next request; null when every module was handled.
+             */
+            next: string | null;
         };
         /** @description A module id (`m1`, `m2`, …) or `exam` (the mock-exam bank; questions only). */
         StudyPackTeamTarget: string;
@@ -9440,6 +9633,8 @@ export interface components {
             /** @enum {string} */
             kind: "practice" | "mock";
             testId?: string;
+            /** @description AP-REBUILD-01 a practice of this module (its attempts carry the test id `<moduleId>-practice`). */
+            moduleId?: string;
             /** @enum {string} */
             mode?: "exam" | "practice";
             restart?: boolean;
@@ -9447,6 +9642,11 @@ export interface components {
         StudyPackAttemptSummary: {
             /** Format: uuid */
             id: string;
+            /**
+             * Format: uuid
+             * @description The document it was started from.
+             */
+            activityId: string;
             /** @enum {string} */
             kind: "practice" | "mock";
             /** @enum {string} */
@@ -9483,6 +9683,13 @@ export interface components {
             edited: boolean;
             team: boolean;
             moduleId: string;
+            /**
+             * Format: uuid
+             * @description AP-REBUILD-01 the document the question comes from.
+             */
+            activityId: string;
+            /** @description AP-REBUILD-01 the course section that document belongs to. */
+            moduleTitle: string;
         };
         StudyPackAnswerSave: {
             choice: number | null;
@@ -9508,6 +9715,10 @@ export interface components {
                 percent: number;
                 passed: boolean | null;
                 modules: {
+                    /** Format: uuid */
+                    activityId: string | null;
+                    /** @description The course section the document belongs to. */
+                    title: string;
                     moduleId: string;
                     correct: number;
                     total: number;
@@ -12881,6 +13092,8 @@ export interface components {
         StudyPackSectionId: string;
         StudyPackAttemptId: string;
         StudyPackQuestionId: string;
+        /** @description AP-REBUILD-01 a mock exam question of another document than the attempt's own carries its study pack's id. */
+        StudyPackAttemptQuestionId: string;
         /** @description Page size. */
         Limit: number;
         /** @description Opaque cursor from the previous page's `nextCursor`. */
@@ -13251,6 +13464,38 @@ export interface operations {
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    rebuildCourseStudyPacks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StudyPackCourseRebuildRequest"];
+            };
+        };
+        responses: {
+            /** @description What this request built, and where to continue. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPackCourseRebuildResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -16533,6 +16778,8 @@ export interface operations {
             query?: {
                 /** @description AP-STUDY-07A only this document's study pack. */
                 activityId?: string;
+                /** @description AP-REBUILD-01 only the packs students can read, whoever asks. */
+                view?: "student";
             };
             header?: never;
             path: {
@@ -16760,7 +17007,8 @@ export interface operations {
                 id: components["parameters"]["CourseId"];
                 activityId: components["parameters"]["ActivityId"];
                 attemptId: components["parameters"]["StudyPackAttemptId"];
-                questionId: components["parameters"]["StudyPackQuestionId"];
+                /** @description AP-REBUILD-01 a mock exam question of another document than the attempt's own carries its study pack's id. */
+                questionId: components["parameters"]["StudyPackAttemptQuestionId"];
             };
             cookie?: never;
         };

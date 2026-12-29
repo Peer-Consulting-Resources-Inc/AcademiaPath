@@ -15,7 +15,8 @@ export default async function StudyPracticePage({
 }) {
   const { id, activityId } = await params;
   const query = await searchParams;
-  const moduleId = typeof query.module === 'string' && /^m\d{1,2}$/.test(query.module) ? query.module : null;
+  // A document is one module: naming any module opens its questions.
+  const open = typeof query.module === 'string' && /^m\d{1,2}$/.test(query.module);
   const testId = typeof query.test === 'string' && /^m\d{1,2}-pt\d{1,2}$/.test(query.test) ? query.test : null;
-  return <PracticeView courseId={id} activityId={activityId} initialModule={moduleId} initialTest={testId} />;
+  return <PracticeView courseId={id} activityId={activityId} open={open} testId={testId} />;
 }

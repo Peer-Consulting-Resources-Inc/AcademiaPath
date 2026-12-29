@@ -181,7 +181,7 @@ function GradingForm({
   const [comments, setComments] = useState<Record<string, string>>(Object.fromEntries(submission.rubric.map((c) => [c.id, initial.get(c.id)?.comment ?? ''])));
   const [feedback, setFeedback] = useState(submission.feedback ?? '');
   const [error, setError] = useLocalizedState<string | null>(null);
-  const { run, pending, result } = useCsrfAction();
+  const { run, pending, result, clearResult } = useCsrfAction();
   const { t, locale } = useLocale();
   const g = t.assignments.grading;
   // A preview of the sum while grading; the saved grade is always calculated by the server.
@@ -256,8 +256,7 @@ function GradingForm({
         {g.submittedAt(formatDateTimeOrDash(submission.submittedAt, locale), submission.isLate)}
       </p>
       <div className="whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">{submission.body}</div>
-      {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
-      <form noValidate onSubmit={save} className="space-y-3">
+      <form noValidate onSubmit={save} onChange={clearResult} className="space-y-3">
         <fieldset className="space-y-4" disabled={!canGrade || pending}>
           <legend className="text-sm font-medium text-slate-800">{g.rubric}</legend>
           {submission.rubric.map((criterion) => (
@@ -343,9 +342,12 @@ function GradingForm({
           </p>
         ) : null}
         {canGrade ? (
-          <Button type="submit" disabled={pending}>
-            {pending ? g.saving : g.save}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3" data-testid="grading-actions">
+            <Button type="submit" disabled={pending}>
+              {pending ? g.saving : g.save}
+            </Button>
+            {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
+          </div>
         ) : (
           <p className="text-sm text-slate-600">{g.readOnly}</p>
         )}

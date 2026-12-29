@@ -1,19 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { describeApiError } from '@/components/session/useCsrfAction';
 import { useSession } from '@/components/session/SessionProvider';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
-import { Button, buttonClasses } from '@/components/ui/Button';
+import { Button } from '@/components/ui/Button';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { StudyPackAttempt } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { useStudyHref } from './chrome';
-import { ExplanationList, OPTION_LETTERS } from './shared';
+import { AnsweredOptions, OPTION_LETTERS } from './shared';
 
 type Answer = StudyPackAttempt['answers'][number];
 const ANNOUNCE_AT = new Set([30, 10, 5, 1]);
@@ -24,8 +24,8 @@ const clock = (ms: number) => {
 };
 
 /**
- * AP-STUDY-03: one question at a time. With feedback (practice tests and the mock exam's practice mode) the server checks
- * each answer as it is given and returns the explanations; the answer is then final. In exam mode nothing is revealed until
+ * AP-STUDY-03: one question at a time. With feedback (practice and the mock exam's practice mode) the server checks each
+ * answer as it is given and returns the explanations, shown on the options themselves; the answer is then final. In exam mode nothing is revealed until
  * the end: answers can be changed and flagged, a palette jumps between questions, and the timer follows the server's clock
  * (the page finishes the exam itself at zero; the server also finishes it on the next request after a short grace).
  */
@@ -35,7 +35,6 @@ export function AttemptRunner({
   attempt,
   setAttempt,
   language,
-  moduleTitles,
   palette,
 }: {
   courseId: string;
@@ -43,7 +42,6 @@ export function AttemptRunner({
   attempt: StudyPackAttempt;
   setAttempt: Dispatch<SetStateAction<StudyPackAttempt | null>>;
   language: 'en' | 'es';
-  moduleTitles: Map<string, string>;
   palette: boolean;
 }) {
   const studyHref = useStudyHref();
@@ -66,6 +64,7 @@ export function AttemptRunner({
   const heading = useRef<HTMLHeadingElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const moved = useRef(false);
+  const verdict = useRef<HTMLParagraphElement>(null);
 
   const question = attempt.questions[index]!;
   const answer: Answer = attempt.answers.find((entry) => entry.questionId === question.id) ?? { questionId: question.id, choice: null, flagged: false, feedback: null };
@@ -169,10 +168,19 @@ export function AttemptRunner({
     }
     return null;
   };
+  const checked = useRef(false);
   const check = async () => {
     if (selection === null) return setMissing(true);
+    checked.current = true;
     await save(question.id, selection, answer.flagged);
   };
+  // The checked answer replaces the options: move to the verdict, so nobody loses their place.
+  const answeredNow = answer.feedback !== null;
+  useEffect(() => {
+    if (!answeredNow || !checked.current) return;
+    checked.current = false;
+    verdict.current?.focus();
+  }, [answeredNow]);
   const stateOf = (entry: Answer) => {
     if (feedbackMode && entry.feedback) return entry.feedback.correct ? e.correctState : e.wrongState;
     return entry.choice === null ? e.notAnswered : e.answered;
@@ -199,10 +207,14 @@ export function AttemptRunner({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id={`${id}-q`} ref={heading} tabIndex={-1} className="text-sm font-semibold text-slate-600 focus:outline-none">
               {p.questionOf(index + 1, total)}
-              <span className="sr-only"> · </span>
-              <span className="ml-2 font-normal text-slate-500" lang={language}>
-                {moduleTitles.get(question.moduleId) ?? ''}
-              </span>
+              {palette && question.moduleTitle ? (
+                <>
+                  <span className="sr-only"> · </span>
+                  <span className="ml-2 font-normal text-slate-500" lang={language}>
+                    {question.moduleTitle}
+                  </span>
+                </>
+              ) : null}
             </h2>
             <span className="text-xs text-slate-500" data-testid="attempt-answered">
               {p.answeredOf(answeredCount, total)}
@@ -216,20 +228,26 @@ export function AttemptRunner({
           <div className="h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
             <div className="h-full rounded-full bg-brand-600" style={{ width: `${total ? Math.round((answeredCount / total) * 100) : 0}%` }} />
           </div>
-          <fieldset className="space-y-2" disabled={pending || (feedbackMode && answer.feedback !== null)}>
-            <legend className="text-sm text-slate-600">
-              {t.studyPacks.questionFrames[question.kind] || null}
-              {question.team ? <span className="ml-1 text-xs text-slate-500">({t.studyPacks.team.badge})</span> : null}
-              <span lang={language} className="mt-1 block text-lg font-semibold break-words text-slate-900">
-                {question.prompt}
-              </span>
-            </legend>
-            {question.options.map((option, optionIndex) => {
-              const chosen = feedbackMode ? (answer.feedback ? answer.choice : selection) : answer.choice;
-              return (
+          {feedbackMode && answer.feedback ? (
+            <div className="space-y-4" data-testid="attempt-feedback">
+              <QuestionText question={question} language={language} />
+              <p ref={verdict} tabIndex={-1} className={cn('text-lg font-semibold focus:outline-none', answer.feedback.correct ? 'text-emerald-700' : 'text-red-700')}>
+                {answer.feedback.correct ? t.studyPacks.reader.correct : t.studyPacks.reader.incorrect}
+              </p>
+              <AnsweredOptions question={question} result={answer.feedback} choice={answer.choice} language={language} />
+              <Link href={studyHref(courseId, question.activityId, 'read', `?section=${encodeURIComponent(question.sectionId)}`)} className="inline-block text-sm font-medium text-brand-700 hover:underline">
+                {p.seeInReader}
+              </Link>
+            </div>
+          ) : (
+            <fieldset className="space-y-2.5" disabled={pending}>
+              <legend className="mb-4">
+                <QuestionText question={question} language={language} />
+              </legend>
+              {question.options.map((option, optionIndex) => (
                 <label
                   key={optionIndex}
-                  className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3 text-[0.95rem] text-slate-800 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50/50 has-[:checked]:ring-1 has-[:checked]:ring-brand-600 has-[:disabled]:cursor-default sm:py-3.5"
+                  className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-slate-900 transition-colors hover:border-brand-700 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50/60 has-[:checked]:ring-1 has-[:checked]:ring-brand-600 sm:p-4"
                 >
                   {/* A letter circle: the radio itself, drawn as a circle, with its letter laid over it. */}
                   <span className="relative flex h-8 w-8 shrink-0">
@@ -237,7 +255,7 @@ export function AttemptRunner({
                       type="radio"
                       name={`${id}-${question.id}`}
                       value={optionIndex}
-                      checked={chosen === optionIndex}
+                      checked={(feedbackMode ? selection : answer.choice) === optionIndex}
                       onChange={() => {
                         if (feedbackMode) {
                           setSelection(optionIndex);
@@ -256,23 +274,9 @@ export function AttemptRunner({
                     {option}
                   </span>
                 </label>
-              );
-            })}
-          </fieldset>
-
-          <div aria-live="polite">
-            {feedbackMode && answer.feedback ? (
-              <div className="space-y-2" data-testid="attempt-feedback">
-                <p className={answer.feedback.correct ? 'font-semibold text-emerald-800' : 'font-semibold text-amber-800'}>
-                  {answer.feedback.correct ? t.studyPacks.reader.correct : t.studyPacks.reader.incorrect}
-                </p>
-                <ExplanationList options={question.options} result={answer.feedback} choice={answer.choice} language={language} />
-                <Link href={studyHref(courseId, activityId, 'read', `?section=${encodeURIComponent(question.sectionId)}`)} className="inline-block text-sm font-medium text-brand-700 hover:underline">
-                  {p.seeInReader}
-                </Link>
-              </div>
-            ) : null}
-          </div>
+              ))}
+            </fieldset>
+          )}
           {missing ? <p className="text-sm text-red-700">{p.chooseAnswer}</p> : null}
           {error ? <Alert tone="error">{describeApiError(error, locale)}</Alert> : null}
 
@@ -377,27 +381,36 @@ export function AttemptRunner({
   );
 }
 
+/** What is asked: how to read the question, and the document's words. */
+function QuestionText({ question, language }: { question: StudyPackAttempt['questions'][number]; language: 'en' | 'es' }) {
+  const { t } = useLocale();
+  return (
+    <>
+      {t.studyPacks.questionFrames[question.kind] ? <span className="block text-sm text-slate-600">{t.studyPacks.questionFrames[question.kind]}</span> : null}
+      <span lang={language} className="mt-1 block text-lg leading-snug font-semibold break-words text-slate-900 sm:text-xl">
+        {question.prompt}
+      </span>
+      {question.team ? <span className="mt-1 block text-xs text-slate-500">{t.studyPacks.team.badge}</span> : null}
+    </>
+  );
+}
+
 /** The score of a finished attempt, the pass mark for a mock exam, the score per module, and every question to review. */
 export function AttemptResult({
   courseId,
-  activityId,
   attempt,
   language,
-  moduleTitles,
   again,
   onAgain,
-  backHref,
-  backLabel,
+  more,
 }: {
   courseId: string;
-  activityId: string;
   attempt: StudyPackAttempt;
   language: 'en' | 'es';
-  moduleTitles: Map<string, string>;
   again: string;
   onAgain: () => void;
-  backHref?: string;
-  backLabel?: string;
+  /** Where else to go from here, beside "again". */
+  more?: ReactNode;
 }) {
   const studyHref = useStudyHref();
   const { t } = useLocale();
@@ -409,7 +422,6 @@ export function AttemptResult({
   const result = attempt.result;
   if (!result) return null;
   const mock = attempt.kind === 'mock';
-  const order = [...moduleTitles.keys()];
   return (
     <section aria-labelledby={`${id}-heading`} className="space-y-5" data-testid="attempt-result">
       <div className="space-y-3 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
@@ -429,10 +441,10 @@ export function AttemptResult({
           <div>
             <h3 className="eyebrow mt-2 text-slate-500">{e.byModule}</h3>
             <ul className="mt-2 space-y-1.5">
-              {[...result.modules].sort((a, b) => order.indexOf(a.moduleId) - order.indexOf(b.moduleId)).map((module) => (
-                <li key={module.moduleId} className="flex items-center gap-3 text-sm">
-                  <span lang={language} className="min-w-0 flex-1 truncate text-slate-800">
-                    {moduleTitles.get(module.moduleId) ?? module.moduleId}
+              {result.modules.map((module) => (
+                <li key={`${module.activityId}:${module.moduleId}`} className="flex items-center gap-3 text-sm">
+                  <span lang={module.title ? language : undefined} className="min-w-0 flex-1 break-words text-slate-800">
+                    {module.title || t.studyPacks.examBankModule}
                   </span>
                   <span className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
                     <span className="block h-full rounded-full bg-brand-600" style={{ width: `${module.total ? Math.round((module.correct / module.total) * 100) : 0}%` }} />
@@ -445,11 +457,7 @@ export function AttemptResult({
         ) : null}
         <div className="flex flex-wrap gap-2 pt-2">
           <Button onClick={onAgain}>{again}</Button>
-          {backHref && backLabel ? (
-            <Link href={backHref} className={buttonClasses({ variant: 'secondary' })}>
-              {backLabel}
-            </Link>
-          ) : null}
+          {more}
         </div>
       </div>
       <details className="rounded-3xl bg-white p-5 ring-1 ring-slate-200" data-testid="attempt-review">
@@ -472,8 +480,8 @@ export function AttemptResult({
                 <p lang={language} className="font-semibold break-words text-slate-900">
                   {question.prompt}
                 </p>
-                {answer?.feedback ? <ExplanationList options={question.options} result={answer.feedback} choice={answer.choice} language={language} /> : null}
-                <Link href={studyHref(courseId, activityId, 'read', `?section=${encodeURIComponent(question.sectionId)}`)} className="inline-block text-sm font-medium text-brand-700 hover:underline">
+                {answer?.feedback ? <AnsweredOptions question={question} result={answer.feedback} choice={answer.choice} language={language} /> : null}
+                <Link href={studyHref(courseId, question.activityId, 'read', `?section=${encodeURIComponent(question.sectionId)}`)} className="inline-block text-sm font-medium text-brand-700 hover:underline">
                   {p.seeInReader}
                 </Link>
               </li>

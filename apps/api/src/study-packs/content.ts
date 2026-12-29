@@ -59,6 +59,13 @@ export function buildBlocks(paras: Para[]): BlockDraft[] {
   const out: BlockDraft[] = [];
   for (let index = 0; index < paras.length; ) {
     const para = paras[index]!;
+    // AP-REBUILD-01 C1: a table of the PDF page; without a row of column names its header is empty.
+    if (para.kind === 'table') {
+      const rows = para.rows ?? [];
+      out.push(para.header ? { kind: 'table', header: rows[0]!, rows: rows.slice(1), source: para.source } : { kind: 'table', header: [], rows, source: para.source });
+      index += 1;
+      continue;
+    }
     // Pipe-separated rows with the same number of cells.
     const cells = para.kind === 'text' ? cellsOf(para.text) : [];
     if (cells.length >= 2) {

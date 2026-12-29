@@ -2,7 +2,8 @@
  * AP-STUDY-07A Administration › Study packs: every main study document across courses with its pack status, and the
  * batches that give existing courses their packs ("Build missing packs", "Rebuild outdated packs") a few documents per
  * request, plus Retry for one document. Administrators only. Approval stays per pack, through the usual review flow;
- * while content review is off (AP-REBUILD-01), a pack that builds is published.
+ * while content review is off (AP-REBUILD-01), a pack that builds is published. AP-REBUILD-01 C1: a course's editors can
+ * rebuild all of their course's packs the same way.
  */
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -11,15 +12,20 @@ import { readDocumentConfig } from '../documents/model.js';
 import { ApiProblem } from '../http/errors.js';
 import { clientAddress } from '../http/client-address.js';
 import { getAuth } from '../auth/hooks.js';
-import { buildInWorker, studyPackInput } from '../study-packs/build.js';
+import { canInCourse, getCourseAccess } from '../auth/authorization.js';
+import { BUILD_MARGIN_MS, storedPackBuilder, type PackBuildOptions } from '../study-packs/build-stored.js';
+import { courseTermsFor } from '../study-packs/course-terms.js';
 import { batchCandidate, CURRENT_GENERATOR_VERSION, isOutdated, overviewStatus, storeMainBuild, type BatchMode, type OverviewStatus } from '../study-packs/main-document.js';
 import { WORKING_STATUSES, type StudyPackRow } from '../study-packs/store.js';
 import { publishPack } from '../content/publish.js';
 import { contentReviewRequired } from '../content/review-setting.js';
+import { courseIdParamsSchema } from './course-schemas.js';
 import {
   studyPackActivityParamsSchema,
   studyPackBatchRequestSchema,
   studyPackBatchResultSchema,
+  studyPackCourseRebuildResultSchema,
+  studyPackCourseRebuildSchema,
   studyPackOverviewPageSchema,
   studyPackOverviewQuerySchema,
   studyPackOverviewRowSchema,
@@ -29,8 +35,6 @@ import {
 export const STUDY_PACK_BATCH_RATE_LIMIT = { max: 60, timeWindow: 60_000 };
 /** At most this many documents per batch request ("small batches"). */
 export const STUDY_PACK_BATCH_MAX = 5;
-/** Kept free in the request's time budget after the last build, for storing it and answering. */
-const BATCH_MARGIN_MS = 1500;
 
 /** A revision as the overview needs it: never the pack JSON itself (it can be large). */
 type RevisionInfo = {
@@ -75,8 +79,9 @@ function presentRow(entry: MainDocument) {
   };
 }
 
-export const studyPackAdminRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWorker }> = async (app, { buildPack = buildInWorker }) => {
+export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async (app, options) => {
   const { db, config } = app;
+  const buildStored = storedPackBuilder(options, config.documents);
   const adminRead = { preValidation: [app.requireAuth, app.requireAdministrator] };
   const adminWrite = { preValidation: [app.requireAuth, app.requireCsrf, app.requireAdministrator] };
   const perPerson = {
@@ -174,7 +179,7 @@ export const studyPackAdminRoutes: FastifyPluginAsync<{ buildPack?: typeof build
   );
 
   /** Builds one main document's pack outside any transaction, then stores it if it is still wanted. */
-  async function buildOne(request: FastifyRequest, entry: MainDocument, stillWanted: (working: RevisionInfo | null, live: RevisionInfo | null) => boolean, audit: Record<string, unknown>) {
+  async function buildOne(request: FastifyRequest, entry: MainDocument, stillWanted: (working: RevisionInfo | null, live: RevisionInfo | null) => boolean, audit: Record<string, unknown>, budgetMs?: number) {
     const pointer = readDocumentConfig(entry.config);
     const [document] = pointer
       ? await db
@@ -184,7 +189,7 @@ export const studyPackAdminRoutes: FastifyPluginAsync<{ buildPack?: typeof build
       : [];
     if (!document) return null;
     const restoredPages = (entry.working ?? entry.live)?.restoredPages ?? [];
-    const outcome = await buildPack(studyPackInput(document, restoredPages), config.documents.studyPackTimeoutMs);
+    const outcome = await buildStored(document, restoredPages, await courseTermsFor(db, entry.course.id, entry.section.id), request.log, budgetMs);
     const userId = getAuth(request).user.id;
     return db.transaction(async (tx) => {
       // AP-REBUILD-01: while content review is off, a successful build is published. The document itself is not: one that
@@ -194,33 +199,63 @@ export const studyPackAdminRoutes: FastifyPluginAsync<{ buildPack?: typeof build
     });
   }
 
+  type Processed = { activityId: string; courseId: string; title: string; outcome: 'published' | 'draft' | 'failed' | 'skipped'; revision: number | null; failure: { code: string; message: string } | null };
+  /**
+   * Builds the first few of `entries`. A request answers within the upload time budget (below the web proxy's timeout):
+   * another build starts only while a whole build (its usual time limit) still fits.
+   */
+  async function buildSome(request: FastifyRequest, entries: MainDocument[], stillWanted: Parameters<typeof buildOne>[2], audit: Record<string, unknown>): Promise<Processed[]> {
+    const started = Date.now();
+    const processed: Processed[] = [];
+    for (const entry of entries) {
+      if (processed.length >= STUDY_PACK_BATCH_MAX) break;
+      if (processed.length && Date.now() - started + config.documents.studyPackTimeoutMs + BUILD_MARGIN_MS > config.documents.uploadTimeoutMs) break;
+      const row = await buildOne(request, entry, stillWanted, audit, config.documents.uploadTimeoutMs - BUILD_MARGIN_MS - (Date.now() - started));
+      processed.push({
+        activityId: entry.activityId,
+        courseId: entry.course.id,
+        title: entry.title,
+        outcome: row ? (row.status === 'failed' ? 'failed' : row.status === 'approved' ? 'published' : 'draft') : 'skipped',
+        revision: row?.revision ?? null,
+        failure: row?.failureCode ? { code: row.failureCode, message: row.failureMessage ?? '' } : null,
+      });
+    }
+    return processed;
+  }
+
   app.post<{ Body: { mode: BatchMode; courseId?: string } }>(
     '/study-packs/batches',
     { ...adminWrite, config: perPerson, schema: { body: studyPackBatchRequestSchema, response: { 200: studyPackBatchResultSchema } } },
     async (request) => {
       const { mode, courseId } = request.body;
       const started = Date.now();
-      // A batch answers within the upload time budget (below the web proxy's timeout): another build starts only while a
-      // whole build (its usual time limit) still fits.
-      const budgetMs = config.documents.uploadTimeoutMs;
       const candidates = (await mainDocuments({ courseId })).filter((entry) => batchCandidate(mode, entry.working, entry.live));
-      const processed: Array<{ activityId: string; courseId: string; title: string; outcome: 'published' | 'draft' | 'failed' | 'skipped'; revision: number | null; failure: { code: string; message: string } | null }> = [];
-      for (const entry of candidates) {
-        if (processed.length >= STUDY_PACK_BATCH_MAX) break;
-        if (processed.length && Date.now() - started + config.documents.studyPackTimeoutMs + BATCH_MARGIN_MS > budgetMs) break;
-        const row = await buildOne(request, entry, (working, live) => batchCandidate(mode, working, live), { via: 'batch', mode });
-        processed.push({
-          activityId: entry.activityId,
-          courseId: entry.course.id,
-          title: entry.title,
-          outcome: row ? (row.status === 'failed' ? 'failed' : row.status === 'approved' ? 'published' : 'draft') : 'skipped',
-          revision: row?.revision ?? null,
-          failure: row?.failureCode ? { code: row.failureCode, message: row.failureMessage ?? '' } : null,
-        });
-      }
+      const processed = await buildSome(request, candidates, (working, live) => batchCandidate(mode, working, live), { via: 'batch', mode });
       const remaining = (await mainDocuments({ courseId })).filter((entry) => batchCandidate(mode, entry.working, entry.live)).length;
       request.log.info({ studyPackBatch: { mode, courseId: courseId ?? null, processed: processed.length, remaining, ms: Date.now() - started } }, 'Study pack batch');
       return { mode, processed, remaining };
+    },
+  );
+
+  // AP-REBUILD-01 C1: "Rebuild study content" for a whole course, a few modules per request, in course order.
+  app.post<{ Params: { id: string }; Body: { after?: string } | null }>(
+    '/courses/:id/study-packs/rebuild',
+    {
+      preValidation: [app.requireAuth, app.requireCsrf],
+      config: perPerson,
+      schema: { params: courseIdParamsSchema, body: studyPackCourseRebuildSchema, response: { 200: studyPackCourseRebuildResultSchema } },
+    },
+    async (request) => {
+      const access = await getCourseAccess(db, getAuth(request).user, request.params.id);
+      if (!access) throw new ApiProblem(404, 'NOT_FOUND', 'Course not found.');
+      if (!canInCourse(access, 'content.edit')) throw new ApiProblem(403, 'FORBIDDEN', 'You do not have permission to perform this action.');
+      const all = await mainDocuments({ courseId: access.course.id });
+      const after = request.body?.after;
+      const from = after ? all.findIndex((entry) => entry.activityId === after) + 1 : 0;
+      if (after && !from) throw new ApiProblem(404, 'NOT_FOUND', 'Main study document not found.');
+      const processed = await buildSome(request, all.slice(from), (working) => working?.status !== 'submitted', { via: 'course' });
+      const remaining = all.length - from - processed.length;
+      return { processed, total: all.length, remaining, next: remaining ? processed.at(-1)!.activityId : null };
     },
   );
 

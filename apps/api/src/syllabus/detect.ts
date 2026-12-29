@@ -13,7 +13,7 @@
  *   "not used", so staff can include one if they want it.
  */
 import type { DocumentSegment, DocumentStructure } from '../db/schema/index.js';
-import { lineNoise, linesOf, positionNoise, repeatedEdgeLines } from '../study-packs/clean.js';
+import { lineNoise, linesOf, positionNoise, runningLines } from '../study-packs/clean.js';
 import { BULLET, endsSentence, fold, NUMBERED, sentences, sourceOf, wordCount } from '../study-packs/text.js';
 import type { SourceRef } from '../study-packs/types.js';
 import { detectLanguage } from '../tutor/text.js';
@@ -145,8 +145,8 @@ const continues = (previous: string, next: string) =>
 export function detectSyllabus(segments: DocumentSegment[], structure: DocumentStructure | null): SyllabusDetection {
   const lines = linesOf(segments, structure);
   const pages = new Set(lines.map((line) => line.segment.index));
-  const repeated = repeatedEdgeLines(lines, segments.some((segment) => segment.kind !== 'paragraph') ? pages.size : 0);
-  const kept = lines.filter((line) => !(line.segment.kind !== 'paragraph' && positionNoise(line, repeated)) && !lineNoise(line.text) && !INFO_BOX.test(line.text.trim()));
+  const running = runningLines(lines, segments.some((segment) => segment.kind !== 'paragraph') ? pages.size : 0);
+  const kept = lines.filter((line) => !(line.segment.kind !== 'paragraph' && positionNoise(line, running)) && !lineNoise(line.text) && !INFO_BOX.test(line.text.trim()));
   const chunks = kept.flatMap((line) => chunksOf(line.text, sourceOf(line.segment)));
   const levels = chunks.filter((chunk) => chunk.type === 'heading').map((chunk) => chunk.level);
   const top = levels.length ? Math.min(...levels) : 0;

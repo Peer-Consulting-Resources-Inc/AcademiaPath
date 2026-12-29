@@ -108,7 +108,7 @@ of the short demo.
 | Administrator | `admin@academiapath.example` | Integrations, academic structure, users, publication, audit log |
 | Design team | `reviewer@academiapath.example` | Lesson, assignment |
 | Instructor | `instructor@academiapath.example` | Live session, recordings, documents, grading, at-risk, certificate |
-| Student | `student@academiapath.example` | Join button, recordings, study packs, tutor, submission, grades |
+| Student | `student@academiapath.example` | Join button, recordings, study packs, study assistant, submission, grades |
 
 New students created during the demo use made-up `@academiapath.example` addresses; one of them is activated live.
 Students have **no Google accounts**, which is why recordings must be shared by link (below).
@@ -258,7 +258,7 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 3. (Instructor) Same section › **Agregar contenido** › **Otro documento** (Other document): the DOCX, which students open or
    download.
 4. (Student) Open the DOCX: its file only. Students never see the raw extracted text or a summary on a document page.
-   - **Preguntar al tutor guiado sobre este documento** answers by quoting the published document. The tutor is labelled
+   - **Preguntar al asistente de estudio sobre este documento** answers by quoting the published document. It is labelled
      "Asistente de estudio guiado — basado en reglas, sin IA generativa"
      (Guided study assistant — rule-based, no generative AI).
 5. (Instructor, optional) The PDF's page › **Paquete de estudio** (Study pack). The label reads "Paquete de estudio — creado
@@ -268,17 +268,23 @@ Students have **no Google accounts**, which is why recordings must be shared by 
    - **Hacer cambios** (Make changes) opens a copy to edit, with **Eliminado del documento** (removed pages, with
      **Restaurar página**) and **Simulacro de examen** (questions, **Tiempo límite (minutos)**, **Nota mínima (%)**).
      Students keep the published version until **Publicar**.
-6. (Student) The PDF's page, or **Inicio del curso** › **Capítulos** (an academic course lists its sessions without
-   tabs): "0 / n módulos dominados" and each module with its state (**Sin empezar · Leyendo · Practicando ·
-   Dominado**; on the course home, open **Módulos**). **Empezar a estudiar** opens the reader:
-   - a key term › **Preguntar al asistente de estudio**; a **Comprobación rápida** (it marks the section as read);
-   - the tabs **Tarjetas** (**Lo sé** / **Otra vez**, **Para hoy**, **Mis errores**), **Práctica** (one question at a
-     time, **Ver en el lector**) and **Simulacro** (exam mode with the palette and timer, or practice mode);
+6. (Student) **Inicio del curso** (**Resumen** in a certification course) shows **Módulo actual** with its progress, the time
+   left and the next section, then the steps **Contenido**, **Práctica**, **Asistente de estudio** and **Examen**:
+   - **Contenido** lists the modules (one per PDF) with their progress. A module opens with its sections on the left and
+     **Idea principal**; a section shows its key points, a visual block when the document has steps, a comparison or an
+     example, **Leer la lección completa**, a **Comprobación rápida** (it marks the section as read) and the next section;
+   - a key term opens its definition, with **Preguntar al asistente de estudio**. Ask "¿Qué es …?" with a key term: the
+     definition and its page come first;
+   - **Práctica**: choose a module, then 10 questions one at a time; the right option shows in green and a wrong choice in
+     red, each with its reason. **Tarjetas** has **Lo sé** / **Otra vez**, **Para hoy** and **Mis errores**;
+   - **Examen** opens the mock exam, which names the modules it covers (exam mode with the palette and timer, or practice
+     mode);
+   - the button under the course menu (**Contraer menú** / **Desplegar menú**) narrows it to icons; study pages start with
+     it narrow;
    - **Inicio** › **Lo que sigue**: next live class, next deadline, flashcards due today and **Seguir estudiando**.
-   - **Inicio del curso** of a certification course (AP-PROG-02): **Resumen** (the exam facts, from the mock exam's
-     settings; a course whose study packs have no exam questions shows them once the instructor fills in **El examen**
-     on the course page), **Hoja de repaso** (key points and terms), **Capítulos**, **Simulacro de examen** and
-     **Asistente de estudio**. Staff see the same page with **Ver como estudiante**.
+   - A certification course also has **Hoja de repaso** (key points and terms), **Capítulos**, **Simulacro de examen** and
+     **Asistente de estudio**. Without study packs with questions, **Resumen** shows the exam facts the instructor filled
+     in under **El examen** on the course page. Staff see the same pages with **Ver como estudiante**.
 7. (Instructor) The PDF's page › **Estadísticas del paquete de estudio**: students who started and mastered each module,
    the average best practice score and the most-missed questions.
 8. (Administrator, optional) **Paquetes de estudio** (**Study packs**, under administration): every main study document
@@ -317,7 +323,7 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 
 - **Google Meet not connected or failing:** paste a Meet link (UC4 step 3). If Meet itself fails, any `https://`
   meeting link works with **Unirse a la clase**. Recordings can still be added by hand in **Gestionar grabaciones**.
-- **Study packs and the tutor are not generative AI.** They select and quote published material and say so. A scanned
+- **Study packs and the study assistant are not generative AI.** They select and quote published material and say so. A scanned
   document without text has no study pack ("No se pudo crear el paquete de estudio").
 - **A document page shows no text to students:** that is intended. Students read the module PDF's study pack and
   open or download every other file.
@@ -328,7 +334,7 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 
 ## Say this clearly (honest limitations)
 
-- The guided tutor and study packs are deterministic and quote course material; neither is generative AI. Flashcards, practice tests and the mock exam are ungraded and never reach the gradebook.
+- The study assistant and study packs are deterministic and quote course material; neither is generative AI. Flashcards, practice tests and the mock exam are ungraded and never reach the gradebook.
 - Virtual classes are external (Google Meet, Zoom, Teams…). Recordings stay in the organizer's Drive and are linked,
   not hosted.
 - Activation links are handed over by an administrator after confirming identity; there is no e-mail delivery.

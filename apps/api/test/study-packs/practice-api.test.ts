@@ -19,6 +19,7 @@ import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
 import { studyPackAttempts, studyPacks, userCredentials, users } from '../../src/db/schema/index.js';
 import { STUDY_PACK_ATTEMPT_START_RATE_LIMIT } from '../../src/routes/study-packs.js';
+import { studentPack } from '../../src/study-packs/student-pack.js';
 import type { StudyPack } from '../../src/study-packs/types.js';
 import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
@@ -81,7 +82,8 @@ describe('study pack flashcards, practice and mock exam API (PostgreSQL)', { ski
     expectStatus(await call('instructor', 'POST', `${base()}/study-pack/submit`), 200);
     expectStatus(await call('reviewer', 'POST', `${base()}/study-pack/review`, { decision: 'approve' }), 200);
     const [row] = await database.db.select().from(studyPacks).where(and(eq(studyPacks.activityId, ids.activity!), eq(studyPacks.status, 'approved')));
-    pack = row!.pack!;
+    // As students read it: one module, named after the course section.
+    pack = studentPack(row!.pack!, 'Readings');
   };
 
   before(async () => {
@@ -170,7 +172,7 @@ describe('study pack flashcards, practice and mock exam API (PostgreSQL)', { ski
     assert.deepEqual([outcome.feedback.correct, outcome.feedback.correctIndex, outcome.feedback.explanations.length], [true, correctOf(first), 4]);
     expectProblem(await answer(first, 0), 409, 'ANSWER_LOCKED');
     expectProblem(await answer(test.questionIds[1]!, null), 422, 'ANSWER_REQUIRED');
-    expectProblem(await answer('m4-q1', 0), 404, 'NOT_FOUND');
+    expectProblem(await answer(pack.modules[0]!.questions.find((question) => !test.questionIds.includes(question.id))!.id, 0), 404, 'NOT_FOUND');
     // Only the answered question carries feedback.
     const read = expectStatus(await call('student', 'GET', `${me()}/attempts/${started.id}`), 200);
     assert.deepEqual(read.answers.map((entry: { feedback: unknown }) => entry.feedback !== null), test.questionIds.map((_, index) => index === 0));
@@ -193,8 +195,8 @@ describe('study pack flashcards, practice and mock exam API (PostgreSQL)', { ski
     const states = async () => expectStatus(await call('student', 'GET', me()), 200);
     let progress = expectStatus(await call('student', 'GET', me()), 200);
     assert.deepEqual(progress.modules[0], { moduleId: 'm1', state: 'practising', readCount: 0, sectionCount: progress.modules[0].sectionCount, bestPracticePercent: progress.modules[0].bestPracticePercent });
-    assert.equal(progress.modules[1].state, 'not_started');
-    // Read every section of module 1 and score 100 % on its second practice test.
+    assert.equal(progress.modules.length, 1);
+    // Read every section of the module and score 100 % on its second practice test.
     for (const section of pack.modules[0]!.sections) expectStatus(await call('student', 'PUT', `${me()}/sections/${section.id}`, { read: true }), 200);
     const test = pack.modules[0]!.practiceTests[1]!;
     const attempt = expectStatus(await call('student', 'POST', `${me()}/attempts`, { kind: 'practice', testId: test.id }), 201);
@@ -212,7 +214,7 @@ describe('study pack flashcards, practice and mock exam API (PostgreSQL)', { ski
     const bank = pack.modules.reduce((sum, module) => sum + module.questions.length, 0);
     assert.deepEqual([exam.total, exam.timeLimitMinutes, exam.passPercent], [Math.min(40, bank), 60, 65]);
     assert.ok(Math.abs(Date.parse(exam.deadlineAt) - Date.parse(exam.startedAt) - 60 * 60_000) < 1000);
-    assert.equal(new Set(exam.questions.map((question: { moduleId: string }) => question.moduleId)).size, pack.modules.length, 'every module is covered');
+    assert.deepEqual([...new Set(exam.questions.map((question: { activityId: string; moduleId: string; moduleTitle: string }) => `${question.activityId} ${question.moduleId} ${question.moduleTitle}`))], [`${ids.activity} m1 Readings`]);
     const [q1, q2] = exam.questions.map((question: { id: string }) => question.id) as string[];
     const put = (questionId: string, body: object) => call('student', 'PUT', `${me()}/attempts/${exam.id}/answers/${questionId}`, body);
     assert.equal(expectStatus(await put(q1!, { choice: (correctOf(q1!) + 1) % 4 }), 200).feedback, null);
@@ -227,7 +229,7 @@ describe('study pack flashcards, practice and mock exam API (PostgreSQL)', { ski
     const finished = expectStatus(await call('student', 'POST', `${me()}/attempts/${exam.id}/finish`), 200);
     assert.equal(finished.result.correctCount, 1);
     assert.equal(finished.result.passed, false);
-    assert.equal(finished.result.modules.reduce((sum: number, module: { total: number }) => sum + module.total, 0), exam.total);
+    assert.deepEqual(finished.result.modules, [{ activityId: ids.activity, moduleId: 'm1', title: 'Readings', correct: 1, total: exam.total }]);
     assert.ok(finished.answers.every((entry: { feedback: { explanations: unknown[] } | null }) => entry.feedback && entry.feedback.explanations.length === 4));
     // Finishing twice returns the same result.
     assert.equal(expectStatus(await call('student', 'POST', `${me()}/attempts/${exam.id}/finish`), 200).finishedAt, finished.finishedAt);
@@ -262,6 +264,65 @@ describe('study pack flashcards, practice and mock exam API (PostgreSQL)', { ski
     await approvePack();
     assert.equal(expectStatus(await call('student', 'GET', `${base()}/study-pack/student`), 200).mockExam.questionCount, 12);
     assert.equal(expectStatus(await call('classmate', 'POST', `${me()}/attempts`, { kind: 'mock', mode: 'exam' }), 201).total, 12);
+  });
+
+  it("AP-REBUILD-01 C1 a module's practice: up to 10 of its questions, resumed, restarted, new questions first", async () => {
+    const start = (body: object, who: Person = 'student') => call(who, 'POST', `${me()}/attempts`, { kind: 'practice', ...body });
+    type Attempt = { id: string; testId: string; moduleId: string; total: number; questions: Array<{ id: string; moduleId: string }> };
+    const first: Attempt = expectStatus(await start({ moduleId: 'm1', restart: true }), 201);
+    assert.deepEqual([first.testId, first.moduleId, first.total, first.questions.length], ['m1-practice', 'm1', 10, 10]);
+    assert.ok(first.questions.every((question) => question.moduleId === 'm1'));
+    for (const secret of ['correct', 'correctIndex', 'explanations']) assert.ok(!keysOf(first).has(secret), secret);
+    // An answer is checked at once, with an explanation per option, and cannot be changed.
+    const [asked] = first.questions;
+    const answer = expectStatus(await call('student', 'PUT', `${me()}/attempts/${first.id}/answers/${asked!.id}`, { choice: correctOf(asked!.id) }), 200);
+    assert.deepEqual([answer.feedback.correct, answer.feedback.explanations.length], [true, 4]);
+    // Leaving and coming back continues it; another person has their own.
+    assert.equal(expectStatus(await start({ moduleId: 'm1' }), 200).id, first.id);
+    assert.notEqual(expectStatus(await start({ moduleId: 'm1' }, 'reviewer'), 201).id, first.id);
+    // Starting over closes it, and asks the questions not answered yet before any answered one.
+    const second: Attempt = expectStatus(await start({ moduleId: 'm1', restart: true }), 201);
+    assert.equal(expectStatus(await call('student', 'GET', `${me()}/attempts/${first.id}`), 200).status, 'finished');
+    assert.ok(second.questions.every((question) => question.id !== asked!.id));
+    // A practice test of the pack left open belongs to the module too.
+    expectStatus(await call('student', 'POST', `${me()}/attempts/${second.id}/finish`), 200);
+    const test = expectStatus(await start({ testId: 'm3-pt1' }), 201);
+    assert.equal(expectStatus(await start({ moduleId: 'm1' }), 200).id, test.id);
+    // Unknown modules (a chapter is not a module), and nothing to say which practice, do not exist; a wrong shape is refused.
+    expectProblem(await start({ moduleId: 'm3' }), 404, 'NOT_FOUND');
+    expectProblem(await start({}), 404, 'NOT_FOUND');
+    expectProblem(await start({ moduleId: 'exam' }), 400, 'VALIDATION_ERROR');
+  });
+
+  it('AP-REBUILD-01 C1 weak key terms: hidden from students with their questions, listed for staff, shown once edited', async () => {
+    const [row] = await database.db.select().from(studyPacks).where(and(eq(studyPacks.activityId, ids.activity!), eq(studyPacks.status, 'approved')));
+    const original = structuredClone(row!.pack!);
+    const weak = structuredClone(original);
+    const term = weak.modules[0]!.keyTerms[0]!;
+    term.definition = 'Keepers sometimes write a plan before the night.';
+    await database.db.update(studyPacks).set({ pack: weak }).where(eq(studyPacks.id, row!.id));
+    const path = `${base()}/study-pack/student/modules/m1`;
+    const about = new Set(weak.modules[0]!.questions.filter((question) => question.termId === term.id).map((question) => question.id));
+    assert.ok(about.size > 0);
+    type Shown = { keyTerms: Array<{ id: string }>; flashcards: Array<{ id: string }>; questions: Array<{ id: string }>; sections: Array<{ visuals: Array<{ kind: string }> }> };
+    for (const who of ['student', 'instructor'] as const) {
+      const shown: Shown = expectStatus(await call(who, 'GET', path), 200).module;
+      assert.ok(shown.keyTerms.length > 0 && shown.keyTerms.every((entry) => entry.id !== term.id));
+      assert.ok(shown.questions.length > 0 && shown.questions.every((entry) => !about.has(entry.id)));
+      const cards = new Set(weak.modules[0]!.flashcards.filter((card) => card.termId === term.id).map((card) => card.id));
+      assert.ok(shown.flashcards.every((card) => !cards.has(card.id)));
+      assert.ok(shown.sections.some((section) => section.visuals.some((visual) => visual.kind === 'stepper')));
+    }
+    expectProblem(await call('student', 'POST', `${base()}/study-pack/student/questions/${[...about][0]}/check`, { choice: 0 }), 404, 'NOT_FOUND');
+    // Staff keep the term, marked; editing it is a decision, so students see it again.
+    const draft = expectStatus(await call('instructor', 'POST', `${base()}/study-pack/build`), 201);
+    assert.deepEqual(draft.working.weakTermIds, []);
+    await database.db.update(studyPacks).set({ pack: weak }).where(eq(studyPacks.id, draft.working.id));
+    const staff = expectStatus(await call('instructor', 'GET', `${base()}/study-pack`), 200);
+    assert.deepEqual([staff.working.weakTermIds, staff.live.weakTermIds], [[term.id], []]);
+    const edited = expectStatus(await call('instructor', 'PATCH', `${base()}/study-pack`, { revision: staff.working.revision, edits: [{ target: 'term', id: term.id, definition: 'Keepers write this plan before the night.' }] }), 200);
+    assert.deepEqual(edited.working.weakTermIds, []);
+    await database.db.update(studyPacks).set({ pack: original }).where(eq(studyPacks.id, row!.id));
   });
 
   it('starting attempts is rate limited per person', async () => {

@@ -6,47 +6,39 @@ import { Badge } from '@/components/ui/Badge';
 import { buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import type { StudyPackCourseSummaryItem } from '@/lib/api/types';
-import { studyHref, useStudyHref } from './chrome';
+import { SectionsBar, studyHref, useStudyHref } from './chrome';
+import { percentOf } from './courseModules';
 
 export const STATE_TONES = { not_started: 'neutral', reading: 'brand', practising: 'gold', mastered: 'success' } as const;
 
-/** Where Start/Continue opens the reader: the section to continue at (the reader's own resume otherwise). */
+/** Where Start/Continue opens the reader: the section to continue at, or the module's first page. */
 export const continueHref = (courseId: string, item: StudyPackCourseSummaryItem, href = studyHref) =>
-  href(courseId, item.activityId, 'read', item.continue ? `?section=${encodeURIComponent(item.continue.sectionId)}` : '');
+  href(courseId, item.activityId, 'read', item.started && item.continue ? `?section=${encodeURIComponent(item.continue.sectionId)}` : '?module=m1');
 
 /**
- * AP-STUDY-04 a study pack's module overview, for an approved study pack the student may read: each module's number,
- * title, reading time and state (Not started · Reading · Practising · Mastered), the overall "2 / 7 modules mastered"
- * bar, Start/Continue, and the flashcards, practice tests and mock exam. The student's own figures only. `embedded`
- * (AP-PROG-02): inside a section's card on the course home, with the module list closed until opened.
+ * AP-STUDY-04 a study pack the student may read, on its document's page and (`embedded`) in its section's card on the
+ * course home: a document is one module (AP-REBUILD-01 C1), with its state (Not started · Reading · Practising ·
+ * Mastered), sections read, Start/Continue, and its flashcards, practice and mock exam where it has any. The student's
+ * own figures only.
  */
 export function StudyPackOverview({ courseId, item, embedded = false }: { courseId: string; item: StudyPackCourseSummaryItem; embedded?: boolean }) {
   const { t } = useLocale();
   const h = t.studyPacks.home;
   const href = useStudyHref();
-  const percent = item.moduleCount ? Math.round((item.masteredCount / item.moduleCount) * 100) : 0;
+  const [module] = item.modules;
   const headingId = `study-pack-${item.activityId}`;
   const Title = embedded ? 'h4' : 'h3';
-  const modules = (
-    <ol className="divide-y divide-slate-200/70 rounded-xl bg-white ring-1 ring-slate-200" aria-label={h.modulesOf(item.title)}>
-      {item.modules.map((module) => (
-        <li key={module.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5" data-module={module.id} data-state={module.state}>
-          <span className="w-full text-xs font-semibold tracking-wide text-slate-500 uppercase sm:w-24">{h.moduleNumber(module.number)}</span>
-          {/* On phones the title takes its own line; the reading time, best score and state follow below it. */}
-          <span lang={item.language} className="min-w-0 basis-full font-medium break-words text-slate-900 sm:flex-1 sm:basis-0">
-            {module.title}
-          </span>
-          <span className="text-xs text-slate-500">{t.studyPacks.reader.minutes(module.readingMinutes)}</span>
-          {module.bestPracticePercent !== null ? <span className="text-xs text-slate-500">{h.bestScore(module.bestPracticePercent)}</span> : null}
-          <Badge tone={STATE_TONES[module.state]}>{t.studyPacks.states[module.state]}</Badge>
-        </li>
-      ))}
-    </ol>
+  const extra = (tab: 'flashcards' | 'practice', label: string, query = '') => (
+    <Link href={href(courseId, item.activityId, tab, query)} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+      {label}
+      {tab === 'flashcards' && item.dueCards ? <span className="rounded-full bg-brand-600 px-1.5 text-xs font-bold text-white">{item.dueCards}</span> : null}
+      {tab === 'flashcards' ? <span className="sr-only">: {h.dueCards(item.dueCards)}</span> : null}
+    </Link>
   );
   return (
-    <Card as="article" padding={embedded ? 'none' : 'md'} aria-labelledby={headingId} className={embedded ? 'space-y-3 bg-slate-50 p-4 shadow-none' : 'space-y-4'} data-study-pack={item.activityId}>
+    <Card as="article" padding={embedded ? 'none' : 'md'} aria-labelledby={headingId} className={embedded ? 'space-y-4 bg-slate-50 p-4 shadow-none sm:p-5' : 'space-y-4'} data-study-pack={item.activityId}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-1.5">
           <Title id={headingId} className={`font-semibold break-words text-slate-900 ${embedded ? 'text-base' : 'text-lg'}`}>
             {embedded ? <span className="sr-only">{t.courseHome.studyPack}: </span> : null}
             {item.title}
@@ -60,45 +52,23 @@ export function StudyPackOverview({ courseId, item, embedded = false }: { course
           <span className="sr-only">: {item.title}</span>
         </Link>
       </div>
-      <div className="space-y-1">
-        <div
-          role="progressbar"
-          aria-label={h.mastered(item.masteredCount, item.moduleCount)}
-          aria-valuemin={0}
-          aria-valuemax={item.moduleCount}
-          aria-valuenow={item.masteredCount}
-          className="h-2.5 w-full overflow-hidden rounded-full bg-parchment ring-1 ring-slate-200/70 ring-inset"
-        >
-          <div className={`h-full rounded-full ${percent === 100 ? 'bg-emerald-600' : 'bg-brand-600'}`} style={{ width: `${percent}%` }} />
+      {module ? (
+        <div className="space-y-2" data-module={module.id} data-state={module.state}>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+            <Badge tone={STATE_TONES[module.state]}>{t.studyPacks.states[module.state]}</Badge>
+            <span>{t.studyPacks.reader.sectionsRead(item.readCount, item.sectionCount)}</span>
+            <span>{t.studyPacks.reader.minutes(module.readingMinutes)}</span>
+            {module.bestPracticePercent !== null ? <span>{h.bestScore(module.bestPracticePercent)}</span> : null}
+          </p>
+          <SectionsBar read={item.readCount} total={item.sectionCount} percent={percentOf(item.readCount, item.sectionCount)} />
         </div>
-        <p className="flex flex-wrap justify-between gap-x-3 text-sm text-slate-600">
-          <span className="font-medium text-slate-800" data-testid="study-pack-mastered">
-            {h.mastered(item.masteredCount, item.moduleCount)}
-          </span>
-          <span>{t.studyPacks.reader.sectionsRead(item.readCount, item.sectionCount)}</span>
-        </p>
-      </div>
-      {embedded ? (
-        <details>
-          <summary className="cursor-pointer text-sm font-semibold text-slate-800">{t.courseHome.modules(item.modules.length)}</summary>
-          <div className="mt-2">{modules}</div>
-        </details>
-      ) : (
-        modules
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Link href={href(courseId, item.activityId, 'flashcards')} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
-          {h.reviewCards}
-          {item.dueCards ? <span className="ml-1.5 rounded-full bg-brand-600 px-1.5 text-xs font-bold text-white">{item.dueCards}</span> : null}
-          <span className="sr-only">: {h.dueCards(item.dueCards)}</span>
-        </Link>
-        <Link href={href(courseId, item.activityId, 'practice')} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
-          {h.practice}
-        </Link>
-        <Link href={href(courseId, item.activityId, 'exam')} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
-          {h.mockExam}
-        </Link>
-      </div>
+      ) : null}
+      {item.cardCount || module?.practiceQuestionCount ? (
+        <div className="flex flex-wrap gap-2">
+          {item.cardCount ? extra('flashcards', h.reviewCards) : null}
+          {module?.practiceQuestionCount ? extra('practice', h.practice, '?module=m1') : null}
+        </div>
+      ) : null}
     </Card>
   );
 }

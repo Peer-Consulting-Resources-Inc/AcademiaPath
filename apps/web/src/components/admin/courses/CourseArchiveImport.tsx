@@ -14,6 +14,7 @@ import { isApiError } from '@/lib/api/client';
 import { api, loadAll } from '@/lib/api/endpoints';
 import type { CourseArchiveImportResult, CourseArchivePreviewReport, Program, Term } from '@/lib/api/types';
 import type { Messages } from '@/lib/i18n/messages';
+import { formatInZone, fromZonedInput, institutionZone } from '@/lib/timeZone';
 
 type Preview = NonNullable<CourseArchivePreviewReport['preview']>;
 type Availability = 'checking' | 'available' | 'unavailable' | 'failed';
@@ -143,7 +144,7 @@ export function ArchiveImport({ preview, file, onImported, onAnother }: { previe
     if (!form.termId) found.termId = r.term;
     if (!CODE_PATTERN.test(form.code.trim())) found.code = r.code;
     if (!form.title.trim()) found.title = r.title;
-    if (preview.requiresDueDate && (!form.dueAt || Number.isNaN(Date.parse(form.dueAt)))) found.dueAt = r.dueDate;
+    if (preview.requiresDueDate && !fromZonedInput(form.dueAt)) found.dueAt = r.dueDate;
     if (preview.skipped.length && !form.acknowledge) found.acknowledge = r.acknowledge;
     if (!form.confirmNew) found.confirmNew = m.courseImport.archive.import.required.confirmNew;
     return found;
@@ -173,7 +174,7 @@ export function ArchiveImport({ preview, file, onImported, onAnother }: { previe
           title: form.title.trim(),
           versionPreference: form.versionPreference,
           acknowledgeSkipped: preview.skipped.length ? 'true' : 'false',
-          ...(preview.requiresDueDate ? { assignmentDueAt: new Date(form.dueAt).toISOString() } : {}),
+          ...(preview.requiresDueDate ? { assignmentDueAt: fromZonedInput(form.dueAt)! } : {}),
         },
         await getCsrfToken(),
       );
@@ -196,7 +197,8 @@ export function ArchiveImport({ preview, file, onImported, onAnother }: { previe
   };
 
   if (step === 'review') {
-    const due = preview.requiresDueDate && form.dueAt ? new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'short' }).format(new Date(form.dueAt)) : null;
+    const dueAt = preview.requiresDueDate ? fromZonedInput(form.dueAt) : null;
+    const due = dueAt ? formatInZone(dueAt, institutionZone(), locale) : null;
     const rows: Array<[string, string, string]> = [
       ['program', c.program, program ? `${program.code} · ${program.name}` : ''],
       ['term', c.term, term ? `${term.code} · ${term.name}` : ''],
@@ -311,7 +313,7 @@ export function ArchiveImport({ preview, file, onImported, onAnother }: { previe
             id="archive-import-due"
             type="datetime-local"
             label={c.dueDate}
-            hint={c.dueDateHint}
+            hint={c.dueDateHint(institutionZone())}
             value={form.dueAt}
             error={errors.dueAt}
             onChange={(event) => setForm({ ...form, dueAt: event.target.value })}

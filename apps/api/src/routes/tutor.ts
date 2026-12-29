@@ -12,6 +12,7 @@ import { searchTerms } from '../tutor/text.js';
 import { learnerProgress, lockedSectionsFor } from '../progress/model.js';
 import { answerQuestion, checkPractice, guide, resolveQuestion, type GuideResult, type NextStep, type SuggestedAction } from '../tutor/guide.js';
 import { GUIDE_TEXT } from '../tutor/guide-text.js';
+import { findAskedTerm } from '../tutor/key-terms.js';
 import { loadMaterials, loadQuizzes, searchDocumentHits, type Material } from '../tutor/materials.js';
 import {
   tutorGuideResponseSchema,
@@ -257,7 +258,9 @@ export const tutorRoutes: FastifyPluginAsync = async (app) => {
       const next = resolved === 'next' ? await nextStep(access, user.id, materials, lesson) : undefined;
       // AP-TUTOR-02: a typed question's topic is searched on every page of the approved documents (indexed).
       const documentHits = asked?.topicTerms.length ? await searchDocumentHits(db, scope, asked.topicTerms) : [];
-      const base = { language, courseTitle: access.course.title, materials, lesson, variant, quizzes, next, isStudent: canAsCourseRole(access, 'progress.own'), documentHits };
+      // AP-REBUILD-01 C1: "What is X?" about a key term is answered with its definition.
+      const askedTerm = action === 'ask' ? await findAskedTerm(db, access, question!, { locked: new Set(scope.excludedSectionIds), activityId: activityId ?? null }) : null;
+      const base = { language, courseTitle: access.course.title, materials, lesson, variant, quizzes, next, isStudent: canAsCourseRole(access, 'progress.own'), documentHits, askedTerm };
       const outcome =
         action === 'ask' ? answerQuestion(question!, base) : { ...guide({ ...base, action, topicTerms: [] }), intent: null };
       return {

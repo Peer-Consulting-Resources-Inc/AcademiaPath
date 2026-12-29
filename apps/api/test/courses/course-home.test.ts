@@ -19,6 +19,7 @@ import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
 import { isFinalTitle, isTackleHeading } from '../../src/course-home/exam-prep.js';
 import { userCredentials, users } from '../../src/db/schema/index.js';
+import { studentPack } from '../../src/study-packs/student-pack.js';
 import type { StudyPack } from '../../src/study-packs/types.js';
 import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
@@ -57,6 +58,14 @@ type Home = {
   nextDue: { activityId: string; title: string; dueAt: string } | null;
   sections: HomeSection[];
   closingActivityIds: string[];
+  study: {
+    moduleCount: number;
+    doneCount: number;
+    readCount: number;
+    current: { number: number; readCount: number; started: boolean; nextSection: { id: string } | null } | null;
+    practice: { moduleCount: number };
+    exam: { activityId: string } | null;
+  } | null;
   examFacts: Record<string, unknown> | null;
   tackle: Array<{ activityId: string; sectionId: string; title: string; items: string[] }>;
   confusedPairs: Array<{ id: string; sectionId: string; items: Array<{ title: string; text: string }> }>;
@@ -273,7 +282,7 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
     await approvePack(academic);
 
     const view = await home('student', cert);
-    assert.deepEqual(view.examFacts, { questionCount: 10, timeLimitMinutes: 25, passPercent: 75, answersPerQuestion: 4, source: 'mock_exam', mockExam: { activityId: cert.document, title: 'Handbook' } });
+    assert.deepEqual(view.examFacts, { questionCount: 10, timeLimitMinutes: 25, passPercent: 75, answersPerQuestion: 4, source: 'mock_exam', mockExam: { activityId: cert.document, title: 'Handbook', modules: ['Readings'] } });
     problem(await request('instructor', 'PUT', `/courses/${cert.course}/exam-facts`, FACTS), 409, 'EXAM_FACTS_FROM_MOCK_EXAM');
     assert.equal(sectionOf(view, cert.readings).studyPack?.activityId, cert.document);
     assert.deepEqual(view.tackle.map((entry) => [entry.activityId, entry.sectionId, entry.title]), [[cert.document, advice.id, 'How to tackle the questions']]);
@@ -294,8 +303,27 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
     assert.ok(!/"(correct|explanation|options|excluded)"/.test(JSON.stringify([view, sheet])), 'no answer keys or staff fields');
     assert.ok(!/"source"/.test(JSON.stringify([view.tackle, view.confusedPairs, sheet])), 'no source pages');
 
+    // AP-REBUILD-01 C1: the study steps, the same for a student and a staff preview, on both types of course.
+    const modules = studentPack(pack, 'Readings').modules;
+    assert.deepEqual(view.study?.current, {
+      activityId: cert.document,
+      language: 'en',
+      moduleId: modules[0]!.id,
+      number: 1,
+      title: modules[0]!.title,
+      readCount: 0,
+      sectionCount: modules[0]!.sections.length,
+      remainingMinutes: modules[0]!.readingMinutes,
+      nextSection: { id: modules[0]!.sections[0]!.id, title: modules[0]!.sections[0]!.title },
+      started: false,
+    });
+    assert.deepEqual([modules.length, view.study?.moduleCount, view.study?.doneCount, view.study?.practice.moduleCount], [1, 1, 0, 1]);
+    assert.deepEqual(view.study?.exam, { activityId: cert.document, title: 'Handbook', questionCount: 10, timeLimitMinutes: 25, passPercent: 75, modules: ['Readings'] });
+    assert.deepEqual((await home('instructor', cert)).study, view.study);
+
     // The academic home has the same study pack and none of the exam prep.
     const other = await home('student', academic);
+    assert.equal(other.study?.exam?.activityId, academic.document, 'the mock exam is a study step of every course');
     assert.equal(sectionOf(other, academic.readings).studyPack?.activityId, academic.document);
     assert.deepEqual([other.examFacts, other.tackle, other.confusedPairs], [null, [], []]);
 
@@ -303,6 +331,7 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
     await query('UPDATE activities SET is_visible = false WHERE id = $1', [cert.document]);
     for (const person of ['student', 'instructor'] as const) {
       const hidden = await home(person, cert);
+      assert.equal(hidden.study, null);
       assert.deepEqual([hidden.examFacts?.source, hidden.tackle, hidden.confusedPairs, sectionOf(hidden, cert.readings).studyPack], ['course_setting', [], [], null]);
       assert.deepEqual(await ok(person, 'GET', `/courses/${cert.course}/cheat-sheet`), { items: [] });
     }
@@ -314,6 +343,9 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
     assert.equal(sectionOf(await home('student', academic), academic.readings).status, 'not_started');
     await ok('student', 'PUT', `/courses/${academic.course}/activities/${academic.document}/study-pack/student/me/sections/${sectionId}`, { read: true });
     assert.equal(sectionOf(await home('student', academic), academic.readings).status, 'in_progress', 'reading the study pack starts the section');
+    const reading = (await home('student', academic)).study!;
+    assert.deepEqual([reading.readCount, reading.current?.readCount, reading.current?.started, reading.current?.nextSection?.id === sectionId], [1, 1, true, false]);
+    assert.equal((await home('classmate', academic)).study!.readCount, 0);
     for (const activity of [academic.lesson, academic.document]) await ok('student', 'PUT', `/courses/${academic.course}/activities/${activity}/completion`, { completed: true });
     await ok('student', 'POST', `/courses/${academic.course}/activities/${academic.essay}/submissions`, { body: 'My essay.' }, 201);
     const mine = await home('student', academic);

@@ -22,20 +22,20 @@ type Filter = 'all' | 'due' | 'mistakes';
  * (due today, counted in My mistakes). Due today and My mistakes come from the server's Leitner state; Shuffle changes
  * the order. Ungraded.
  */
-export function FlashcardsView({ courseId, activityId, initialModule }: { courseId: string; activityId: string; initialModule: string | null }) {
+export function FlashcardsView({ courseId, activityId }: { courseId: string; activityId: string }) {
   return (
     <StudyFrame courseId={courseId} activityId={activityId} current="flashcards">
-      {(base, refresh) => <Deck base={base} courseId={courseId} activityId={activityId} initialModule={initialModule} onReviewed={refresh} />}
+      {(base, refresh) => <Deck base={base} courseId={courseId} activityId={activityId} onReviewed={refresh} />}
     </StudyFrame>
   );
 }
 
-function Deck({ base, courseId, activityId, initialModule, onReviewed }: { base: StudyBase; courseId: string; activityId: string; initialModule: string | null; onReviewed: () => Promise<void> }) {
+function Deck({ base, courseId, activityId, onReviewed }: { base: StudyBase; courseId: string; activityId: string; onReviewed: () => Promise<void> }) {
   const { t } = useLocale();
   const f = t.studyPacks.flashcards;
   const { handleUnauthorized, getCsrfToken } = useSession();
-  const modules = base.outline.modules;
-  const [moduleId, setModuleId] = useState(modules.some((module) => module.id === initialModule) ? initialModule! : (modules[0]?.id ?? ''));
+  // A document is one module (AP-REBUILD-01 C1); links made before that may name another one.
+  const moduleId = base.outline.modules[0]?.id ?? '';
   const [cards, setCards] = useState<Card[] | null>(null);
   const [states, setStates] = useState<Map<string, StudyPackCardState>>(new Map());
   // AP-STUDY-04: cards whose term was answered wrong in a practice test or mock exam (from the server).
@@ -72,9 +72,6 @@ function Deck({ base, courseId, activityId, initialModule, onReviewed }: { base:
         if (active) setFailed(true);
       },
     );
-    const url = new URL(window.location.href);
-    url.searchParams.set('module', moduleId);
-    window.history.replaceState(window.history.state, '', url);
     return () => {
       active = false;
     };
@@ -159,7 +156,7 @@ function Deck({ base, courseId, activityId, initialModule, onReviewed }: { base:
   return (
     <section aria-labelledby="flashcards-heading" className="mx-auto max-w-[760px] space-y-5" data-testid="flashcards">
       <div className="space-y-2">
-        <h1 id="flashcards-heading" className="text-[1.75rem] leading-tight font-bold text-brand-700 sm:text-[2.1rem]">
+        <h1 id="flashcards-heading" className="text-[1.75rem] leading-tight font-bold text-brand-600 sm:text-[2.1rem]">
           {f.heading}
         </h1>
         <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
@@ -167,22 +164,6 @@ function Deck({ base, courseId, activityId, initialModule, onReviewed }: { base:
           <InfoPopover>{f.howItWorks}</InfoPopover>
         </p>
         <p className="text-xs text-slate-500">{t.studyPacks.ungraded}</p>
-      </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="text-sm font-medium text-slate-800">
-          {t.studyPacks.chooseModule}
-          <select
-            value={moduleId}
-            onChange={(event) => setModuleId(event.target.value)}
-            className="mt-1 block w-full max-w-sm rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-          >
-            {modules.map((module) => (
-              <option key={module.id} value={module.id} lang={base.outline.language}>
-                {module.title}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
       <div role="group" aria-label={f.filters} className="flex flex-wrap gap-2">
         {(['all', 'due', 'mistakes'] as const).map((value) => (

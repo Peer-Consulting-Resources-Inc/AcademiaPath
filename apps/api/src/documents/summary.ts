@@ -1,5 +1,6 @@
 import type { DocumentSegment, DocumentSummaryPoint, DocumentSummaryStatus } from '../db/schema/index.js';
 import { isStopword, words } from '../tutor/text.js';
+import { runningLinesOf, withoutRunningLines } from './running-lines.js';
 
 export type SummaryInput = { segments: DocumentSegment[]; revision: number };
 export type SummaryOutput = { status: DocumentSummaryStatus; strategy: SummaryStrategy; points: DocumentSummaryPoint[] };
@@ -97,7 +98,10 @@ export const mockSummaryProvider: DocumentSummaryProvider = {
   id: 'mock-extractive-v1',
   mode: 'mock',
   label: 'Mock AI summary — local demonstration',
-  async summarize({ segments, revision }) {
+  async summarize({ segments: pages, revision }) {
+    // AP-REBUILD-01 C1: headers and footers that repeat from page to page are no sentences of the document.
+    const running = runningLinesOf(pages);
+    const segments = running.size ? pages.map((page) => ({ ...page, text: withoutRunningLines(page, running) })) : pages;
     const strategy: SummaryStrategy = revision % 2 === 1 ? 'key_sentences' : 'section_coverage';
     const sentences: Sentence[] = segments.flatMap(sentencesOf).map((sentence, order) => ({ ...sentence, order }));
     const characters = segments.reduce((total, segment) => total + segment.text.length, 0);

@@ -207,4 +207,28 @@ describe('AP-TUTOR-02 guided tutor over whole approved documents (PostgreSQL)', 
     const message = await w.ok<{ citations: Citation[] }>('studentB', 'POST', `/courses/${w.courses.B.id}/tutor/messages`, 200, { payload: { question: 'What does change enablement maximize?', language: 'en' } });
     assert.deepEqual(message.citations.map((citation) => [citation.activityId, 'location' in citation]), [[ids.lessonB, false]]);
   });
+
+  it('AP-REBUILD-01 C1: a header that repeats with the page number is neither quoted nor a match', async () => {
+    const running = 'Introduction to Harbour Lights';
+    const pages = [
+      [`${running} 1`, 'A lantern gallery is the walkway around the lamp where keepers clean the outer glass.'],
+      [`${running} 2`, 'A sounding weight measures the depth of the channel before a vessel enters the harbour.'],
+      [`${running} 3`, 'A signal mast carries the flags that announce the state of the tide to every vessel.'],
+    ];
+    const short = await upload('instructorB', 'B', 'harbour-lights.pdf', pages, 'Harbour lights');
+    await w.approve('B', short);
+    const answers = [
+      await ask('studentB', 'What does the sounding weight measure?', 'en', 'B'),
+      await guide('studentB', { action: 'summarize', activityId: short }, 'B'),
+      await guide('studentB', { action: 'explain', activityId: short }, 'B'),
+      await w.ok<{ citations: Citation[] }>('studentB', 'POST', `/courses/${w.courses.B.id}/tutor/messages`, 200, { payload: { question: 'What does the sounding weight measure?', language: 'en' } }),
+    ];
+    assert.ok(found(answers[0] as Guide, 'A sounding weight measures the depth'));
+    for (const answer of answers) {
+      assert.match(JSON.stringify(answer), /lantern gallery|sounding weight/);
+      assert.doesNotMatch(JSON.stringify(answer), /Introduction to Harbour/);
+    }
+    const header = await ask('studentB', 'What is the introduction to harbour lights?', 'en', 'B');
+    assert.doesNotMatch(JSON.stringify(header.blocks), /Introduction to Harbour/);
+  });
 });

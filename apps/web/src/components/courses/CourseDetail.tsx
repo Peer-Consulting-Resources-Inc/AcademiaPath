@@ -23,6 +23,7 @@ import { CourseArchiveButton, CourseExportButton, menuRowClass, type CourseActio
 import { CourseActionsMenu } from '@/components/courses/CourseActionsMenu';
 import { SyllabusStructure } from '@/components/syllabus/SyllabusStructure';
 import { CourseContentCopy } from '@/components/courses/CourseContentCopy';
+import { CourseStudyRebuild } from '@/components/courses/CourseStudyRebuild';
 import { ProgramTypeBadge } from '@/components/courses/ProgramTypeBadge';
 import { CourseHomeAnnouncements } from '@/components/communications/CourseHomeAnnouncements';
 import { CourseSectionCard } from './CourseSectionCard';
@@ -341,7 +342,7 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
           {t.courses.sections}
         </h2>
         {sections.length === 0 ? (
-          <EmptyState className="mt-4" title={t.courses.noSections} description={t.courses.noSectionsDescription} />
+          <EmptyState className="mt-4" title={t.courses.noSections} description={abilities.edit ? t.courses.noSectionsForTeam : t.courses.noSectionsDescription} />
         ) : (
           <ol className="mt-4 space-y-3">
             {sections.map((section, index) => (
@@ -360,6 +361,11 @@ function CourseDetailContent({ courseId, user, studentView, tab }: { courseId: s
             ))}
           </ol>
         )}
+        {abilities.edit && moduleDocuments.length ? (
+          <div className="mt-4">
+            <CourseStudyRebuild courseId={course.id} onRebuilt={refreshActivities} />
+          </div>
+        ) : null}
         {/* Set up or copy the whole structure: under the sections, which are what the team opens most (AP-UX-01). */}
         {abilities.edit ? (
           <div className="mt-3">

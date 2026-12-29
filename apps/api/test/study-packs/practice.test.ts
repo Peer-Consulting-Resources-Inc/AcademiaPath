@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { applyEdits, StudyPackEditError } from '../../src/study-packs/edits.js';
-import { LEITNER_DAYS, MASTERY_PERCENT, moduleState, reviewCard, scoreAttempt, selectMockQuestions } from '../../src/study-packs/practice.js';
+import { balanceAcronyms, isAcronymQuestion, LEITNER_DAYS, MASTERY_PERCENT, moduleState, reviewCard, scoreAttempt, selectMockQuestions, selectModuleQuestions, testShare, testSize } from '../../src/study-packs/practice.js';
 import { seeded } from '../../src/study-packs/text.js';
 import type { Question, StudyPack } from '../../src/study-packs/types.js';
 
@@ -73,12 +73,45 @@ describe('mock exam selection', () => {
   });
 });
 
+describe('questions about acronyms (AP-REBUILD-01 C1)', () => {
+  const acronym = (index: number) => ({ ...question(`a${index}`, `acr${index}`), kind: 'definition_for_term', prompt: 'SLA' }) as Question;
+  const other = (index: number) => ({ ...question(`o${index}`, `t${index}`), kind: 'definition_for_term', prompt: 'Beacon schedule' }) as Question;
+  const bank = (others: number, acronyms: number) => [...Array.from({ length: others }, (_, index) => other(index)), ...Array.from({ length: acronyms }, (_, index) => acronym(index))];
+
+  it('are at most a third of a test while there are others; a test of acronyms only stays whole', () => {
+    for (const [others, acronyms, count, expected] of [
+      [40, 40, 10, [7, 3]],
+      [4, 20, 10, [4, 2]],
+      [20, 1, 10, [9, 1]],
+      [2, 9, 40, [2, 1]],
+      [1, 9, 10, [1, 9]],
+      [0, 6, 10, [0, 6]],
+      [6, 0, 10, [6, 0]],
+    ] as const) {
+      const share = testShare(count, others, acronyms);
+      assert.deepEqual([share.others, share.acronyms], expected, `${others} others, ${acronyms} acronyms, ${count} asked`);
+      const questions = bank(others, acronyms);
+      assert.equal(testSize(questions, count), share.others + share.acronyms);
+      const mock = selectMockQuestions(questions.map((entry) => ({ question: entry, moduleId: 'm' })), count, seeded('x', 'y'));
+      const practice = selectModuleQuestions(questions, new Map(), seeded('x', 'y'), count);
+      for (const picked of [mock, practice]) assert.deepEqual([picked.filter((id) => id.startsWith('o')).length, picked.filter((id) => id.startsWith('a')).length], expected);
+    }
+  });
+
+  it('keep their share in every part of an ordered list', () => {
+    const balanced = balanceAcronyms(bank(9, 30));
+    assert.equal(balanced.length, 13);
+    for (let size = 3; size <= balanced.length; size += 1) assert.ok(balanced.slice(0, size).filter(isAcronymQuestion).length <= size / 3, String(size));
+    assert.equal(balanceAcronyms(bank(1, 4)).length, 5);
+  });
+});
+
 describe('scoring and mastery', () => {
   const lookup = new Map([
-    ['q1', { question: question('q1', 't1', 2), moduleId: 'm1' }],
-    ['q2', { question: question('q2', 't2', 0), moduleId: 'm1' }],
-    ['q3', { question: question('q3', 't3', 3), moduleId: 'm2' }],
-    ['q4', { question: question('q4', 't4', 1), moduleId: 'm2' }],
+    ['q1', { question: question('q1', 't1', 2), moduleId: 'm1', activityId: 'a' }],
+    ['q2', { question: question('q2', 't2', 0), moduleId: 'm1', activityId: 'a' }],
+    ['q3', { question: question('q3', 't3', 3), moduleId: 'm2', activityId: 'a' }],
+    ['q4', { question: question('q4', 't4', 1), moduleId: 'm2', activityId: 'a' }],
   ]);
 
   it('scores on the server: unanswered questions count as wrong, with a per-module breakdown', () => {
@@ -88,8 +121,8 @@ describe('scoring and mastery', () => {
       total: 4,
       percent: 50,
       modules: [
-        { moduleId: 'm1', correct: 1, total: 2 },
-        { moduleId: 'm2', correct: 1, total: 2 },
+        { activityId: 'a', moduleId: 'm1', correct: 1, total: 2 },
+        { activityId: 'a', moduleId: 'm2', correct: 1, total: 2 },
       ],
     });
   });

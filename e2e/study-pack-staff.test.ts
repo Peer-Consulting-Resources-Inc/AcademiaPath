@@ -86,11 +86,11 @@ describe('study pack staff panel (AP-STUDY-01)', () => {
     await terms.getByRole('button', { name: EN.editor.exclude }).first().click();
     await terms.getByRole('button', { name: EN.editor.include }).first().waitFor();
 
-    // Preview as a student: modules and a quick check without the answer.
+    // Preview as a student: one module, as students see a course module's PDF, and a quick check without the answer.
     await panel.getByText(EN.preview.show).click();
     const preview = page.getByTestId('study-pack-preview');
-    await preview.getByRole('tab').first().waitFor();
-    assert.equal(await preview.getByRole('tab').count(), 4);
+    await preview.getByRole('article').waitFor();
+    assert.equal(await preview.getByRole('tab').count(), 0, 'one module: nothing to choose');
     await preview.getByText(EN.preview.quickCheck).first().waitFor();
     assert.ok(!(await preview.innerText()).includes(EN.editor.correctMark));
 

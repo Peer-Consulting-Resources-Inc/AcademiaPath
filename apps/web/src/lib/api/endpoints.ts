@@ -203,6 +203,7 @@ import type {
   StudyPackAttempt,
   StudyPackAttemptSummary,
   StudyPackBatchResult,
+  StudyPackCourseRebuildResult,
   StudyPackCardState,
   StudyPackCardStateList,
   StudyPackCourseSummary,
@@ -860,8 +861,10 @@ export const api = {
     apiRequest<StudyPackNote>('PUT', `${activity(courseId, activityId)}/study-pack/student/me/notes/${encodeURIComponent(sectionId)}`, { csrfToken, body: { body } }),
   /** AP-STUDY-03: flashcards (Leitner), practice tests and the mock exam; ungraded, the caller's own only. */
   /** AP-STUDY-04: the caller's own summary of each approved study pack of a course (home and course home). */
-  myCourseStudyPacks: (courseId: string, activityId?: string) =>
-    apiRequest<StudyPackCourseSummary>('GET', `/courses/${encodeURIComponent(courseId)}/study-packs/me${activityId ? `?activityId=${encodeURIComponent(activityId)}` : ''}`),
+  myCourseStudyPacks: (courseId: string, activityId?: string, studentView = false) => {
+    const query = new URLSearchParams({ ...(activityId ? { activityId } : {}), ...(studentView ? { view: 'student' } : {}) }).toString();
+    return apiRequest<StudyPackCourseSummary>('GET', `/courses/${encodeURIComponent(courseId)}/study-packs/me${query ? `?${query}` : ''}`);
+  },
   /** AP-PROG-02: the course home and cheat sheet (always the student's view), and the exam facts course editors set. */
   courseHome: (courseId: string) => apiRequest<CourseHome>('GET', `${course(courseId)}/home`),
   cheatSheet: (courseId: string) => apiRequest<CheatSheet>('GET', `${course(courseId)}/cheat-sheet`),
@@ -885,6 +888,9 @@ export const api = {
   },
   runStudyPackBatch: (mode: 'missing' | 'outdated', courseId: string | undefined, csrfToken: string) =>
     apiRequest<StudyPackBatchResult>('POST', '/study-packs/batches', { csrfToken, body: courseId ? { mode, courseId } : { mode } }),
+  /** AP-REBUILD-01 C1: builds the study packs of a whole course again, a few modules per request (`after` = the last `next`). */
+  rebuildCourseStudyPacks: (courseId: string, after: string | null, csrfToken: string) =>
+    apiRequest<StudyPackCourseRebuildResult>('POST', `/courses/${encodeURIComponent(courseId)}/study-packs/rebuild`, { csrfToken, body: after ? { after } : {} }),
   /** AP-STUDY-07B course-team terms and questions (drafts only). */
   addStudyPackTerm: (courseId: string, activityId: string, body: StudyPackTeamTermRequest, csrfToken: string) =>
     apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/study-pack/terms`, { csrfToken, body }),
@@ -919,7 +925,7 @@ export const api = {
   startStudyPackAttempt: (
     courseId: string,
     activityId: string,
-    body: { kind: 'practice'; testId: string; restart?: boolean } | { kind: 'mock'; mode: 'exam' | 'practice'; restart?: boolean },
+    body: { kind: 'practice'; testId: string; restart?: boolean } | { kind: 'practice'; moduleId: string; restart?: boolean } | { kind: 'mock'; mode: 'exam' | 'practice'; restart?: boolean },
     csrfToken: string,
   ) => apiRequest<StudyPackAttempt>('POST', `${activity(courseId, activityId)}/study-pack/student/me/attempts`, { csrfToken, body }),
   listStudyPackAttempts: (courseId: string, activityId: string, kind?: 'practice' | 'mock') =>

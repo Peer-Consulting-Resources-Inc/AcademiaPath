@@ -5,7 +5,7 @@
 import type { courseDocuments } from '../db/schema/index.js';
 import { createSlots, runIsolated, siblingWorker, SlotWaitAborted } from '../workers/isolated.js';
 import { FAILURE_MESSAGES, rulesV1Generator, type StudyPackFailureCode } from './generator.js';
-import type { StudyPack, StudyPackInput } from './types.js';
+import type { CourseTerm, StudyPack, StudyPackInput } from './types.js';
 
 const WORKER_URL = siblingWorker('build-worker', import.meta.url);
 const withSlot = createSlots(2);
@@ -24,10 +24,14 @@ const generator = { generator: rulesV1Generator.id, generatorVersion: rulesV1Gen
 const timeoutMessage = (ms: number) => `Building the study pack took longer than ${Math.max(1, Math.round(ms / 1000))} seconds.`;
 const failed = (code: BuildFailureCode, message: string): BuildOutcome => ({ ok: false, code, message, buildMs: null, ...generator });
 
-/** The builder's input from a stored document: its extracted text and layout hints, seeded by its SHA-256. */
+/**
+ * The builder's input from a stored document: its extracted text and layout hints, seeded by its SHA-256, with the key
+ * terms of the course's other modules (AP-REBUILD-01 C1).
+ */
 export function studyPackInput(
   document: Pick<typeof courseDocuments.$inferSelect, 'fileName' | 'format' | 'segments' | 'structure' | 'sha256'>,
   restoredPages: number[],
+  courseTerms: CourseTerm[] = [],
 ): StudyPackInput {
   return {
     title: document.fileName.replace(/\.[a-z0-9]{2,5}$/i, ''),
@@ -36,6 +40,7 @@ export function studyPackInput(
     structure: document.structure ?? null,
     restoredPages,
     seed: document.sha256,
+    courseTerms,
   };
 }
 

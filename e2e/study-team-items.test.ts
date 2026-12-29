@@ -124,9 +124,8 @@ describe('course-team terms and questions (AP-STUDY-07B)', () => {
     const module1 = await apiGet<{ module: { keyTerms: Array<{ term: string; team: boolean; source: { label: string } | null }>; questions: Array<{ prompt: string; team: boolean }> } }>('student', `${docPath()}/study-pack/student/modules/m1`);
     assert.deepEqual(module1.module.keyTerms.filter((term) => term.team).map((term) => [term.term, term.source?.label]), [['Night ledger', 'Page 2']]);
     assert.deepEqual(module1.module.questions.filter((question) => question.team).map((question) => question.prompt), ['Where does the keeper write the events of the night shift?']);
-    // A practice test of module 1 starts with the team's question (team questions come first), marked for the student.
-    const page = await open('student', `${docPath()}/study/practice`, 'es');
-    await page.getByTestId('practice-test').first().getByRole('button', { name: new RegExp(`^${es.practice.start}`) }).click();
+    // Practice starts with the team's question (team questions come first), marked for the student.
+    const page = await open('student', `${docPath()}/study/practice?module=m1`, 'es');
     const legend = page.locator('legend').filter({ hasText: 'Where does the keeper write the events of the night shift?' });
     await legend.waitFor({ timeout: 15_000 });
     assert.match(await legend.innerText(), new RegExp(es.team.badge));

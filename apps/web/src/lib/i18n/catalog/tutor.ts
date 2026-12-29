@@ -3,20 +3,20 @@
  * come from the API in the same language (fixed templates), and quoted course material is never translated.
  */
 const en = {
-  heading: 'Guided tutor',
+  heading: 'Study assistant',
   badge: 'Guided study assistant — rule-based, no generative AI',
-  note: 'This tutor answers only from this course’s published lessons and documents, quoting them exactly, and labels any general study tip. It follows fixed rules: no language model or external service is used, and nothing you type is stored.',
-  loading: 'Loading tutor…',
-  unavailable: 'The tutor is not available to you in this course.',
+  note: 'The study assistant answers only from this course’s published lessons and documents, quoting them exactly, and labels any general study tip. It follows fixed rules: no language model or external service is used, and nothing you type is stored.',
+  loading: 'Loading the study assistant…',
+  unavailable: 'The study assistant is not available to you in this course.',
   contextHeading: 'Study context',
   lesson: 'Lesson to focus on',
   wholeCourse: 'Whole course',
   lessonHint: 'Explanations, examples and practice questions use this lesson.',
   openLesson: 'Open lesson',
-  lessonUnavailable: 'That lesson is not available to you, so the tutor is using the whole course.',
-  conversation: 'Conversation with the guided tutor',
+  lessonUnavailable: 'That lesson is not available to you, so the study assistant is using the whole course.',
+  conversation: 'Conversation with the study assistant',
   you: 'You',
-  tutor: 'Tutor',
+  tutor: 'Study assistant',
   actions: {
     explain: 'Explain this lesson',
     again: 'Explain it another way',
@@ -37,7 +37,7 @@ const en = {
   questionHint: (n: number) => `Up to ${n} characters. Questions are not stored. Do not include personal information.`,
   ask: 'Ask',
   empty: 'Enter a question.',
-  thinking: 'The tutor is preparing a response…',
+  thinking: 'The study assistant is preparing a response…',
   notFound: 'Not found in the course material',
   sources: 'Course material used',
   sourceLink: (n: number) => `Source ${n}`,
@@ -51,27 +51,27 @@ const en = {
   yourAnswer: 'your answer',
   correctAnswer: 'correct answer',
   restart: 'Start over',
-  askAboutLesson: 'Ask the guided tutor about this lesson',
-  askAboutDocument: 'Ask the guided tutor about this document',
+  askAboutLesson: 'Ask the study assistant about this lesson',
+  askAboutDocument: 'Ask the study assistant about this document',
 };
 
 export type TutorMessages = typeof en;
 
 const es: TutorMessages = {
-  heading: 'Tutor guiado',
+  heading: 'Asistente de estudio',
   badge: 'Asistente de estudio guiado — basado en reglas, sin IA generativa',
-  note: 'Este tutor responde solo con las lecciones y documentos publicados de este curso, citándolos tal cual, e identifica cualquier consejo de estudio general. Sigue reglas fijas: no usa un modelo de lenguaje ni servicios externos, y no guarda nada de lo que escribes.',
-  loading: 'Cargando tutor…',
-  unavailable: 'El tutor no está disponible para ti en este curso.',
+  note: 'El asistente de estudio responde solo con las lecciones y documentos publicados de este curso, citándolos tal cual, e identifica cualquier consejo de estudio general. Sigue reglas fijas: no usa un modelo de lenguaje ni servicios externos, y no guarda nada de lo que escribes.',
+  loading: 'Cargando el asistente de estudio…',
+  unavailable: 'El asistente de estudio no está disponible para ti en este curso.',
   contextHeading: 'Contexto de estudio',
   lesson: 'Lección en la que enfocarte',
   wholeCourse: 'Todo el curso',
   lessonHint: 'Las explicaciones, ejemplos y preguntas de práctica usan esta lección.',
   openLesson: 'Abrir lección',
-  lessonUnavailable: 'Esa lección no está disponible para ti, así que el tutor usa todo el curso.',
-  conversation: 'Conversación con el tutor guiado',
+  lessonUnavailable: 'Esa lección no está disponible para ti, así que el asistente de estudio usa todo el curso.',
+  conversation: 'Conversación con el asistente de estudio',
   you: 'Tú',
-  tutor: 'Tutor',
+  tutor: 'Asistente de estudio',
   actions: {
     explain: 'Explícame esta lección',
     again: 'Explícalo de otra forma',
@@ -92,7 +92,7 @@ const es: TutorMessages = {
   questionHint: (n: number) => `Hasta ${n} caracteres. Las preguntas no se guardan. No incluyas datos personales.`,
   ask: 'Preguntar',
   empty: 'Escribe una pregunta.',
-  thinking: 'El tutor está preparando una respuesta…',
+  thinking: 'El asistente de estudio está preparando una respuesta…',
   notFound: 'No se encontró en el material del curso',
   sources: 'Material del curso utilizado',
   sourceLink: (n: number) => `Fuente ${n}`,
@@ -106,8 +106,8 @@ const es: TutorMessages = {
   yourAnswer: 'tu respuesta',
   correctAnswer: 'respuesta correcta',
   restart: 'Empezar de nuevo',
-  askAboutLesson: 'Preguntar al tutor guiado sobre esta lección',
-  askAboutDocument: 'Preguntar al tutor guiado sobre este documento',
+  askAboutLesson: 'Preguntar al asistente de estudio sobre esta lección',
+  askAboutDocument: 'Preguntar al asistente de estudio sobre este documento',
 };
 
 export const tutor = { en, es };

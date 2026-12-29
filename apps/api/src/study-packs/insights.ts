@@ -17,6 +17,12 @@ export type ModuleSummary = {
   readCount: number;
   sectionCount: number;
   bestPracticePercent: number | null;
+  /** AP-REBUILD-01 C1: what is left to read, the next section and how many questions can be practised. */
+  remainingMinutes: number;
+  nextSection: { id: string; title: string | null } | null;
+  questionCount: number;
+  /** How many of them one practice asks. */
+  practiceQuestionCount: number;
 };
 
 /**
@@ -29,6 +35,9 @@ export function readerSummary(
 ) {
   const modules: ModuleSummary[] = index.modules.map((module) => {
     const best = input.best.get(module.id) ?? null;
+    const unread = module.outline.filter((section) => !input.read.has(section.id));
+    // Where the reader left off, while that section is not marked read; else the first unread section.
+    const next = unread.find((section) => section.id === input.lastSectionId) ?? unread[0];
     return {
       id: module.id,
       number: module.number,
@@ -38,6 +47,11 @@ export function readerSummary(
       readCount: module.sections.filter((id) => input.read.has(id)).length,
       sectionCount: module.sections.length,
       bestPracticePercent: best,
+      // Each section's minutes are rounded up, so their sum can exceed the module's.
+      remainingMinutes: Math.min(module.readingMinutes, unread.reduce((sum, section) => sum + section.readingMinutes, 0)),
+      nextSection: next ? { id: next.id, title: next.title } : null,
+      questionCount: module.questionCount,
+      practiceQuestionCount: module.practiceQuestionCount,
     };
   });
   const cards = [...index.cards.keys()];

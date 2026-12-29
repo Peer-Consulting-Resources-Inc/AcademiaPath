@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { useStudentView } from '@/components/layout/studentPreview';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
+import { percentOf } from './courseModules';
 import type { Activity, Course, CurrentUser, StudyPackProgress, StudyPackStudentOutline } from '@/lib/api/types';
 
 export type StudyTab = 'read' | 'flashcards' | 'practice' | 'exam';
@@ -24,6 +25,12 @@ export const studyHref = (courseId: string, activityId: string, tab: StudyTab = 
 export function useStudyHref(): typeof studyHref {
   const studentView = useStudentView();
   return (courseId, activityId, tab, query = '') => studyHref(courseId, activityId, tab, studentView ? `${query}${query ? '&' : '?'}view=student` : query);
+}
+
+/** AP-REBUILD-01 C1: a study page of the course (its content, practice or exam), in the same view. */
+export function useCourseStudyHref(): (courseId: string, page: 'content' | 'practice' | 'exam') => string {
+  const studentView = useStudentView();
+  return (courseId, page) => `/courses/${courseId}/${page}${studentView ? '?view=student' : ''}`;
 }
 
 /** The document a study pack belongs to, in the same view. */
@@ -43,7 +50,7 @@ export function SectionsBar({ read, total, percent }: { read: number; total: num
         aria-valuemax={100}
         aria-valuenow={percent}
         aria-valuetext={`${r.sectionsRead(read, total)} (${r.percentRead(percent)})`}
-        className="h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-slate-100 ring-1 ring-slate-200/70 ring-inset"
+        className="h-2 w-full max-w-56 overflow-hidden rounded-full bg-slate-100 ring-1 ring-slate-200/70 ring-inset"
       >
         <div className={`h-full rounded-full ${percent === 100 ? 'bg-emerald-600' : 'bg-brand-600'}`} style={{ width: `${percent}%` }} />
       </div>
@@ -52,61 +59,75 @@ export function SectionsBar({ read, total, percent }: { read: number; total: num
   );
 }
 
+/** How much a module offers besides reading: a page without anything on it has no tab (AP-REBUILD-01 C1). */
+export const studyCounts = (outline: StudyPackStudentOutline) => ({
+  flashcards: outline.modules.reduce((sum, module) => sum + module.flashcardCount, 0),
+  practice: outline.modules.reduce((sum, module) => sum + module.practiceQuestionCount, 0),
+  // The mock exam draws on the whole course; a module without questions of its own does not offer it.
+  exam: outline.modules.some((module) => module.questionCount > 0) ? outline.mockExam.questionCount : 0,
+});
+
 /**
- * The study pack's white floating top bar: back to the document, the title and reading progress, page actions, and the
- * Read · Flashcards · Practice · Mock exam tabs. On phones the actions and tabs wrap below the title.
+ * The study pack's white top bar: back to the course content, the module and its reading progress, page actions, and the
+ * Read · Flashcards · Practice · Mock exam tabs (only those with something on them). It stays in sight from tablets up;
+ * on phones it scrolls away, so the text has the whole screen.
  */
 export function StudyTopBar({
   courseId,
   activityId,
-  title,
+  outline,
   read,
-  total,
   current,
+  back,
   actions,
 }: {
   courseId: string;
   activityId: string;
-  title: string;
+  outline: StudyPackStudentOutline;
   read: number;
-  total: number;
   current: StudyTab;
+  /** Where the arrow leads; the course content by default. */
+  back?: { href: string; label: string };
   actions?: ReactNode;
 }) {
   const studyHref = useStudyHref();
-  const documentHref = useDocumentHref(courseId, activityId);
+  const contentHref = useCourseStudyHref()(courseId, 'content');
   const { t } = useLocale();
-  const r = t.studyPacks.reader;
-  const percent = total ? Math.round((read / total) * 100) : 0;
-  const tabs: StudyTab[] = ['read', 'flashcards', 'practice', 'exam'];
+  const total = outline.modules.reduce((sum, module) => sum + module.sections.length, 0);
+  const counts = studyCounts(outline);
+  const tabs = (['read', 'flashcards', 'practice', 'exam'] as const).filter((tab) => tab === 'read' || tab === current || counts[tab] > 0);
   return (
-    <div className="sticky top-[5.5rem] z-30 space-y-2 rounded-2xl bg-white/95 px-3 py-2 shadow-lg ring-1 ring-slate-200 backdrop-blur" data-testid="reader-top-bar">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Link href={documentHref} className={buttonClasses({ variant: 'ghost', size: 'sm', className: 'shrink-0' })}>
+    <div className="z-30 space-y-2 rounded-2xl bg-white/95 px-3 py-2.5 shadow-lg ring-1 ring-slate-200 backdrop-blur sm:sticky sm:top-[5.5rem] sm:px-4" data-testid="reader-top-bar">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Link href={back?.href ?? contentHref} className={buttonClasses({ variant: 'ghost', size: 'sm', className: 'shrink-0' })} data-testid="reader-back">
           <span aria-hidden="true">←</span>
-          <span className="sr-only sm:not-sr-only sm:ml-1">{r.backToDocument}</span>
+          <span className="sr-only sm:not-sr-only">{back?.label ?? t.studyPacks.reader.courseContent}</span>
         </Link>
         <div className="min-w-0 flex-1 basis-40">
-          <p className="truncate text-sm font-semibold text-slate-900">{title}</p>
-          <SectionsBar read={read} total={total} percent={percent} />
+          <p lang={outline.language} className="truncate text-sm font-semibold text-slate-900">
+            {outline.modules[0]?.title}
+          </p>
+          <SectionsBar read={read} total={total} percent={percentOf(read, total)} />
         </div>
-        {actions ? <div className="flex w-full justify-end gap-2 sm:w-auto">{actions}</div> : null}
+        {actions ? <div className="flex w-full flex-wrap justify-end gap-2 sm:w-auto">{actions}</div> : null}
       </div>
-      <nav aria-label={t.studyPacks.tabs.label}>
-        <ul className="flex flex-wrap gap-1">
-          {tabs.map((tab) => (
-            <li key={tab}>
-              <Link
-                href={studyHref(courseId, activityId, tab)}
-                aria-current={tab === current ? 'page' : undefined}
-                className={`block rounded-full px-3 py-1 text-sm whitespace-nowrap ${tab === current ? 'bg-brand-600 font-semibold text-white' : 'text-slate-700 hover:bg-slate-100'}`}
-              >
-                {t.studyPacks.tabs[tab]}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      {tabs.length > 1 ? (
+        <nav aria-label={t.studyPacks.tabs.label}>
+          <ul className="flex flex-wrap gap-1">
+            {tabs.map((tab) => (
+              <li key={tab}>
+                <Link
+                  href={studyHref(courseId, activityId, tab)}
+                  aria-current={tab === current ? 'page' : undefined}
+                  className={`block rounded-full px-3.5 py-1.5 text-sm whitespace-nowrap ${tab === current ? 'bg-brand-600 font-semibold text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+                >
+                  {t.studyPacks.tabs[tab]}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ) : null}
     </div>
   );
 }
@@ -198,10 +219,9 @@ function Frame({
   }
   const { base } = state;
   if (embedded) return <>{render(base, refreshProgress)}</>;
-  const total = base.outline.modules.reduce((sum, module) => sum + module.sections.length, 0);
   return (
     <div className="space-y-6">
-      <StudyTopBar courseId={courseId} activityId={activityId} title={base.activity.title} read={base.progress.readSectionIds.length} total={total} current={current} />
+      <StudyTopBar courseId={courseId} activityId={activityId} outline={base.outline} read={base.progress.readSectionIds.length} current={current} />
       {render(base, refreshProgress)}
     </div>
   );

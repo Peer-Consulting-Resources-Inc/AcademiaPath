@@ -18,6 +18,7 @@ import { canAsCourseRole, canInCourse, getCourseAccess, type CourseAccess } from
 import { getAuth } from '../auth/hooks.js';
 import { sessionViews, type SessionViewer } from '../calendar/sessions.js';
 import { cheatSheet, confusedPairs, isFinalTitle, mockExamFacts, tackleAdvice, type ExamFactValues } from '../course-home/exam-prep.js';
+import { studyHome } from '../course-home/study.js';
 import type { Database } from '../db/client.js';
 import { activities, calendarEvents, calendarEventUnits, courseExamFacts, resourceFolders, sections } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
@@ -68,8 +69,8 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
   async function examFactsOf(reader: Reader, courseId: string, packs: readonly CoursePack[]) {
     const mock = mockExamFacts(packs);
     if (mock) {
-      const { activityId, title, ...values } = mock;
-      return { ...values, source: 'mock_exam' as const, mockExam: { activityId, title } };
+      const { activityId, title, modules, ...values } = mock;
+      return { ...values, source: 'mock_exam' as const, mockExam: { activityId, title, modules } };
     }
     const [row] = await reader.select().from(courseExamFacts).where(eq(courseExamFacts.courseId, courseId));
     if (!row) return null;
@@ -100,16 +101,15 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
           .from(sections)
           .where(and(eq(sections.courseId, courseId), eq(sections.isVisible, true)))
           .orderBy(asc(sections.position), asc(sections.id));
-        const activityRows = (
+        const readable = (
           await tx
             .select({ activity: activities })
             .from(activities)
             .innerJoin(sections, eq(sections.id, activities.sectionId))
             .where(and(eq(sections.courseId, courseId), eq(sections.isVisible, true), studentReadable))
             .orderBy(asc(sections.position), asc(sections.id), asc(activities.position), asc(activities.id))
-        )
-          .map((row) => row.activity)
-          .filter((row) => !locked.has(row.sectionId));
+        ).map((row) => row.activity);
+        const activityRows = readable.filter((row) => !locked.has(row.sectionId));
         const usedFolders = new Set(activityRows.map((row) => row.folderId));
         const folderRows = (
           await tx
@@ -130,8 +130,13 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
           .orderBy(asc(calendarEvents.sessionNumber), asc(calendarEvents.startsAt), asc(calendarEvents.id));
         const sessions = await sessionViews(tx, [...new Map([...(next ? [next] : []), ...recorded].map((row) => [row.id, row])).values()], () => viewer);
 
+        // AP-REBUILD-01 C1: students never see a section without content (a locked one with content stays, with its lock).
+        const recordedUnits = recorded.length ? await tx.selectDistinct({ sectionId: calendarEventUnits.sectionId }).from(calendarEventUnits).where(inArray(calendarEventUnits.eventId, recorded.map((row) => row.id))) : [];
+        const withContent = new Set([...readable.map((row) => row.sectionId), ...recordedUnits.map((row) => row.sectionId)]);
+
         const packs = await studentPacks(tx, access, locked);
-        const summaries = new Map((await packSummaries(tx, access.userId, packs, now)).map((item) => [item.activityId, item]));
+        const packViews = await packSummaries(tx, access.userId, packs, now);
+        const summaries = new Map(packViews.map(({ summary }) => [summary.activityId, summary]));
         const certification = programType === 'certification';
 
         // The next assignment due that the student has not submitted (quizzes have no due date).
@@ -152,7 +157,7 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
           progress: progress ? courseProgressView(courseId, progress) : null,
           nextClass: next ? calendarEventView(next, course, sessions.get(next.id) ?? null) : null,
           nextDue: due ?? null,
-          sections: sectionRows.map((section) => {
+          sections: sectionRows.filter((section) => withContent.has(section.id)).map((section) => {
             const own = mine.get(section.id);
             const isLocked = locked.has(section.id);
             const pack = packs.find((entry) => entry.sectionId === section.id);
@@ -180,6 +185,7 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
           closingActivityIds: activityRows
             .filter((row) => (row.type === 'quiz' || row.type === 'assignment') && (isFinalTitle(row.approvedTitle ?? '') || isFinalTitle(sectionTitles.get(row.sectionId) ?? '')))
             .map((row) => row.id),
+          study: studyHome(packs, packViews),
           examFacts: certification ? await examFactsOf(tx, courseId, packs) : null,
           tackle: certification ? tackleAdvice(packs) : [],
           confusedPairs: certification ? confusedPairs(packs) : [],

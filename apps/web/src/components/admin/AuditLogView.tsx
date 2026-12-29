@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { addDays, DEFAULT_TIME_ZONE, formatInZone, todayIn } from '@/components/communications/communicationDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { RequireAuth } from '@/components/session/RequireAuth';
 import { useSession } from '@/components/session/SessionProvider';
@@ -17,11 +16,11 @@ import { isApiError } from '@/lib/api/client';
 import { api, loadAll } from '@/lib/api/endpoints';
 import type { AuditAction, AuditLogEntry, AuditLogEntryDetail, AuditLogFilters, AuditLogPage, Course, UserSummary } from '@/lib/api/types';
 import { auditGroupOf, type AuditGroup } from '@/lib/i18n/catalog/auditLog';
+import { addDays, formatInZone, institutionZone, todayIn } from '@/lib/timeZone';
 
 const PAGE_SIZE = 25;
 const GROUPS: readonly AuditGroup[] = ['accounts', 'academics', 'content', 'assessment', 'communication', 'audit'];
 /** Times and days in the institution time zone (the API counts days there too). */
-const ZONE = DEFAULT_TIME_ZONE;
 
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; page: AuditLogPage };
 type Detail = { status: 'loading'; entry: AuditLogEntry } | { status: 'error'; entry: AuditLogEntry; message: string } | { status: 'ready'; entry: AuditLogEntryDetail };
@@ -39,7 +38,7 @@ function Content() {
   const { t, locale } = useLocale();
   const a = t.auditLog;
   const { handleUnauthorized } = useSession();
-  const today = todayIn(ZONE);
+  const today = todayIn(institutionZone());
   const [filters, setFilters] = useState<AuditLogFilters>({ from: addDays(today, -6), to: today });
   const [cursors, setCursors] = useState<Array<string | null>>([null]);
   const [pageIndex, setPageIndex] = useState(0);
@@ -117,9 +116,9 @@ function Content() {
 
   const actionLabel = (action: string) => a.actionLabels[action as AuditAction] ?? action;
   const entityLabel = (type: string) => a.entityTypes[type] ?? type;
-  const when = (iso: string) => formatInZone(iso, ZONE, locale);
+  const when = (iso: string) => formatInZone(iso, institutionZone(), locale);
   /** Compact, with seconds, for the table (its header names the time zone). */
-  const short = useMemo(() => new Intl.DateTimeFormat(locale === 'es' ? 'es-PE' : 'en-US', { timeZone: ZONE, dateStyle: 'medium', timeStyle: 'medium' }), [locale]);
+  const short = useMemo(() => new Intl.DateTimeFormat(locale === 'es' ? 'es-PE' : 'en-US', { timeZone: institutionZone(), dateStyle: 'medium', timeStyle: 'medium' }), [locale]);
 
   const openDetail = async (entry: AuditLogEntry) => {
     setDetail({ status: 'loading', entry });
@@ -175,7 +174,7 @@ function Content() {
       <Card className="space-y-4">
         <h2 className="text-base font-semibold text-slate-900">{a.filters}</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <TextField id="audit-from" label={a.from} type="date" required value={filters.from} hint={a.rangeHint} onChange={(event) => event.target.value && apply({ ...filters, from: event.target.value })} />
+          <TextField id="audit-from" label={a.from} type="date" required value={filters.from} hint={a.rangeHint(institutionZone())} onChange={(event) => event.target.value && apply({ ...filters, from: event.target.value })} />
           <TextField id="audit-to" label={a.to} type="date" required value={filters.to} onChange={(event) => event.target.value && apply({ ...filters, to: event.target.value })} />
           <SelectField
             id="audit-course"
@@ -249,7 +248,7 @@ function Content() {
             <caption className="sr-only">{a.results}</caption>
             <thead className={tableClasses.head}>
               <tr>
-                <th scope="col" className={tableClasses.th}>{a.timeIn(ZONE)}</th>
+                <th scope="col" className={tableClasses.th}>{a.timeIn(institutionZone())}</th>
                 <th scope="col" className={tableClasses.th}>{a.actor}</th>
                 <th scope="col" className={tableClasses.th}>{a.action}</th>
                 <th scope="col" className={tableClasses.th}>{a.entity}</th>
