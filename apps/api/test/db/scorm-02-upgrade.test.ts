@@ -46,7 +46,7 @@ describe('AP-SCORM-02 upgrade from 0058 (PostgreSQL)', { skip: testServerUrl ? f
   });
 
   it('adds empty tables, leaves SCORM off and changes no existing row', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 62);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 63);
     assert.deepEqual(await existing(), earlier);
     for (const table of ['scorm_settings', 'scorm_packages', 'scorm_package_files', 'scorm_attempts', 'scorm_attempt_items', 'scorm_launches']) assert.deepEqual(await raw(`SELECT * FROM ${table}`), [], table);
     assert.deepEqual(await raw('SELECT scorm_attempt_id FROM grades'), [{ scorm_attempt_id: null }]);

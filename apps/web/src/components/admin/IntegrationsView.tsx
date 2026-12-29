@@ -593,7 +593,9 @@ function TeamsCard({ onChanged }: { onChanged: () => void }) {
               <dt className="font-medium text-slate-800">{g.connectedAt}</dt>
               <dd className="text-slate-700">{data!.connectedAt ? formatInZone(data!.connectedAt, DEFAULT_TIME_ZONE, locale) : ''}</dd>
               <dt className="font-medium text-slate-800">{g.recordings}</dt>
-              <dd className="text-slate-700">{data!.recordings ? g.recordingsOn : g.recordingsOff}</dd>
+              <dd className="text-slate-700" data-teams-recordings-access>
+                {!data!.recordings ? g.recordingsOff : data!.recordingFiles ? g.recordingsOn : g.recordingsNoFiles}
+              </dd>
               {data!.tenantId ? (
                 <>
                   <dt className="font-medium text-slate-800">{g.tenant}</dt>

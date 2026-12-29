@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.69.0
+  version: 0.70.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -9382,17 +9382,52 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/calendar/events/{eventId}/recordings/{recordingId}/playback:
+    get:
+      operationId: getSessionRecordingPlayback
+      summary: What the recording's player page plays
+      description: |
+        AP-MEET-08. For a recording imported from Microsoft Teams, whoever may see it (otherwise `404`; an unpublished
+        one exists only for staff) receives a fresh short-lived pre-authenticated SharePoint address of its video file
+        in the host account's OneDrive. The browser loads the video from there: none passes through AcademiaPath. The
+        address is never stored, logged or cached (`Cache-Control: no-store`); the player asks again when it expires.
+        The file is looked for in OneDrive's special recordings folder, then in folders with a known name, then in the
+        whole drive, and recognised by its start, end and length (the class title only breaks ties); its id is kept, so
+        later calls go straight to it. When it cannot be identified for sure, `url` is null. Any other recording is
+        refused with `409 RECORDING_NOT_PLAYABLE`: it opens at its own `url`.
+      tags: [Calendar, Integrations]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/RecordingId"
+      responses:
+        "200":
+          description: The address to play, or that there is none.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionRecordingPlayback"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/calendar/events/{eventId}/recordings/{recordingId}/open:
     get:
       operationId: openSessionRecording
       summary: Open a class recording (browser navigation)
       description: |
-        AP-MEET-03. Whoever may see the session's recordings (otherwise `404`) is redirected: a recording imported from
-        Microsoft Teams to the short-lived pre-authenticated address Microsoft gives for it (the content request's
-        redirect, else its file in the organizer's OneDrive "Recordings" folder when exactly one video file there
-        starts with the class title and was created within an hour after the recording ended); any other recording to
-        its own link. No video passes through AcademiaPath. When a Teams recording cannot be resolved, the redirect goes
-        to `/courses/{courseId}/recordings?recording=unavailable` (staff can paste a share link instead).
+        AP-MEET-03/08. Whoever may see the recording (otherwise `404`) is redirected: a recording imported from
+        Microsoft Teams to its player page `/courses/{courseId}/recordings/{recordingId}`, any other to its own link.
       tags: [Calendar, Integrations]
       security:
         - sessionCookie: []
@@ -9401,7 +9436,7 @@ paths:
         - $ref: "#/components/parameters/RecordingId"
       responses:
         "302":
-          description: Redirect to the recording (or back to the Class recordings page when it cannot be resolved).
+          description: Redirect to the recording.
           headers:
             Location:
               schema:
@@ -9416,7 +9451,7 @@ paths:
       summary: Change a recording's title and link
       description: |
         AP-MEET-01. Same permission as adding (cancelled sessions included). Does not notify again. Audited
-        (`recording.updated`). AP-MEET-03: a Teams recording sent back with its link as shown keeps opening through
+        (`recording.updated`). AP-MEET-03: a Teams recording sent back with its link as shown keeps playing inside
         AcademiaPath; any other https link (a share link) replaces it.
       tags: [Calendar]
       security:
@@ -20022,7 +20057,7 @@ components:
       enum: [not_configured, disconnected, connected, reconnect_needed]
     MicrosoftTeamsIntegration:
       type: object
-      required: [status, accountEmail, connectedAt, recordings, tenantId, redirectUris, meetingOptions]
+      required: [status, accountEmail, connectedAt, recordings, recordingFiles, tenantId, redirectUris, meetingOptions]
       additionalProperties: false
       properties:
         status:
@@ -20035,6 +20070,9 @@ components:
         recordings:
           type: boolean
           description: Meeting recordings can be listed (OnlineMeetingRecording.Read.All was granted).
+        recordingFiles:
+          type: boolean
+          description: AP-MEET-08. The recordings can also be played (Files.Read was granted).
         tenantId:
           type: [string, "null"]
         redirectUris:
@@ -20465,10 +20503,9 @@ components:
       type: object
       description: |
         AP-MEET-01. A link to a class recording hosted elsewhere (AcademiaPath stores no video and calls no
-        external service). `host` is the link's host name, for display. AP-MEET-03: a recording imported from a
-        Microsoft Teams meeting has `url` `/api/v1/calendar/events/{eventId}/recordings/{recordingId}/open` (relative to
-        the web origin; the browser is sent on to Microsoft) and `host` `teams.microsoft.com`, until staff paste a share
-        link instead.
+        external service). `host` is the link's host name, for display. AP-MEET-08: a recording imported from a
+        Microsoft Teams meeting has the `url` of its player page, `/courses/{courseId}/recordings/{recordingId}`
+        (relative to the web origin), and `host` `teams.microsoft.com`, until staff paste a share link instead.
       required: [id, eventId, title, url, host, position, visibleToStudents, createdAt, updatedAt]
       additionalProperties: false
       properties:
@@ -20499,6 +20536,36 @@ components:
         updatedAt:
           type: string
           format: date-time
+    SessionRecordingPlayback:
+      type: object
+      description: AP-MEET-08. What the player page of a Microsoft Teams recording plays.
+      required: [url, failure]
+      additionalProperties: false
+      properties:
+        url:
+          type: [string, "null"]
+          description: |
+            A pre-authenticated https address on `*.sharepoint.com` that works for a short time and answers byte ranges.
+            Null when the recording cannot be played.
+        failure:
+          type: [string, "null"]
+          description: |
+            Why there is no address, for staff only (always null for students). `account_not_connected`: the Microsoft
+            account that hosted the class is no longer connected. `recording_gone`: Microsoft no longer has the
+            recording. `files_not_granted`: the account's files may not be read (Files.Read). `folder_not_found`: its
+            OneDrive has no recordings folder and no video. `no_match`: no file fits the recording's
+            times. `ambiguous`: it is not certain which file it is. `download_refused`: the file is known, but Microsoft gave no address. `microsoft_error`:
+            Microsoft did not answer as expected.
+          enum:
+            - account_not_connected
+            - recording_gone
+            - files_not_granted
+            - folder_not_found
+            - no_match
+            - ambiguous
+            - download_refused
+            - microsoft_error
+            - null
     SessionRecordingInput:
       type: object
       required: [title, url]

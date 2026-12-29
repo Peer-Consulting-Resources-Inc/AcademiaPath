@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { contentAbilities } from '@/components/content/contentDisplay';
 import { useLocale } from '@/components/i18n/LocaleProvider';
@@ -33,8 +32,6 @@ function CourseRecordingsPage({ courseId, user }: { courseId: string; user: Curr
   const r = t.communications.recordings;
   const c = t.communications.calendar;
   const { handleUnauthorized } = useSession();
-  // AP-MEET-03: the API sent the browser back because a Teams recording could not be opened.
-  const unavailable = useSearchParams().get('recording') === 'unavailable';
   const [state, setState] = useState<Load>({ status: 'loading' });
   const load = useCallback(async () => {
     try {
@@ -49,6 +46,11 @@ function CourseRecordingsPage({ courseId, user }: { courseId: string; user: Curr
   useEffect(() => {
     void load();
   }, [load]);
+  const ready = state.status === 'ready';
+  // "Back to the class" from a recording's page: its card only exists now.
+  useEffect(() => {
+    if (ready && window.location.hash.startsWith('#recordings-session-')) document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+  }, [ready]);
 
   if (state.status === 'loading') {
     return (
@@ -71,11 +73,6 @@ function CourseRecordingsPage({ courseId, user }: { courseId: string; user: Curr
         breadcrumbs={[{ label: t.nav.myCourses, href: '/courses' }, { label: course.title, href: `/courses/${courseId}` }, { label: r.title }]}
       />
       <LiveClassTabs courseId={courseId} />
-      {unavailable ? (
-        <div data-recording-unavailable>
-          <Alert tone="error">{abilities.manageCommunications ? r.unavailableStaff : r.unavailable}</Alert>
-        </div>
-      ) : null}
       {abilities.manageCommunications ? (
         <Alert tone="info">
           <span className="block">{r.staffIntro}</span>
@@ -100,7 +97,7 @@ function CourseRecordingsPage({ courseId, user }: { courseId: string; user: Curr
                   <Badge tone="neutral">{c.session.modes[session.deliveryMode]}</Badge>
                   {session.status !== 'published' ? <EventStatusBadge status={session.status} /> : null}
                 </div>
-                <h2 id={`recordings-session-${session.eventId}`} className={`font-semibold break-words text-slate-900 ${session.status === 'cancelled' ? 'line-through' : ''}`}>
+                <h2 id={`recordings-session-${session.eventId}`} className={`scroll-mt-24 font-semibold break-words text-slate-900 ${session.status === 'cancelled' ? 'line-through' : ''}`}>
                   {session.title}
                 </h2>
                 <p className="text-sm text-slate-600" data-recordings-when>

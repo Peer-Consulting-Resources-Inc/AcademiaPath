@@ -134,7 +134,7 @@ const en = {
         'Recordings of this Google Meet are added automatically after the session ends (checked when anyone opens the session or its recordings, for 14 days). Students can open them only if the organizer account’s Google Drive sharing allows it.',
       // AP-MEET-03: recordings of a Microsoft Teams meeting created by AcademiaPath.
       teamsRecordingsHelp:
-        'Recordings of this Microsoft Teams meeting are added automatically after the session ends (checked when anyone opens the session or its recordings, for 14 days). They open with a short-lived link from Microsoft; if one cannot be opened, edit it and paste its share link instead.',
+        'Recordings of this Microsoft Teams meeting are added automatically after the session ends (checked when anyone opens the session or its recordings, for 14 days). They play inside AcademiaPath; if one cannot be played, open it to see why, or edit it and paste its share link instead.',
       teamsCheckedNone: 'No new recordings yet. Microsoft can take a while to prepare the file after the meeting ends.',
       checkRecordings: 'Check for recordings now',
       checkingRecordings: 'Checking…',
@@ -254,16 +254,41 @@ const en = {
   // AP-MEET-01: the course's Class recordings page.
   recordings: {
     title: 'Class recordings',
-    intro: 'Recordings of this course’s teaching sessions, in session order. Links open the video where it is hosted, in a new tab.',
+    intro: 'Recordings of this course’s teaching sessions, in session order. Microsoft Teams recordings play here; other links open the video where it is hosted, in a new tab.',
     staffIntro: 'Add, edit, remove or reorder recordings from each session in the course calendar.',
     openCalendar: 'Open the course calendar',
     loading: 'Loading the recordings…',
     none: 'There are no class recordings yet.',
     units: 'Units',
     noUnits: 'No units',
-    // AP-MEET-03: a Microsoft Teams recording could not be opened (sent back here from the API).
-    unavailable: 'This Microsoft Teams recording could not be opened from AcademiaPath. Ask your instructor for a share link.',
-    unavailableStaff: 'This Microsoft Teams recording could not be opened from AcademiaPath. Edit it in the course calendar and paste its share link from Microsoft Stream or OneDrive.',
+    // AP-MEET-08: the player page of a Microsoft Teams recording.
+    player: {
+      loading: 'Loading the recording…',
+      renewing: 'Reconnecting to the video…',
+      resumed: (time: string) => `Continuing from ${time}, where you stopped on this device.`,
+      restart: 'Start from the beginning',
+      speed: 'Playback speed',
+      previous: 'Previous recording',
+      next: 'Next recording',
+      others: 'Other recordings',
+      back: 'Back to the class',
+      unavailable: 'This recording isn’t available yet',
+      unavailableHelp: 'Try again later. If it stays like this, ask your instructor.',
+      tryAgain: 'Try again',
+      staffReason: 'Reason (only staff see this)',
+      staffHelp: 'Until it is solved, you can edit the recording in the course calendar and paste its share link from OneDrive.',
+      failures: {
+        account_not_connected: 'The Microsoft account that hosted this class is not connected to AcademiaPath. Connect it again.',
+        recording_gone: 'Microsoft no longer has this recording. It may have expired or been deleted.',
+        files_not_granted: 'The Microsoft account that hosted this class did not allow AcademiaPath to read its files (Files.Read). To fix it, choose “Connect again” on the Microsoft Teams card (Administration › Integrations, or My meeting account for a teacher’s own account) and accept that permission.',
+        folder_not_found: 'The OneDrive of the account that hosted this class has no recordings folder and no videos. Microsoft may still be processing the recording, or somebody else recorded the class.',
+        no_match: 'No video in the OneDrive of the account that hosted this class matches the times of this recording. Microsoft may still be processing it, or somebody else recorded the class.',
+        ambiguous: 'It is not certain which video in OneDrive is this recording: several fit its times, or one fits two recordings. None is shown.',
+        download_refused: 'The video was found, but Microsoft did not allow it to be played. Check that the organization allows downloads from OneDrive.',
+        microsoft_error: 'Microsoft did not answer as expected. Try again in a few minutes.',
+        browser: 'Microsoft gave the video, but this browser could not play it. Try another browser or network.',
+      },
+    },
   },
 };
 
@@ -398,7 +423,7 @@ const es: CommunicationMessages = {
       meetRecordingsHelp:
         'Las grabaciones de este Google Meet se agregan automáticamente cuando termina la sesión (se revisan cuando alguien abre la sesión o sus grabaciones, durante 14 días). Los estudiantes solo pueden abrirlas si el uso compartido de Google Drive de la cuenta organizadora lo permite.',
       teamsRecordingsHelp:
-        'Las grabaciones de esta reunión de Microsoft Teams se agregan automáticamente cuando termina la sesión (se revisan cuando alguien abre la sesión o sus grabaciones, durante 14 días). Se abren con un enlace temporal de Microsoft; si alguna no se puede abrir, edítala y pega su enlace para compartir.',
+        'Las grabaciones de esta reunión de Microsoft Teams se agregan automáticamente cuando termina la sesión (se revisan cuando alguien abre la sesión o sus grabaciones, durante 14 días). Se ven dentro de AcademiaPath; si alguna no se puede ver, ábrela para saber por qué, o edítala y pega su enlace para compartir.',
       teamsCheckedNone: 'Todavía no hay grabaciones nuevas. Microsoft puede tardar un poco en preparar el archivo después de la reunión.',
       checkRecordings: 'Buscar grabaciones ahora',
       checkingRecordings: 'Buscando…',
@@ -514,15 +539,40 @@ const es: CommunicationMessages = {
   },
   recordings: {
     title: 'Grabaciones de clase',
-    intro: 'Las grabaciones de las sesiones de clase de este curso, en orden de sesión. Los enlaces abren el video donde está alojado, en una pestaña nueva.',
+    intro: 'Las grabaciones de las sesiones de clase de este curso, en orden de sesión. Las de Microsoft Teams se ven aquí mismo; los demás enlaces abren el video donde está alojado, en una pestaña nueva.',
     staffIntro: 'Agrega, edita, quita o reordena las grabaciones desde cada sesión en el calendario del curso.',
     openCalendar: 'Abrir el calendario del curso',
     loading: 'Cargando las grabaciones…',
     none: 'Todavía no hay grabaciones de clase.',
     units: 'Unidades',
     noUnits: 'Sin unidades',
-    unavailable: 'Esta grabación de Microsoft Teams no se pudo abrir desde AcademiaPath. Pide a tu docente un enlace para compartir.',
-    unavailableStaff: 'Esta grabación de Microsoft Teams no se pudo abrir desde AcademiaPath. Edítala en el calendario del curso y pega su enlace para compartir de Microsoft Stream u OneDrive.',
+    player: {
+      loading: 'Cargando la grabación…',
+      renewing: 'Reconectando con el video…',
+      resumed: (time: string) => `Continúa desde ${time}, donde te quedaste en este dispositivo.`,
+      restart: 'Empezar desde el principio',
+      speed: 'Velocidad de reproducción',
+      previous: 'Grabación anterior',
+      next: 'Grabación siguiente',
+      others: 'Otras grabaciones',
+      back: 'Volver a la clase',
+      unavailable: 'Esta grabación aún no está disponible',
+      unavailableHelp: 'Vuelve a intentarlo más tarde. Si sigue igual, pregunta a tu docente.',
+      tryAgain: 'Reintentar',
+      staffReason: 'Motivo (solo lo ve el personal)',
+      staffHelp: 'Mientras se resuelve, puedes editar la grabación en el calendario del curso y pegar su enlace para compartir de OneDrive.',
+      failures: {
+        account_not_connected: 'La cuenta de Microsoft que organizó esta clase no está conectada a AcademiaPath. Vuelve a conectarla.',
+        recording_gone: 'Microsoft ya no tiene esta grabación. Puede haber vencido o haberse eliminado.',
+        files_not_granted: 'La cuenta de Microsoft que organizó esta clase no permitió que AcademiaPath lea sus archivos (Files.Read). Para solucionarlo, elige «Volver a conectar» en la tarjeta de Microsoft Teams (Administración › Integraciones, o Mi cuenta de reuniones si es la cuenta propia de un docente) y acepta ese permiso.',
+        folder_not_found: 'El OneDrive de la cuenta que organizó esta clase no tiene carpeta de grabaciones ni videos. Es posible que Microsoft aún esté procesando la grabación o que otra persona haya grabado la clase.',
+        no_match: 'Ningún video del OneDrive de la cuenta que organizó esta clase coincide con las horas de esta grabación. Es posible que Microsoft aún la esté procesando o que otra persona haya grabado la clase.',
+        ambiguous: 'No es seguro qué video de OneDrive es esta grabación: varios coinciden con sus horas, o uno coincide con dos grabaciones. No se muestra ninguno.',
+        download_refused: 'Se encontró el video, pero Microsoft no permitió reproducirlo. Comprueba que la organización permita descargas desde OneDrive.',
+        microsoft_error: 'Microsoft no respondió como se esperaba. Inténtalo de nuevo en unos minutos.',
+        browser: 'Microsoft entregó el video, pero este navegador no pudo reproducirlo. Prueba con otro navegador u otra red.',
+      },
+    },
   },
 };
 

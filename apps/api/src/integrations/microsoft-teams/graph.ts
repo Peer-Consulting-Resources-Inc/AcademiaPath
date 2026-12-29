@@ -6,9 +6,10 @@
  *   rotate). There is no endpoint that revokes one refresh token: disconnecting deletes it here.
  * - Microsoft Graph v1.0, as the connected account (delegated): its own id and address (User.Read, when the ID token
  *   lacks them, and to check the connection), onlineMeetings create, update and delete
- *   (OnlineMeetings.ReadWrite), the meeting's recordings (OnlineMeetingRecording.Read.All) and, to find a recording's
- *   file when its content does not redirect, the account's OneDrive "Recordings" folder (Files.Read). Recording content
- *   is never downloaded: only the short-lived pre-authenticated address Microsoft redirects to is read.
+ *   (OnlineMeetings.ReadWrite), the meeting's recordings (OnlineMeetingRecording.Read.All) and the recording's file in
+ *   the account's OneDrive (Files.Read): Teams keeps it there, and a recording's own content request is documented to
+ *   answer with the video itself, not with an address. Recording content is never downloaded: only the short-lived
+ *   pre-authenticated address Microsoft redirects a file's content request to is read.
  *
  * Every answer is validated before use. Errors never carry tokens or response bodies: only a kind, the HTTP status and
  * Microsoft's error code.
@@ -302,57 +303,79 @@ export async function listMeetingRecordings(config: MicrosoftTeamsConfig, token:
   return pages(config, token, `${meetingPath(config, meetingId)}/recordings`, readRecording);
 }
 
-/** One recording's details (its times), or null when it no longer exists. */
-export async function getMeetingRecording(config: MicrosoftTeamsConfig, token: string, meetingId: string, recordingId: string): Promise<TeamsRecording | null> {
-  const { status, body } = await call(config, `${meetingPath(config, meetingId)}/recordings/${encodeURIComponent(recordingId)}`, { headers: bearer(token) });
-  if (status === 404) return null;
-  if (status !== 200) graphFailure(status, body);
-  return readRecording(body);
-}
+/** Where OneDrive for Business and SharePoint serve files from: the only hosts the browser may load a recording from. */
+const isMediaHost = (host: string) => /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.sharepoint\.com$/.test(host);
+/** `url`: the short-lived pre-authenticated address; null when Microsoft gave none that can be used (`status`: what it answered). */
+export type ContentLink = { url: string | null; status: number };
 
 /**
- * Where Microsoft redirects a content request (a short-lived pre-authenticated https address), without following it and
- * without reading any content: an answer that is not a redirect is closed unread. Null when there is no redirect.
+ * Where Microsoft redirects a content request (a short-lived pre-authenticated https address on SharePoint), without
+ * following it and without reading any content: an answer that is not a redirect is closed unread.
  */
-async function redirectOf(config: MicrosoftTeamsConfig, token: string, url: string): Promise<string | null> {
+async function redirectOf(config: MicrosoftTeamsConfig, token: string, url: string): Promise<ContentLink> {
   const response = await send(config, url, { headers: bearer(token), redirect: 'manual' });
   const location = response.headers.get('location');
   await response.body?.cancel().catch(() => undefined);
-  if (response.status === 401) throw new MicrosoftRequestError('unauthorized', 401);
-  if (![301, 302, 303, 307, 308].includes(response.status) || !location) return null;
+  const { status } = response;
+  if (status === 401) throw new MicrosoftRequestError('unauthorized', 401);
+  if (![301, 302, 303, 307, 308].includes(status) || !location) return { url: null, status };
   try {
     const target = new URL(location);
-    return target.protocol === 'https:' && target.href.length <= 8192 ? target.href : null;
+    return { url: target.protocol === 'https:' && isMediaHost(target.hostname) && !target.port && target.href.length <= 8192 ? target.href : null, status };
   } catch {
-    return null;
+    return { url: null, status };
   }
 }
 
-/** A recording's content as a pre-authenticated address, when Graph redirects its content request. */
-export const recordingRedirect = (config: MicrosoftTeamsConfig, token: string, meetingId: string, recordingId: string) =>
-  redirectOf(config, token, `${meetingPath(config, meetingId)}/recordings/${encodeURIComponent(recordingId)}/content`);
-
-export type DriveFile = { id: string; name: string; createdAt: Date; video: boolean };
-
-/** The video files in the account's OneDrive "Recordings" folder (none when the folder does not exist). */
-export async function listRecordingFiles(config: MicrosoftTeamsConfig, token: string): Promise<DriveFile[]> {
-  const url = `${config.endpoints.graph}/me/drive/root:/Recordings:/children?$select=id,name,file,createdDateTime&$top=200`;
+/**
+ * A recording's content request: documented to answer 200 with the video; a redirect is used if Microsoft gives one. The
+ * file in OneDrive is what counts, so a content request that fails or takes too long only gives no link (`status` 0).
+ */
+export async function recordingContentLink(config: MicrosoftTeamsConfig, token: string, meetingId: string, recordingId: string): Promise<ContentLink> {
   try {
-    return await pages(config, token, url, (item) => {
-      if (!isObject(item)) return null;
-      const id = text(item.id, /^[!-~]{1,512}$/);
-      const name = typeof item.name === 'string' && item.name.length <= 400 ? item.name : null;
-      const createdAt = date(item.createdDateTime);
-      const mime = isObject(item.file) && typeof item.file.mimeType === 'string' ? item.file.mimeType : '';
-      if (!id || !name || !createdAt) return null;
-      return { id, name, createdAt, video: mime.startsWith('video/') || /\.mp4$/i.test(name) };
-    });
+    return await redirectOf(config, token, `${meetingPath(config, meetingId)}/recordings/${encodeURIComponent(recordingId)}/content`);
   } catch (error) {
-    if (error instanceof MicrosoftRequestError && error.kind === 'not_found') return [];
+    if (error instanceof MicrosoftRequestError && error.kind !== 'unauthorized') return { url: null, status: 0 };
     throw error;
   }
 }
 
 /** A OneDrive file's content as a pre-authenticated address (driveItem content answers with a redirect). */
-export const driveItemRedirect = (config: MicrosoftTeamsConfig, token: string, itemId: string) =>
+export const driveItemLink = (config: MicrosoftTeamsConfig, token: string, itemId: string) =>
   redirectOf(config, token, `${config.endpoints.graph}/me/drive/items/${encodeURIComponent(itemId)}/content`);
+
+/** `durationMs`: the length of the video, when OneDrive knows it. */
+export type DriveFile = { id: string; name: string; createdAt: Date; video: boolean; durationMs: number | null };
+/** Where to look for recordings: OneDrive's special folder (any language), a folder by name, or the whole drive. */
+export type FileSource = { special: 'recordings' } | { folder: string } | { search: string };
+export type FileListing = { found: true; files: DriveFile[] } | { found: false; status: number };
+
+const FILE_FIELDS = '$select=id,name,file,video,createdDateTime&$top=200';
+
+/** The files of one place in the account's OneDrive (Files.Read); `found: false` when it does not exist or is refused. */
+export async function listDriveFiles(config: MicrosoftTeamsConfig, token: string, source: FileSource): Promise<FileListing> {
+  const drive = `${config.endpoints.graph}/me/drive`;
+  const url =
+    'special' in source
+      ? `${drive}/special/${source.special}/children?${FILE_FIELDS}`
+      : 'folder' in source
+        ? `${drive}/root:/${encodeURIComponent(source.folder)}:/children?${FILE_FIELDS}`
+        : `${drive}/root/search(q='${encodeURIComponent(source.search)}')?${FILE_FIELDS}`;
+  try {
+    const files = await pages(config, token, url, (item): DriveFile | null => {
+      if (!isObject(item)) return null;
+      const id = text(item.id, /^[!-~]{1,512}$/);
+      const name = typeof item.name === 'string' && item.name.length <= 400 ? item.name : null;
+      const createdAt = date(item.createdDateTime);
+      if (!id || !name || !createdAt) return null;
+      const mime = isObject(item.file) && typeof item.file.mimeType === 'string' ? item.file.mimeType : '';
+      const duration = isObject(item.video) && typeof item.video.duration === 'number' && item.video.duration > 0 ? item.video.duration : null;
+      return { id, name, createdAt, video: isObject(item.video) || mime.startsWith('video/') || /\.mp4$/i.test(name), durationMs: duration };
+    });
+    return { found: true, files };
+  } catch (error) {
+    // A missing folder is 404, or 403 when Microsoft would have to create it; the caller tells the two apart from the rest.
+    if (error instanceof MicrosoftRequestError && (error.status === 404 || error.status === 403 || error.status === 400)) return { found: false, status: error.status };
+    throw error;
+  }
+}

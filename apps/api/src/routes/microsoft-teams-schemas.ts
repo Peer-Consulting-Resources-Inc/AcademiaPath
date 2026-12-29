@@ -18,13 +18,14 @@ export const teamsCheckSchema = { type: 'object', required: ['result'], addition
 /** Administrators: the connection as it stands (never a token). */
 export const teamsIntegrationSchema = {
   type: 'object',
-  required: ['status', 'accountEmail', 'connectedAt', 'recordings', 'tenantId', 'redirectUris', 'meetingOptions'],
+  required: ['status', 'accountEmail', 'connectedAt', 'recordings', 'recordingFiles', 'tenantId', 'redirectUris', 'meetingOptions'],
   additionalProperties: false,
   properties: {
     status: teamsStatus,
     accountEmail: { type: ['string', 'null'] },
     connectedAt: { type: ['string', 'null'], format: 'date-time' },
     recordings: { type: 'boolean' },
+    recordingFiles: { type: 'boolean' },
     tenantId: { type: ['string', 'null'] },
     redirectUris: { type: 'array', items: { type: 'string' } },
     meetingOptions: teamsMeetingOptionsSchema,

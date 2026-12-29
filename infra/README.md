@@ -525,8 +525,8 @@ as before), Microsoft Teams, Zoom or another platform (both: staff paste the mee
 uses one organizer account connected by an administrator (OAuth 2.0 with PKCE on the Microsoft identity platform; the
 administrator signs in on Microsoft's page only). AcademiaPath then creates a Teams meeting through Microsoft Graph for
 each live online class, keeps its title and times in step, deletes it when the class is cancelled, and lists its
-recordings for course members (opened with Microsoft's short-lived pre-authenticated link; no video passes through
-Cloud Run). Existing classes keep the platform they were created with. Without the three settings below Teams shows
+recordings for course members, who watch them inside the course (AP-MEET-08: the browser loads the video from the host
+account's OneDrive with Microsoft's short-lived pre-authenticated link; no video passes through Cloud Run). Existing classes keep the platform they were created with. Without the three settings below Teams shows
 "Not set up" and nothing is called. No Google Cloud resource or cost is added.
 
 ### Setup checklist (technical lead)
@@ -571,8 +571,21 @@ administrator of the institution's Microsoft 365 tenant.
 9. **Choose the platform:** Live class platform › Microsoft Teams › Save (only possible while connected). Test with a
    live online class: its join button opens Teams; after a recorded meeting, anyone opens the class (or staff press
    "Check for recordings now") and the recording appears for course members (after staff publish it, if Integrations ›
-   Class recordings says so). If a recording cannot be opened from AcademiaPath,
-   staff edit it and paste its share link.
+   Class recordings says so). If a recording cannot be played, its page tells staff why (students only read that it is
+   not available yet), and staff can paste its share link meanwhile:
+
+   | Reason (log: `failed`) | What to do |
+   | ---------------------- | ---------- |
+   | `account_not_connected` | Connect the Microsoft account that hosted the class again. |
+   | `files_not_granted` | "Connect again" on the Microsoft Teams card and accept `Files.Read`, with admin consent (step 4). The card says so too. |
+   | `folder_not_found`, `no_match` | Microsoft may still be processing the video, or somebody else recorded the class (the file is then in their OneDrive). |
+   | `ambiguous` | Several videos fit the recording's times, or one fits two recordings: delete or move the extra copy. |
+   | `download_refused` | The tenant blocks downloads from OneDrive (SharePoint admin center › Policies › Access control). |
+   | `recording_gone` | The recording expired or was deleted at Microsoft. |
+
+   **Before 1 April 2027:** Microsoft retires pre-authenticated download links for OneDrive and SharePoint on that date
+   ([announcement](https://devblogs.microsoft.com/microsoft365dev/pre-authenticated-tempauth-urls-are-retiring-move-to-microsoft-entra-id-tokens-before-april-1-2027/)).
+   The player depends on them, so it needs another way to get the video by then.
 
 10. **Lobby, presenters and recording (AP-MEET-06, AP-REBUILD-01):** on the same card an administrator chooses who skips
     the lobby (everyone by default), who can present (the organizer by default) and "Record automatically" (on by

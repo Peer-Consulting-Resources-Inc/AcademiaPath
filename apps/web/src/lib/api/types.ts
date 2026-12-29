@@ -196,6 +196,7 @@ export type SessionRecordingInput = Schemas['SessionRecordingInput'];
 export type SessionRecordingList = Schemas['SessionRecordingList'];
 export type CourseRecordings = Schemas['CourseRecordings'];
 export type SessionRecordingCheck = Schemas['SessionRecordingCheck'];
+export type SessionRecordingPlayback = Schemas['SessionRecordingPlayback'];
 export type GoogleMeetStatus = Schemas['GoogleMeetStatus'];
 export type GoogleMeetIntegration = Schemas['GoogleMeetIntegration'];
 export type GoogleMeetAvailability = Schemas['GoogleMeetAvailability'];

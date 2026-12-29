@@ -11,6 +11,7 @@ import { after, before, describe, it } from 'node:test';
 import { expectProblem, expectStatus, type Person } from '../helpers/authz.js';
 import { testServerUrl } from '../helpers/database.js';
 import { SCOPE_SETTINGS } from '../helpers/fake-google.js';
+import { MEDIA_ORIGIN } from '../helpers/fake-microsoft.js';
 import { connectGoogle, connectTeams, liveClass, teamsWorld, visitAs, type TeamsWorld } from '../helpers/microsoft-teams.js';
 
 const MINUTE = 60_000;
@@ -19,6 +20,7 @@ const VISIBILITY = '/integrations/live-class-recordings';
 const MEET = '/integrations/google-meet/meeting-options';
 type Recording = { id: string; title: string; url: string; visibleToStudents: boolean };
 type EventView = { id: string; endsAt: string; session: { joinUrl: string; recordings: Recording[]; hostEmail: string | null } };
+const playback = (eventId: string, recordingId: string) => `/calendar/events/${eventId}/recordings/${recordingId}/playback`;
 type Applied = { updated: number; failed: Array<{ eventId: string; reason: string }>; next: string | null };
 
 describe('Class recordings and automatic recording (AP-REBUILD-01)', { skip: testServerUrl ? false : 'TEST_DATABASE_URL not set' }, () => {
@@ -42,7 +44,7 @@ describe('Class recordings and automatic recording (AP-REBUILD-01)', { skip: tes
     const view = await teamsClass(10);
     const meeting = [...w.ms.meetings.values()].find((entry) => entry.joinWebUrl === view.session.joinUrl)!;
     const end = new Date(view.endsAt);
-    w.ms.addRecording(meeting.id, { createdAt: new Date(end.getTime() - 50 * MINUTE), endAt: end, content: 'redirect' });
+    w.ms.addRecording(meeting.id, { createdAt: new Date(end.getTime() - 50 * MINUTE), endAt: end });
     w.clock.set(new Date(end.getTime() + 10 * MINUTE));
     return view.id;
   };
@@ -82,10 +84,9 @@ describe('Class recordings and automatic recording (AP-REBUILD-01)', { skip: tes
     const [recording] = (await event('student', id)).session.recordings;
     assert.equal(recording!.visibleToStudents, true);
     assert.equal(await told(recording!.id), 2, 'the two students of the course');
-    const opened = await visitAs(w, 'student', recording!.url);
-    assert.equal(opened.statusCode, 302);
-    assert.equal(opened.body, '', 'a short-lived link; the video never passes through the API');
-    for (const who of ['studentB', 'outsider'] as const) expectStatus(await visitAs(w, who, recording!.url), 404);
+    assert.equal(recording!.url, `/courses/${w.courses.A.id}/recordings/${recording!.id}`, 'it plays inside AcademiaPath');
+    assert.ok((await w.ok<{ url: string }>('student', 'GET', playback(id, recording!.id), 200)).url.startsWith(`${MEDIA_ORIGIN}/`), 'a short-lived link; the video never passes through the API');
+    for (const who of ['studentB', 'outsider'] as const) expectStatus(await w.call(who, 'GET', playback(id, recording!.id)), 404);
   });
 
   it('after staff publish: students neither see, open nor hear of it until then; hiding it again withdraws it', async () => {
@@ -102,8 +103,9 @@ describe('Class recordings and automatic recording (AP-REBUILD-01)', { skip: tes
     assert.equal(recording!.visibleToStudents, false);
     const listed = async (who: Person) => JSON.stringify(await w.ok(who, 'GET', `/courses/${w.courses.A.id}/recordings`, 200)).includes(recording!.id);
     assert.deepEqual([await listed('student'), await listed('instructor'), await told(recording!.id)], [false, true, 0]);
-    expectStatus(await visitAs(w, 'student', recording!.url), 404);
-    assert.equal((await visitAs(w, 'assistant', recording!.url)).statusCode, 302, 'staff open it as always');
+    expectStatus(await w.call('student', 'GET', playback(id, recording!.id)), 404);
+    expectStatus(await visitAs(w, 'student', `/api/v1/calendar/events/${id}/recordings/${recording!.id}/open`), 404);
+    expectStatus(await w.call('assistant', 'GET', playback(id, recording!.id)), 200);
     assert.deepEqual((await w.ok<{ items: unknown[] }>('student', 'GET', `/calendar/events/${id}/recordings`, 200)).items, []);
 
     const path = `/calendar/events/${id}/recordings/${recording!.id}/visibility`;
@@ -113,7 +115,7 @@ describe('Class recordings and automatic recording (AP-REBUILD-01)', { skip: tes
     expectProblem(await w.call('instructor', 'PUT', path, { payload, csrf: null }), 403, 'CSRF_TOKEN_INVALID');
     for (let i = 0; i < 2; i += 1) assert.equal((await w.ok<Recording>('instructor', 'PUT', path, 200, { payload })).visibleToStudents, true);
     assert.deepEqual([await listed('student'), await told(recording!.id), (await event('student', id)).session.recordings.length], [true, 2, 1]);
-    assert.equal((await visitAs(w, 'student', recording!.url)).statusCode, 302);
+    expectStatus(await w.call('student', 'GET', playback(id, recording!.id)), 200);
     await w.ok('instructor', 'PUT', path, 200, { payload: { visibleToStudents: false } });
     assert.deepEqual([await listed('student'), await told(recording!.id)], [false, 0]);
     assert.deepEqual([(await audits('recording.published')).length, (await audits('recording.hidden')).length], [1, 1]);

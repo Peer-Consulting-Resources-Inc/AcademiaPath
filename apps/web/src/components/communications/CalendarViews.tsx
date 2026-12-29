@@ -36,7 +36,7 @@ import {
   todayIn,
   wallTimeToInstant,
 } from './communicationDisplay';
-import { isGoogleMeet, isTeamsMeeting, joinPhase, linkHost, opensThroughApp, startsSoon } from './joinWindow';
+import { isGoogleMeet, isTeamsMeeting, joinPhase, linkHost, playsInApp, startsSoon } from './joinWindow';
 import { LiveClassTabs } from '@/components/layout/CourseTabs';
 
 type Load<T> = { status: 'loading' } | { status: 'not-found' } | { status: 'error'; message: string } | { status: 'ready'; data: T };
@@ -218,12 +218,14 @@ function useNow(): Date {
   return now;
 }
 
-/** AP-MEET-01: a session's recordings (links hosted elsewhere), opened in a new tab; the API decides which are shown. */
+/**
+ * AP-MEET-01: a session's recordings; the API decides which are shown. Links hosted elsewhere open in a new tab;
+ * AP-MEET-08: a Teams recording opens its player page here.
+ */
 export function RecordingLinks({ recordings }: { recordings: SessionRecording[] }) {
   const { t } = useLocale();
   const s = t.communications.calendar.session;
-  // AP-MEET-03: a Teams recording opens through AcademiaPath (its link is the API's address).
-  const shown = recordings.filter((recording) => recording.url.startsWith('https://') || opensThroughApp(recording.url));
+  const shown = recordings.filter((recording) => recording.url.startsWith('https://') || playsInApp(recording.url));
   if (shown.length === 0) return null;
   return (
     <div data-session-recordings={shown.length}>
@@ -231,13 +233,21 @@ export function RecordingLinks({ recordings }: { recordings: SessionRecording[] 
       <ul className="mt-1 space-y-1">
         {shown.map((recording) => (
           <li key={recording.id} className="break-words" data-recording={recording.title}>
-            <a href={recording.url} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline-offset-2 hover:underline">
-              {recording.title}
-              <span className="sr-only"> {s.newTab}</span>
-            </a>{' '}
-            <span className="text-slate-500" data-recording-host>
-              ({recording.host || linkHost(recording.url)})
-            </span>{' '}
+            {playsInApp(recording.url) ? (
+              <Link href={recording.url} className="text-brand-700 underline-offset-2 hover:underline">
+                {recording.title}
+              </Link>
+            ) : (
+              <>
+                <a href={recording.url} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline-offset-2 hover:underline">
+                  {recording.title}
+                  <span className="sr-only"> {s.newTab}</span>
+                </a>{' '}
+                <span className="text-slate-500" data-recording-host>
+                  ({recording.host || linkHost(recording.url)})
+                </span>
+              </>
+            )}{' '}
             {/* AP-REBUILD-01: only staff receive a recording that waits to be published. */}
             {recording.visibleToStudents ? null : <Badge tone="warning">{s.recordingHidden}</Badge>}
           </li>
@@ -924,8 +934,8 @@ function RecordingForm({
   const submit = async (formEvent: FormEvent<HTMLFormElement>) => {
     formEvent.preventDefault();
     const body = { title: title.trim(), url: url.trim() };
-    // AP-MEET-03: a Teams recording's own address may be kept as it is (it keeps opening through AcademiaPath).
-    const keptInApp = Boolean(initial && opensThroughApp(initial.url) && body.url === initial.url);
+    // AP-MEET-03: a Teams recording's own address may be kept as it is (it keeps playing here).
+    const keptInApp = Boolean(initial && playsInApp(initial.url) && body.url === initial.url);
     const next = { title: body.title.length === 0 || body.title.length > 200, url: !keptInApp && (!/^https:\/\/\S+$/i.test(body.url) || body.url.length > 2000) };
     setInvalid(next);
     if (next.title || next.url) return;

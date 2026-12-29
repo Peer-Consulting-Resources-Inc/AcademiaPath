@@ -177,6 +177,11 @@ export const sessionRecordings = pgTable(
      * share link instead, that link is used.
      */
     teamsRecordingId: text('teams_recording_id'),
+    /**
+     * AP-MEET-08: the recording's video file in the host account's OneDrive (Graph driveItem id), kept once it was
+     * identified: later openings go straight to it and survive renames and moves. Never shown.
+     */
+    teamsDriveItemId: text('teams_drive_item_id'),
     /** AP-REBUILD-01: false only for an imported recording that waits for staff to publish it (students do not see it). */
     visibleToStudents: boolean('visible_to_students').notNull().default(true),
     ...timestamps(),
@@ -186,6 +191,7 @@ export const sessionRecordings = pgTable(
     uniqueIndex('session_recordings_source_unique').on(t.sourceName).where(sql`${t.sourceName} IS NOT NULL`),
     uniqueIndex('session_recordings_teams_unique').on(t.eventId, t.teamsRecordingId).where(sql`${t.teamsRecordingId} IS NOT NULL`),
     check('session_recordings_teams_check', sql`${t.teamsRecordingId} IS NULL OR (${t.teamsRecordingId} ~ '^[!-~]+$' AND char_length(${t.teamsRecordingId}) <= 1024 AND ${t.sourceName} IS NULL)`),
+    check('session_recordings_teams_file_check', sql`${t.teamsDriveItemId} IS NULL OR (${t.teamsRecordingId} IS NOT NULL AND ${t.teamsDriveItemId} ~ '^[!-~]+$' AND char_length(${t.teamsDriveItemId}) <= 512)`),
     check('session_recordings_source_check', sql`${t.sourceName} IS NULL OR ${t.sourceName} ~ '^conferenceRecords/[A-Za-z0-9_-]{1,128}/recordings/[A-Za-z0-9_-]{1,128}$'`),
     index('session_recordings_course_idx').on(t.courseId),
     foreignKey({ name: 'session_recordings_event_fk', columns: [t.eventId, t.courseId], foreignColumns: [calendarEvents.id, calendarEvents.courseId] }).onDelete('cascade'),
