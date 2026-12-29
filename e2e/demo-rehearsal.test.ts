@@ -496,8 +496,18 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
         title: `Guía de mapas del servicio ${TAG}`,
         mime: 'application/pdf',
         data: makePdf([
-          ['Un mapa del servicio muestra cada acción del cliente y el trabajo interno que la sostiene.', 'La línea de visibilidad separa lo que el cliente ve del trabajo interno.', 'Los equipos usan el mapa para encontrar puntos de falla antes de que afecten al cliente.'],
-          ['Un buen mapa nombra la evidencia que el cliente ve en cada paso.', 'Cada paso del recorrido tiene un responsable y un resultado medible.'],
+          [
+            'Un mapa del servicio es un diagrama que muestra las acciones del cliente y el trabajo interno que las sostiene.',
+            'La línea de visibilidad es un límite que separa lo que el cliente ve del trabajo interno.',
+            'Un punto de contacto es un momento en que el cliente interactúa con la organización.',
+            'Los equipos usan el mapa para encontrar puntos de falla antes de que afecten al cliente.',
+          ],
+          [
+            'Un punto de falla es un lugar del recorrido donde el servicio puede salir mal para el cliente.',
+            'La evidencia física es un conjunto de objetos que el cliente ve o toca durante el servicio.',
+            'Un proceso de apoyo es una actividad interna que el cliente no ve y que sostiene el servicio.',
+            'Cada paso del recorrido tiene un responsable y un resultado medible.',
+          ],
         ]),
       },
       {
@@ -534,7 +544,7 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       assert.equal(await material.locator('[id^="segment-"]').count(), 0, 'no extracted text');
       await close(material);
     });
-    await step('UC5. the guided tutor answers by quoting the published document', async () => {
+    await step('UC5. the study assistant answers by quoting the published document', async () => {
       const t = ES.tutor;
       const page = await open('student', `/courses/${ids.course}/activities/${ids.docx}`);
       await page.getByTestId('document-file').waitFor();
@@ -576,7 +586,8 @@ describe('demo rehearsal: the university demo script, use cases 1–7, in Spanis
       await page.getByTestId('reader-section').waitFor();
       await shot(page, 'uc5-study-reader');
       await follow(page, () => page.getByRole('navigation', { name: sp.tabs.label }).getByRole('link', { name: sp.tabs.exam }).click(), /\/study\/exam$/);
-      await page.getByTestId('mock-exam').waitFor();
+      // One PDF so far: the exam names its module.
+      await page.getByTestId('mock-exam').getByText(/^\d+ preguntas de «[^»]+» · /).waitFor();
       assert.deepEqual(await leaks(page, 'es'), []);
       await follow(page, () => page.locator('[data-top-bar]').getByRole('link', { name: ES.nav.home, exact: true }).click(), /\/dashboard$/);
       const next = page.getByTestId('whats-next');

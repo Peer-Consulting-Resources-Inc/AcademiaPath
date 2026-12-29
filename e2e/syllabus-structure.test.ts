@@ -90,9 +90,20 @@ describe('course structure from a syllabus (AP-SETUP-01)', () => {
     await page.context().close();
   });
 
-  it('student: sees the new sections with their topics, never the action', async () => {
-    const page = await open('student', `/courses/${course.courseId}`);
-    await page.getByText('Module 1: Presenting Results').waitFor();
+  it('student: sees a new section with its topics once it has content, never an empty one nor the action (AP-REBUILD-01 C1)', async () => {
+    const title = 'Module 1: Presenting Results';
+    let page = await open('student', `/courses/${course.courseId}`);
+    await page.getByRole('heading', { level: 1 }).waitFor();
+    assert.equal(await page.getByText(title).count(), 0, 'an empty section is not shown');
+    await page.context().close();
+
+    const section = (await apiGet<{ items: Section[] }>('admin', `/courses/${course.courseId}/sections`)).items.find((entry) => entry.title === title)!;
+    const activity = await apiWrite<{ id: string }>('instructor', 'POST', `/courses/${course.courseId}/sections/${section.id}/activities`, { type: 'page', title: 'First reading', body: 'A chart shows the result.' });
+    await apiWrite('instructor', 'POST', `/courses/${course.courseId}/activities/${activity.id}/publish`, {});
+    page = await open('student', `/courses/${course.courseId}`);
+    await page.getByText(title).first().waitFor();
+    assert.ok((await page.locator('main').innerText()).includes(section.summary!.split('\n')[0]!), 'its topics');
+    assert.equal(await page.getByText('Module 3: Exam').count(), 0);
     assert.equal(await page.getByRole('button', { name: EN.open }).count(), 0);
     assert.equal(await page.locator('[data-syllabus-structure]').count(), 0);
     await page.context().close();

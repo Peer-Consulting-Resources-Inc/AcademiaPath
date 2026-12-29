@@ -50,27 +50,31 @@ export function StudyPackPreview({ courseId, activityId, version, revision, upda
   }, [courseId, activityId, moduleId, version, revision, updatedAt]);
 
   if (outline.status !== 'ready') return <p className="text-sm text-slate-600">{outline.status === 'loading' ? p.loading : p.error}</p>;
+  const tabs = outline.value.modules.length > 1;
   return (
     <div className="space-y-3" data-testid="study-pack-preview">
       <p className="text-xs text-slate-500">{p.intro}</p>
-      <div role="tablist" aria-label={t.studyPacks.heading} className="flex flex-wrap gap-2">
-        {outline.value.modules.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            role="tab"
-            aria-selected={entry.id === moduleId}
-            onClick={() => setModuleId(entry.id)}
-            className={`rounded-full border px-3 py-1 text-sm ${entry.id === moduleId ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 text-slate-700'}`}
-          >
-            {p.module} {entry.number}
-          </button>
-        ))}
-      </div>
+      {/* A module PDF is one module for students: nothing to choose, and its number in the course is not known here. */}
+      {tabs ? (
+        <div role="tablist" aria-label={t.studyPacks.heading} className="flex flex-wrap gap-2">
+          {outline.value.modules.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              role="tab"
+              aria-selected={entry.id === moduleId}
+              onClick={() => setModuleId(entry.id)}
+              className={`rounded-full border px-3 py-1 text-sm ${entry.id === moduleId ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 text-slate-700'}`}
+            >
+              {p.module} {entry.number}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {module.status !== 'ready' ? (
         <p className="text-sm text-slate-600">{module.status === 'loading' ? p.loading : p.error}</p>
       ) : (
-        <article role="tabpanel" className="space-y-4 rounded-lg bg-slate-50 p-4">
+        <article role={tabs ? 'tabpanel' : undefined} className="space-y-4 rounded-lg bg-slate-50 p-4">
           <h4 className="text-base font-semibold text-slate-900">
             {module.value.title} {module.value.edited ? <Badge tone="gold">{t.studyPacks.edited}</Badge> : null}
           </h4>
