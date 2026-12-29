@@ -27,36 +27,81 @@ describe('Which OneDrive file is a Teams recording (AP-MEET-08, no database)', (
     return match.file ? match.file.id : match.reason;
   };
 
-  it('by the start time in its name, in UTC or in the class\'s time zone, whatever the title or language', () => {
-    for (const name of ['Clase 3 – Álgebra-20261201_133018-Grabación de la reunión.mp4', 'Otro título-20261201_083018-Meeting Recording.mp4', 'x-20261201_133100.mp4']) assert.equal(pick([file(name), file('Clase 3 – Álgebra (copia).mp4')]), name);
-    // Hours late, when Microsoft took long, but only with its own start.
-    assert.equal(pick([file('a-20261201_133018.mp4', 300)]), 'a-20261201_133018.mp4');
-    assert.equal(pick([file('Clase 3 – Álgebra.mp4', 300)]), 'no_match');
+  /** A file made as the recording started (as seen in a real OneDrive), or `minutes` after that. */
+  const atStart = (name: string, minutes = 0, extra: Partial<DriveFile> = {}) => file(name, minutes - 90, extra);
+
+  it('the case seen in a real OneDrive: made at the start, 30 minutes long, a Spanish suffix, two other recordings that day', () => {
+    const real = { id: 'r', createdAt: new Date('2026-12-28T16:09:44Z'), endAt: new Date('2026-12-28T16:39:44Z') };
+    const made = (name: string, at: string, minutes: number | null): DriveFile => ({ id: name, name: `${name}-Grabación de la reunión.mp4`, createdAt: new Date(at), video: true, durationMs: minutes && minutes * MINUTE });
+    const files = (length: (minutes: number) => number | null) => [
+      made('Repaso general-20261228_093012', '2026-12-28T14:30:12Z', length(30)),
+      made('First Test Class-20261228_110944', '2026-12-28T16:09:44Z', length(30)),
+      // Six minutes after the class ended, and as long.
+      made('Taller de práctica-20261228_114530', '2026-12-28T16:45:30Z', length(30)),
+    ];
+    // Whatever the class's time zone is, and whether OneDrive knows the lengths or not.
+    for (const timeZone of ['America/Lima', 'America/Mexico_City', 'Europe/Madrid', 'UTC']) {
+      for (const length of [(minutes: number) => minutes, () => null]) {
+        const match = matchRecordingFile(files(length), real, { title: 'First Test Class', timeZone });
+        assert.equal(match.file?.id, 'First Test Class-20261228_110944', timeZone);
+      }
+    }
+    // Its own file is not there (yet): neither of the others is taken for it.
+    const others = files((minutes) => minutes).filter((entry) => !entry.id.startsWith('First'));
+    for (const timeZone of ['America/Lima', 'America/Mexico_City', 'Europe/Madrid', 'UTC']) assert.equal(matchRecordingFile(others, real, { title: 'First Test Class', timeZone }).file, null, timeZone);
   });
 
-  it('by its times alone when it was renamed, unless its length or start say it is another recording', () => {
-    assert.equal(pick([file('renamed.mp4')]), 'renamed.mp4');
-    assert.equal(pick([file('renamed.mp4', 2, { durationMs: 90 * MINUTE - 5000 })]), 'renamed.mp4');
-    assert.equal(pick([file('renamed.mp4', 2, { durationMs: 45 * MINUTE })]), 'no_match', 'half as long');
-    // The next class of the same account, an hour later.
-    assert.equal(pick([file('Clase 4-20261201_160018-Meeting Recording.mp4', 50)]), 'no_match');
-    assert.equal(pick([file('Clase 3 – Álgebra-20261201_160018-Meeting Recording.mp4', 50, { durationMs: 90 * MINUTE })]), 'no_match', 'the same title and length');
-    assert.equal(pick([file('renamed.mp4', 90)]), 'no_match', 'too late');
-    assert.equal(pick([file('renamed.mp4', -130)]), 'no_match', 'from before the class');
-    assert.equal(pick([file('notes.docx', 2, { video: false })]), 'no_match');
+  it('made around its start or after its end, whatever the title or language', () => {
+    for (const make of [atStart, (name: string) => file(name, 2), (name: string) => file(name, 55)]) {
+      for (const name of ['renamed.mp4', 'Clase 3 – Álgebra-20261201_133018-Grabación de la reunión.mp4', 'Otro título-20261201_083018-Meeting Recording.mp4']) assert.equal(pick([make(name)]), name);
+    }
+    // In the middle of the class, or long before or after it.
+    for (const minutes of [-25, 30, 60]) assert.equal(pick([atStart('renamed.mp4', minutes)]), 'no_match');
+    assert.equal(pick([file('renamed.mp4', 90)]), 'no_match');
+    assert.equal(pick([atStart('notes.docx', 0, { video: false })]), 'no_match');
   });
 
-  it('the file of the meeting\'s next recording is never taken for this one, which may not have its own yet', () => {
+  it('the time in its name breaks a tie, in UTC or in the class\'s time zone; in another time zone it does no harm', () => {
+    for (const name of ['x-20261201_133100.mp4', 'x-20261201_083018-Meeting Recording.mp4']) assert.equal(pick([atStart('Clase 3 – Álgebra (copia).mp4', 1), atStart(name)]), name);
+    for (const name of ['x-20261201_053018.mp4', 'x-20261201_143018.mp4', 'x-20261201_190018.mp4']) assert.equal(pick([atStart(name)]), name, 'UTC-8, UTC+1, UTC+5:30');
+    assert.equal(pick([atStart('x-20261201_084218.mp4')]), 'no_match', 'that start in no time zone');
+  });
+
+  it('its length says when it is another recording', () => {
+    assert.equal(pick([atStart('renamed.mp4', 0, { durationMs: 90 * MINUTE - 5000 })]), 'renamed.mp4');
+    assert.equal(pick([atStart('renamed.mp4', 0, { durationMs: 45 * MINUTE })]), 'no_match', 'half as long');
+  });
+
+  it('the next class of the same account is never taken for this one, whose own file may be missing', () => {
+    // It starts half an hour after this one ended: same title, same length, made as it starts.
+    const next = 'Clase 3 – Álgebra-20261201_103018-Meeting Recording.mp4';
+    assert.equal(pick([file(next, 30, { durationMs: 90 * MINUTE })]), 'no_match');
+    // A short one, made once it ended.
+    assert.equal(pick([file('Clase 4-20261201_100018-Meeting Recording.mp4', 32)]), 'no_match');
+  });
+
+  it('the file of the meeting\'s next recording is never taken for this one either', () => {
     const at = (minutes: number) => new Date(end.getTime() + minutes * MINUTE);
     const next = { id: 'next', createdAt: at(5), endAt: at(35) };
-    // Named by Teams: the same class title, another start (whatever its length).
-    assert.equal(pick([file('Clase 3 – Álgebra-20261201_150520-Meeting Recording.mp4', 36)], false, [next]), 'no_match');
-    assert.equal(pick([file('Clase 3 – Álgebra-20261201_150520-Meeting Recording.mp4', 36, { durationMs: 90 * MINUTE })], false, [next]), 'no_match');
-    // Renamed: it was made when the next one ended.
+    // Named by Teams: the same class title, another start. Made as it started or once it ended, whatever its length.
+    for (const minutes of [5, 36]) {
+      for (const durationMs of [null, 30 * MINUTE, 90 * MINUTE]) assert.equal(pick([file('Clase 3 – Álgebra-20261201_100520-Meeting Recording.mp4', minutes, { durationMs })], false, [next]), 'no_match');
+    }
+    // Renamed: made when the next one ended, or as long as it.
     assert.equal(pick([file('renamed.mp4', 36)], false, [next]), 'no_match');
+    assert.equal(pick([file('renamed.mp4', 5, { durationMs: 30 * MINUTE })], false, [next]), 'no_match');
+    assert.equal(pick([atStart('a.mp4'), file('b.mp4', 36)], false, [next]), 'a.mp4');
     assert.equal(pick([file('a.mp4', 3), file('b.mp4', 36)], false, [next]), 'a.mp4');
-    // Processed late, but as long as this one and not as the next one.
-    assert.equal(pick([file('renamed.mp4', 36, { durationMs: 90 * MINUTE })], false, [next]), 'renamed.mp4');
+    // Renamed and of unknown length, made after this one ended and as the next one started: it could be either's.
+    assert.equal(pick([file('renamed.mp4', 5)], false, [next]), 'ambiguous');
+    assert.equal(pick([atStart('a.mp4'), file('renamed.mp4', 5)], false, [next]), 'a.mp4');
+    // As long as this one and not as the next one.
+    for (const minutes of [5, 36]) assert.equal(pick([file('renamed.mp4', minutes, { durationMs: 90 * MINUTE })], false, [next]), 'renamed.mp4');
+    // The recording before this one, which ended just before it started.
+    const previous = { id: 'previous', createdAt: at(-150), endAt: at(-92) };
+    assert.equal(pick([atStart('renamed.mp4', 0, { durationMs: 90 * MINUTE })], false, [previous]), 'renamed.mp4');
+    assert.equal(pick([atStart('renamed.mp4', 0, { durationMs: 58 * MINUTE })], false, [previous]), 'no_match');
+    assert.equal(pick([atStart('Clase 3 – Álgebra-20261201_083020-Meeting Recording.mp4')], false, [previous]), 'Clase 3 – Álgebra-20261201_083020-Meeting Recording.mp4');
   });
 
   it('never guesses between files that fit equally; the title only breaks a tie', () => {
@@ -110,7 +155,7 @@ describe('Playing Teams recordings (AP-MEET-08)', { skip: testServerUrl ? false 
     assert.ok(url?.startsWith(`${MEDIA_ORIGIN}/`), String(url));
     return w.ms.files.find((file) => file.id === new URL(url!).searchParams.get('UniqueId'))!;
   };
-  const logged = () => w.logs.filter((line) => line.includes('"opening a recording"')).map((line) => JSON.parse(line) as { microsoftTeams: { failed?: string[]; contentStatus?: number; videos?: number; inTime?: number } });
+  const logged = () => w.logs.filter((line) => line.includes('"opening a recording"')).map((line) => JSON.parse(line) as { microsoftTeams: { failed?: string[]; contentStatus?: number; videos?: number; inTime?: number; madeAfterMinutes?: number } });
 
   before(async () => {
     w = await teamsWorld();
@@ -163,6 +208,7 @@ describe('Playing Teams recordings (AP-MEET-08)', { skip: testServerUrl ? false 
     await spanish({ folder: 'Clases grabadas', special: false }, ['drive.special', 'drive.list', 'drive.list', 'drive.list', 'drive.search']);
     assert.deepEqual(logged().at(-1)!.microsoftTeams.failed, ['content_no_redirect']);
     assert.equal(logged().at(-1)!.microsoftTeams.contentStatus, 200);
+    assert.equal(logged().at(-1)!.microsoftTeams.madeAfterMinutes, 0);
   });
 
   it('two recordings close in time each open their own file; when nothing tells two files apart, none is opened', async () => {
@@ -171,10 +217,11 @@ describe('Playing Teams recordings (AP-MEET-08)', { skip: testServerUrl ? false 
     assert.notEqual(one.id, two.id);
     assert.ok(one.createdDateTime < two.createdDateTime);
 
-    // Renamed and without a known length: each was made when its recording ended.
+    // Renamed and without a known length: each was made as its recording started, or once it ended.
     w.ms.files.length = 0;
     const plain = { durationMs: null };
-    const renamed = await recordedClass([{ from: 2, to: 28, file: { name: 'a.mp4', ...plain } }, { from: 30, to: 57, file: { name: 'b.mp4', ...plain } }]);
+    const renamed = await recordedClass([{ from: 2, to: 20, file: { name: 'a.mp4', ...plain } }, { from: 35, to: 57, file: { name: 'b.mp4', ...plain } }]);
+    w.ms.files.find((file) => file.name === 'b.mp4')!.createdDateTime = renamed.at(58).toISOString();
     assert.deepEqual(
       [fileOf((await played('student', renamed.eventId, renamed.ids[1]!)).url).name, fileOf((await played('student', renamed.eventId, renamed.ids[0]!)).url).name],
       ['b.mp4', 'a.mp4'],
@@ -183,7 +230,7 @@ describe('Playing Teams recordings (AP-MEET-08)', { skip: testServerUrl ? false 
     // A copy next to it: nothing tells them apart, until one says when it started.
     w.ms.files.length = 0;
     const unclear = await recordedClass([{ from: 2, to: 28, file: { name: 'a.mp4', ...plain } }]);
-    w.ms.addFile({ name: 'c.mp4', createdAt: unclear.at(31), durationMs: null, owner: w.ms.files[0]!.owner });
+    w.ms.addFile({ name: 'c.mp4', createdAt: unclear.at(3), durationMs: null, owner: w.ms.files[0]!.owner });
     assert.deepEqual(await played('instructor', unclear.eventId, unclear.ids[0]!), { url: null, failure: 'ambiguous' });
     assert.equal(logged().at(-1)!.microsoftTeams.inTime, 2);
     assert.equal(await storedFile(unclear.ids[0]!), null);
@@ -225,11 +272,17 @@ describe('Playing Teams recordings (AP-MEET-08)', { skip: testServerUrl ? false 
     const { eventId, ids } = await recordedClass();
     w.ms.consent.grantedScopes = [MS_SCOPES.user, MS_SCOPES.meetings, MS_SCOPES.recordings, 'openid', 'email', 'offline_access'];
     assert.equal(await connectTeams(w), 'connected');
+    const card = async () => {
+      const { recordings, recordingFiles } = await w.ok<{ recordings: boolean; recordingFiles: boolean }>('admin', 'GET', '/integrations/microsoft-teams', 200);
+      return [recordings, recordingFiles];
+    };
+    assert.deepEqual(await card(), [true, false], 'the Teams card says so too');
     const from = w.ms.calls.length;
     assert.deepEqual(await played('instructor', eventId, ids[0]!), { url: null, failure: 'files_not_granted' });
     assert.ok(w.ms.calls.slice(from).every((call) => !call.endpoint.startsWith('drive.')), 'OneDrive is not asked');
     w.ms.consent.grantedScopes = null;
     assert.equal(await connectTeams(w), 'connected');
+    assert.deepEqual(await card(), [true, true]);
     fileOf((await played('student', eventId, ids[0]!)).url);
     // Granted here, but refused by the organization everywhere.
     await raw('UPDATE session_recordings SET teams_drive_item_id = NULL WHERE id = $1', [ids[0]]);

@@ -37,7 +37,7 @@ import {
   type RecordingsVisibility,
 } from '../integrations/live-class/provider.js';
 import { PROVIDERS } from '../integrations/live-class/registry.js';
-import { checkTeamsConnection, loadTeamsConnection, requireTeamsConfig, teamsRecordingsGranted, teamsRedirectUris, teamsStatusOf } from '../integrations/microsoft-teams/connection.js';
+import { checkTeamsConnection, loadTeamsConnection, requireTeamsConfig, teamsFilesGranted, teamsRecordingsGranted, teamsRedirectUris, teamsStatusOf } from '../integrations/microsoft-teams/connection.js';
 import type { MeetingOptions } from '../integrations/microsoft-teams/graph.js';
 import { applyMeetingOptions, meetingOptions, saveMeetingOptions } from '../integrations/microsoft-teams/options.js';
 import { microsoftTeamsProvider } from '../integrations/microsoft-teams/provider.js';
@@ -74,6 +74,7 @@ export const microsoftTeamsRoutes: FastifyPluginAsync = async (app) => {
       accountEmail: shown ? row!.accountEmail : null,
       connectedAt: shown ? row!.connectedAt.toISOString() : null,
       recordings: shown && teamsRecordingsGranted(row),
+      recordingFiles: shown && teamsFilesGranted(row),
       tenantId: config.microsoftTeams?.tenantId ?? null,
       redirectUris: teamsRedirectUris(app),
       meetingOptions: await meetingOptions(db),

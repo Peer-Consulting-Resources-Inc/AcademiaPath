@@ -287,6 +287,31 @@ describe('Watching a Teams recording inside AcademiaPath (AP-MEET-08)', () => {
     });
   }
 
+  it('without the permission to read files, staff read exactly that and to choose "Connect again"; the Teams card says so too (EN and ES)', async () => {
+    const id = await recordingId(second.eventId);
+    const [{ scopes, file }] = await sql('SELECT (SELECT scopes FROM microsoft_teams_connection) AS scopes, teams_drive_item_id AS file FROM session_recordings WHERE id = $1', [id]);
+    await sql("UPDATE microsoft_teams_connection SET scopes = array_remove(scopes, 'Files.Read')", []);
+    await sql('UPDATE session_recordings SET teams_drive_item_id = NULL WHERE id = $1', [id]);
+    try {
+      for (const locale of ['en', 'es'] as const) {
+        const { failures } = MESSAGES[locale].communications.recordings.player;
+        const { teams } = MESSAGES[locale].integrations;
+        const staff = (await open('instructor', locale, await player(second.eventId))).page;
+        await staff.locator('[data-recording-unavailable="files_not_granted"]').waitFor();
+        assert.ok(await staff.getByText(failures.files_not_granted).isVisible());
+        assert.ok(failures.files_not_granted.includes('Files.Read') && failures.files_not_granted.includes(teams.reconnect));
+        await staff.context().close();
+        const admin = (await open('admin', locale, '/admin/integrations')).page;
+        await admin.getByText(teams.recordingsNoFiles).waitFor();
+        assert.ok(await admin.locator('section', { has: admin.locator('[data-teams-recordings-access]') }).getByRole('button', { name: teams.reconnect }).isVisible());
+        await admin.context().close();
+      }
+    } finally {
+      await sql('UPDATE microsoft_teams_connection SET scopes = $1', [scopes]);
+      await sql('UPDATE session_recordings SET teams_drive_item_id = $2 WHERE id = $1', [id, file]);
+    }
+  });
+
   it('EN: a video that will not play ends as not available instead of asking for links for ever', async () => {
     const { page, loaded } = await open('instructor', 'en', `/courses/${course.courseId}/recordings`);
     await page.context().unroute('https://*.sharepoint.com/**');

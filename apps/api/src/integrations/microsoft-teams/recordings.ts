@@ -282,6 +282,8 @@ export async function resolveTeamsRecording(ctx: LiveContext, event: EventRecord
       }
       const link = await driveItemLink(teams, token, match.file.id);
       await ctx.db.update(sessionRecordings).set({ teamsDriveItemId: match.file.id }).where(eq(sessionRecordings.id, row.id));
+      // When Microsoft makes the file is not documented: minutes after the recording's start tell.
+      counts.madeAfterMinutes = Math.round((match.file.createdAt.getTime() - recording.createdAt.getTime()) / 60_000);
       ctx.log.info({ microsoftTeams: { step: 'opening a recording', eventId: event.id, failed: steps, ...counts } }, 'Microsoft Teams: the file of a recording was found');
       if (link.url) return { url: link.url, failure: null };
       counts.fileStatus = link.status;

@@ -173,8 +173,9 @@ const en = {
     connectedAt: 'Connected on',
     tenant: 'Tenant',
     recordings: 'Recordings',
-    recordingsOn: 'Found automatically after each class; they open with a short-lived link from Microsoft.',
+    recordingsOn: 'Found automatically after each class; they play inside the course.',
     recordingsOff: 'Not allowed: the account did not grant permission to read meeting recordings. Connect again and allow it.',
+    recordingsNoFiles: 'Found, but they cannot be played: the account did not allow AcademiaPath to read its files (Files.Read). Choose “Connect again” and accept that permission.',
     scopes:
       'AcademiaPath asks to sign in (your email), create and change online meetings, read their recordings and read files (to open recordings). You sign in on Microsoft’s page only; AcademiaPath never sees your password.',
     redirectUris: 'Redirect URI to register on the Entra app registration',
@@ -403,8 +404,9 @@ const es: IntegrationMessages = {
     connectedAt: 'Conectada el',
     tenant: 'Inquilino (tenant)',
     recordings: 'Grabaciones',
-    recordingsOn: 'Se encuentran automáticamente después de cada clase; se abren con un enlace temporal de Microsoft.',
+    recordingsOn: 'Se encuentran automáticamente después de cada clase; se reproducen dentro del curso.',
     recordingsOff: 'No permitido: la cuenta no concedió permiso para leer las grabaciones de reuniones. Vuelve a conectarla y permítelo.',
+    recordingsNoFiles: 'Se encuentran, pero no se pueden reproducir: la cuenta no permitió que AcademiaPath lea sus archivos (Files.Read). Elige «Volver a conectar» y acepta ese permiso.',
     scopes:
       'AcademiaPath pide iniciar sesión (tu correo), crear y modificar reuniones en línea, leer sus grabaciones y leer archivos (para abrir las grabaciones). Inicias sesión solo en la página de Microsoft; AcademiaPath nunca ve tu contraseña.',
     redirectUris: 'URI de redirección que se registra en el registro de aplicación de Entra',

@@ -107,7 +107,9 @@ FAKE_MS_PID=$!
   MICROSOFT_OAUTH_CLIENT_ID="$MICROSOFT_OAUTH_CLIENT_ID" MICROSOFT_OAUTH_CLIENT_SECRET="$MICROSOFT_OAUTH_CLIENT_SECRET" MICROSOFT_TENANT_ID="$MICROSOFT_TENANT_ID" MICROSOFT_FAKE_BASE_URL="$E2E_FAKE_MICROSOFT" \
   exec node dist/server.js > "$WORK/api.log" 2>&1) &
 API_PID=$!
-(cd "$ROOT/apps/web" && API_ORIGIN="http://127.0.0.1:$API_PORT" exec node node_modules/next/dist/bin/next start --port "$WEB_PORT" > "$WORK/web.log" 2>&1) &
+# The web server passes on the API's "Keep-Alive: timeout=72" but by itself closes an idle connection after 5 seconds: a
+# test that reuses one at that very moment fails with "fetch failed". It keeps connections as long as it says.
+(cd "$ROOT/apps/web" && API_ORIGIN="http://127.0.0.1:$API_PORT" exec node node_modules/next/dist/bin/next start --port "$WEB_PORT" --keepAliveTimeout 75000 > "$WORK/web.log" 2>&1) &
 WEB_PID=$!
 for _ in $(seq 60); do curl -sf "http://127.0.0.1:$API_PORT/api/v1/health" > /dev/null 2>&1 && break; sleep 1; done
 for _ in $(seq 60); do curl -sf -o /dev/null "$BASE/login" 2>/dev/null && break; sleep 1; done

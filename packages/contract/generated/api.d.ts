@@ -10430,6 +10430,8 @@ export interface components {
             connectedAt: string | null;
             /** @description Meeting recordings can be listed (OnlineMeetingRecording.Read.All was granted). */
             recordings: boolean;
+            /** @description AP-MEET-08. The recordings can also be played (Files.Read was granted). */
+            recordingFiles: boolean;
             tenantId: string | null;
             redirectUris: string[];
             meetingOptions: components["schemas"]["MicrosoftTeamsMeetingOptions"];
@@ -10693,8 +10695,8 @@ export interface components {
              * @description Why there is no address, for staff only (always null for students). `account_not_connected`: the Microsoft
              *     account that hosted the class is no longer connected. `recording_gone`: Microsoft no longer has the
              *     recording. `files_not_granted`: the account's files may not be read (Files.Read). `folder_not_found`: its
-             *     OneDrive has no recordings folder and no video. `no_match`, `ambiguous`: no file, or more than one, fits the
-             *     recording's times. `download_refused`: the file is known, but Microsoft gave no address. `microsoft_error`:
+             *     OneDrive has no recordings folder and no video. `no_match`: no file fits the recording's
+             *     times. `ambiguous`: it is not certain which file it is. `download_refused`: the file is known, but Microsoft gave no address. `microsoft_error`:
              *     Microsoft did not answer as expected.
              * @enum {string|null}
              */

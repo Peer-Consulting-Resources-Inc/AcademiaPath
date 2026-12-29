@@ -456,10 +456,11 @@ export async function startFakeMicrosoft(options: FakeMicrosoftOptions) {
     recordings.push({ id, meetingId, createdDateTime: values.createdAt.toISOString(), endDateTime: values.endAt.toISOString(), content: values.content ?? 'bytes' });
     const meeting = meetings.get(meetingId);
     if (values.file !== null) {
-      const stamp = values.createdAt.toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
+      // As seen in a real OneDrive: named with the start in the account's own time zone (here UTC-5), made as it starts.
+      const stamp = new Date(values.createdAt.getTime() - 5 * 60 * 60_000).toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
       addFile({
         name: `${meeting?.subject ?? ''}-${stamp}-Meeting Recording.mp4`,
-        createdAt: new Date(values.endAt.getTime() + 90_000),
+        createdAt: new Date(values.createdAt.getTime() + 5_000),
         durationMs: values.endAt.getTime() - values.createdAt.getTime() - 4_000,
         owner: meeting?.owner,
         ...values.file,

@@ -571,15 +571,15 @@ administrator of the institution's Microsoft 365 tenant.
 9. **Choose the platform:** Live class platform › Microsoft Teams › Save (only possible while connected). Test with a
    live online class: its join button opens Teams; after a recorded meeting, anyone opens the class (or staff press
    "Check for recordings now") and the recording appears for course members (after staff publish it, if Integrations ›
-   Class recordings says so). If a recording cannot be played, its
-   page tells staff why (students only read that it is not available yet), and staff can paste its share link meanwhile:
+   Class recordings says so). If a recording cannot be played, its page tells staff why (students only read that it is
+   not available yet), and staff can paste its share link meanwhile:
 
    | Reason (log: `failed`) | What to do |
    | ---------------------- | ---------- |
    | `account_not_connected` | Connect the Microsoft account that hosted the class again. |
-   | `files_not_granted` | Connect it again and accept `Files.Read`, with admin consent (step 4). |
+   | `files_not_granted` | "Connect again" on the Microsoft Teams card and accept `Files.Read`, with admin consent (step 4). The card says so too. |
    | `folder_not_found`, `no_match` | Microsoft may still be processing the video, or somebody else recorded the class (the file is then in their OneDrive). |
-   | `ambiguous` | Two videos fit the recording's times: delete or move the extra copy. |
+   | `ambiguous` | Several videos fit the recording's times, or one fits two recordings: delete or move the extra copy. |
    | `download_refused` | The tenant blocks downloads from OneDrive (SharePoint admin center › Policies › Access control). |
    | `recording_gone` | The recording expired or was deleted at Microsoft. |
 
