@@ -28,7 +28,7 @@ const examFacts = nullable(
   strict([...factKeys, 'source', 'mockExam'], {
     ...factValues,
     source: { type: 'string', enum: ['mock_exam', 'course_setting'] },
-    mockExam: nullable(strict(['activityId', 'title'], { activityId: uuid, title: text })),
+    mockExam: nullable(strict(['activityId', 'title', 'modules'], { activityId: uuid, title: text, modules: { type: 'array', items: text } })),
   }),
 );
 export const examFactsSchema = strict(['examFacts'], { examFacts });
@@ -94,13 +94,13 @@ export const courseHomeSchema = strict(
         ),
         practice: strict(['moduleCount', 'questionCount'], { moduleCount: { type: 'integer' }, questionCount: { type: 'integer' } }),
         exam: nullable(
-          strict(['activityId', 'title', 'questionCount', 'timeLimitMinutes', 'passPercent', 'moduleCount'], {
+          strict(['activityId', 'title', 'questionCount', 'timeLimitMinutes', 'passPercent', 'modules'], {
             activityId: uuid,
             title: text,
             questionCount: { type: 'integer' },
             timeLimitMinutes: { type: 'integer' },
             passPercent: { type: 'integer' },
-            moduleCount: { type: 'integer' },
+            modules: { type: 'array', items: { type: 'string' } },
           }),
         ),
       }),
@@ -128,9 +128,8 @@ export const cheatSheetSchema = strict(['items'], {
       title: text,
       language,
       cards: list(
-        strict(['sectionId', 'moduleNumber', 'moduleTitle', 'title', 'keyPoints', 'terms'], {
+        strict(['sectionId', 'moduleTitle', 'title', 'keyPoints', 'terms'], {
           sectionId: text,
-          moduleNumber: { type: 'integer' },
           moduleTitle: text,
           title: nullableText,
           keyPoints: list(strict(['id', 'text'], { id: text, text })),

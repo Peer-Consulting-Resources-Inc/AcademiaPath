@@ -128,7 +128,7 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
     assert.equal(await page.locator('[data-heritage-banner]').count(), 0, 'no navy banner for students');
     const banner = page.locator('[data-course-banner="light"]');
     await banner.waitFor();
-    for (const name of [MESSAGES.en.nav.myGrades, MESSAGES.en.nav.tutor, MESSAGES.en.nav.studyAssistant]) assert.equal(await banner.getByRole('link', { name }).count(), 0, name);
+    for (const name of [MESSAGES.en.nav.myGrades, MESSAGES.en.nav.studyAssistant]) assert.equal(await banner.getByRole('link', { name }).count(), 0, name);
     const card = page.locator(`#section-${course.sectionId} [data-study-pack="${activityId}"]`);
     await card.getByText(EN.label).waitFor();
     // One document is one module for students, however many chapters it has (AP-REBUILD-01 C1).
@@ -176,7 +176,7 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
     // One action per course card.
     const card = page.locator(`[aria-labelledby="card-student-${course.courseId}"]`);
     await card.waitFor();
-    for (const name of [MESSAGES.en.nav.myGrades, MESSAGES.en.nav.tutor, MESSAGES.en.nav.announcements, MESSAGES.en.nav.calendar]) assert.equal(await card.getByRole('link', { name, exact: true }).count(), 0, name);
+    for (const name of [MESSAGES.en.nav.myGrades, MESSAGES.en.nav.studyAssistant, MESSAGES.en.nav.announcements, MESSAGES.en.nav.calendar]) assert.equal(await card.getByRole('link', { name, exact: true }).count(), 0, name);
     await resume.getByRole('link', { name: new RegExp(`^${EN.home.continue}`) }).click();
     await page.waitForURL(new RegExp(`/activities/${current.activityId}/study\\?section=${current.continue!.sectionId}`));
     await page.context().close();
@@ -289,12 +289,13 @@ describe('study pack home, insights and polish (AP-STUDY-04)', () => {
     assert.equal(await editor.getByRole('button', { name: EN.editor.save }).isDisabled(), true);
     await editor.getByLabel(EN.editor.mockExamPass).fill('70');
     await editor.getByRole('button', { name: EN.editor.save }).click();
-    await editor.getByTestId('mock-exam-summary').getByText(EN.exam.intro(40, 45, 70)).waitFor();
+    await editor.getByTestId('mock-exam-summary').getByText(EN.exam.summary(40, 45, 70)).waitFor();
     await staff.page.context().close();
     await apiWrite('instructor', 'POST', `${documentPath()}/study-pack/submit`);
     await apiWrite('reviewer', 'POST', `${documentPath()}/study-pack/review`, { decision: 'approve' });
+    const { mockExam } = await apiGet<{ mockExam: { modules: string[] } }>('student', `${documentPath()}/study-pack/student`);
     const { page } = await open('student', `${documentPath()}/study/exam`);
-    await page.getByTestId('mock-exam').getByText(EN.exam.intro(40, 45, 70)).waitFor();
+    await page.getByTestId('mock-exam').getByText(EN.exam.intro(40, 45, 70, mockExam.modules)).waitFor();
     await page.context().close();
   });
 });

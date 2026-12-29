@@ -117,13 +117,13 @@ describe('the course’s mock exam', () => {
     assert.equal(bank.length, 2 * studentOutline(pack).modules[0]!.questionCount);
     assert.equal(new Set(bank.map((entry) => entry.question.id)).size, bank.length);
     assert.deepEqual([...new Set(bank.map((entry) => packOfQuestion(entry.question.id)))], [null, 'b']);
-    assert.deepEqual([courseMockExam(packs).moduleCount, courseMockExam([]).questionCount], [2, 0]);
+    assert.deepEqual([courseMockExam(packs).modules, courseMockExam([])], [['One', 'One'], { questionCount: 0, timeLimitMinutes: 60, passPercent: 65, modules: [] }]);
   });
 
   it('uses the usual settings until the course team changes those of a document', () => {
     const { questionCount, timeLimitMinutes, passPercent } = courseMockExam(packs);
     assert.deepEqual([questionCount <= 40, timeLimitMinutes, passPercent], [true, 60, 65]);
     const changed = { ...pack, mockExam: { ...pack.mockExam, questionCount: 7, timeLimitMinutes: 20, passPercent: 80 } };
-    assert.deepEqual(courseMockExam([{ pack }, { pack: changed }]), { questionCount: 7, timeLimitMinutes: 20, passPercent: 80, moduleCount: 2 });
+    assert.deepEqual(courseMockExam([{ pack }, { pack: changed }]), { questionCount: 7, timeLimitMinutes: 20, passPercent: 80, modules: ['One', 'One'] });
   });
 });

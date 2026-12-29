@@ -150,9 +150,13 @@ export function riskLevel(signals: RiskSignal[], missingCount: number, threshold
 
 /** Course dates (the term's), as calendar dates in the institution time zone; null when the course has none. */
 export type CoursePeriod = { startsOn: string; endsOn: string } | null;
+/** Why a course is not running today: the page says which, with the date. */
+export type NotRunningReason = 'not_published' | 'archived' | 'not_started' | 'ended';
 export type CourseTiming = {
   /** Published and today between the start and end dates (inclusive). Without dates: published. */
   running: boolean;
+  /** Null while it runs. An unpublished course says so, whatever its dates. */
+  notRunningReason: NotRunningReason | null;
   /** The elapsed share of the course in whole days (0–100, rounded down); null without dates. */
   expectedPercent: number | null;
   /** Midnight of the first day in the institution time zone; null without dates. */
@@ -176,10 +180,12 @@ export function expectedPace(period: CoursePeriod, startedOn: string | null, now
 }
 
 export function courseTiming(period: CoursePeriod, published: boolean, now: Date, timeZone: string): CourseTiming {
-  if (!period) return { running: published, expectedPercent: null, startsAt: null };
+  if (!period) return { running: published, notRunningReason: published ? null : 'not_published', expectedPercent: null, startsAt: null };
   const today = dateIn(now, timeZone);
+  const notRunningReason = !published ? 'not_published' : today < period.startsOn ? 'not_started' : today > period.endsOn ? 'ended' : null;
   return {
-    running: published && period.startsOn <= today && today <= period.endsOn,
+    running: notRunningReason === null,
+    notRunningReason,
     expectedPercent: expectedPace(period, null, now, timeZone),
     startsAt: startOfDay(period.startsOn, timeZone),
   };

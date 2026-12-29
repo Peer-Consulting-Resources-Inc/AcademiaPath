@@ -20,7 +20,8 @@ import { tableClasses } from '@/components/ui/table';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { AtRiskReport, AtRiskStudent, Course, CurrentUser, RiskLevel, RiskSignal, RiskSort, RiskThresholds, RiskThresholdsInput } from '@/lib/api/types';
-import { formatDate, type Messages } from '@/lib/i18n/messages';
+import { formatDate, type Locale, type Messages } from '@/lib/i18n/messages';
+import { formatPlainDate } from '@/lib/timeZone';
 
 type Threshold = keyof RiskThresholdsInput;
 const THRESHOLDS: Threshold[] = ['lowGradePercent', 'minReleasedGrades', 'inactivityDays', 'paceGapPoints', 'missingWorkHigh'];
@@ -64,6 +65,15 @@ function reasonOf(signal: RiskSignal, m: Messages['atRisk']): string {
     case 'behind_schedule':
       return m.reasons.behindSchedule(signal.completionPercent, signal.expectedPercent);
   }
+}
+
+/** Whether the course is running, or why not and from or until when. */
+function timingText(timing: AtRiskReport['course'], m: Messages['atRisk'], locale: Locale): string {
+  const { notRunningReason: reason, startsOn, endsOn, expectedPercent } = timing;
+  if (reason === 'not_started' && startsOn) return m.courseNotRunning.not_started(formatPlainDate(startsOn, locale));
+  if (reason === 'ended' && endsOn) return m.courseNotRunning.ended(formatPlainDate(endsOn, locale));
+  if (reason) return m.courseNotRunning[reason === 'archived' ? 'archived' : 'not_published'];
+  return expectedPercent === null ? m.courseRunningNoDates : m.courseRunning(expectedPercent);
 }
 
 function AtRiskContent({ courseId, user }: { courseId: string; user: CurrentUser }) {
@@ -147,7 +157,9 @@ function AtRiskContent({ courseId, user }: { courseId: string; user: CurrentUser
             <StatCard key={key} label={m.levels[key]} value={<span data-risk-count={key}>{report.summary[key]}</span>} hint={m.levelStudents(report.summary[key])} />
           ))}
         </dl>
-        <p className="text-sm text-slate-600">{report.course.running && report.course.expectedPercent !== null ? m.courseRunning(report.course.expectedPercent) : m.courseNotRunning}</p>
+        <p className="text-sm text-slate-600" data-testid="course-timing">
+          {timingText(report.course, m, locale)}
+        </p>
       </section>
 
       <div className="flex flex-wrap items-end gap-4">

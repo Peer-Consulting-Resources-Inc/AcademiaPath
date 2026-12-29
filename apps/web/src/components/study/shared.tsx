@@ -305,7 +305,7 @@ export function AnsweredOptions({
                     {option}
                   </span>
                   {right ? <Badge tone="success">{r.correctAnswer}</Badge> : null}
-                  {index === choice ? <Badge tone={right ? 'success' : 'warning'}>{r.yourAnswer}</Badge> : null}
+                  {index === choice ? <Badge tone={right ? 'success' : 'danger'}>{right ? r.yourAnswer : r.yourWrongAnswer}</Badge> : null}
                 </p>
                 {belongsTo ? (
                   <p className="text-sm text-slate-700">{r.definitionBelongsTo(belongsTo)}</p>

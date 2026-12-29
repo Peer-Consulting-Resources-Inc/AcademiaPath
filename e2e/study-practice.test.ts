@@ -21,7 +21,7 @@ let browser: Browser;
 let course: Awaited<ReturnType<typeof isolatedCourse>>;
 let activityId: string;
 let documentText = '';
-type Outline = { modules: Array<{ id: string; title: string; flashcardCount: number; practiceQuestionCount: number; sections: Array<{ id: string }> }>; mockExam: { questionCount: number; timeLimitMinutes: number; passPercent: number } };
+type Outline = { modules: Array<{ id: string; title: string; flashcardCount: number; practiceQuestionCount: number; sections: Array<{ id: string }> }>; mockExam: { questionCount: number; timeLimitMinutes: number; passPercent: number; modules: string[] } };
 let outline: Outline;
 const key = new Map<string, number>();
 
@@ -219,6 +219,19 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
       assert.equal(await feedback.locator('li').count(), 4);
       assert.equal(await feedback.locator('[data-option="correct"]').count(), 1);
       assert.equal(await feedback.locator('[data-option="wrong"]').count(), index === miss ? 1 : 0);
+      // Colour, icon and words: the right option in green, a wrong choice in red.
+      const marked = async (option: 'correct' | 'wrong') => {
+        const item = feedback.locator(`[data-option="${option}"]`);
+        const [red, green] = (await item.evaluate((node) => getComputedStyle(node).borderTopColor)).match(/[\d.]+/g)!.map(Number);
+        return { text: await item.innerText(), tone: await item.locator('[aria-hidden]').first().innerText(), border: [red, green] };
+      };
+      const right = await marked('correct');
+      assert.ok(right.tone === '✓' && right.text.includes(EN.reader.correctAnswer), right.text);
+      if (index === miss) {
+        const wrong = await marked('wrong');
+        assert.ok(wrong.tone === '✗' && wrong.text.includes(EN.reader.yourWrongAnswer), wrong.text);
+        assert.notDeepEqual(wrong.border, right.border);
+      }
       assert.match(await feedback.innerText(), /Source: Page \d+/);
       // The answer is final once the explanation is shown.
       assert.equal(await runner.getByRole('radio').count(), 0);
@@ -245,7 +258,7 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
     assert.equal(count, 40, 'default: min(40, bank)');
     const { page, external, bodies } = await open('student', studyPath('exam'));
     const exam = page.getByTestId('mock-exam');
-    await exam.getByText(EN.exam.intro(count, 60, 65)).waitFor();
+    await exam.getByText(EN.exam.intro(count, 60, 65, outline.mockExam.modules)).waitFor();
     assert.equal(await exam.getByRole('radio', { name: new RegExp(EN.exam.examMode) }).isChecked(), true);
     await exam.getByRole('button', { name: EN.exam.start }).click();
 
@@ -320,7 +333,7 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
   it('in Spanish on a 390 px phone with reduced motion: practice mode feedback, instant flip, no horizontal scrolling and no English', async () => {
     const { page, external } = await open('student', studyPath('exam'), { locale: 'es', width: 390, reducedMotion: true });
     const exam = page.getByTestId('mock-exam');
-    await exam.getByText(ES.exam.intro(outline.mockExam.questionCount, 60, 65)).waitFor();
+    await exam.getByText(ES.exam.intro(outline.mockExam.questionCount, 60, 65, outline.mockExam.modules)).waitFor();
     await noHorizontalScroll(page);
     assert.deepEqual(await interfaceLeaks(page, 'es'), []);
     await exam.getByRole('radio', { name: new RegExp(ES.exam.practiceMode) }).check();
@@ -369,14 +382,14 @@ describe('study pack flashcards, practice tests and mock exam (AP-STUDY-03)', ()
     assert.equal(await editor.getByRole('button', { name: EN.editor.save }).isDisabled(), true);
     await input.fill('12');
     await editor.getByRole('button', { name: EN.editor.save }).click();
-    await editor.getByText(EN.exam.intro(12, 60, 65)).waitFor();
+    await editor.getByText(EN.exam.summary(12, 60, 65)).waitFor();
     await staff.page.context().close();
     // Students keep the approved count until the change is reviewed.
     assert.equal((await apiGet<Outline>('student', `/courses/${course.courseId}/activities/${activityId}/study-pack/student`)).mockExam.questionCount, 40);
     await apiWrite('instructor', 'POST', `/courses/${course.courseId}/activities/${activityId}/study-pack/submit`);
     await apiWrite('reviewer', 'POST', `/courses/${course.courseId}/activities/${activityId}/study-pack/review`, { decision: 'approve' });
     const { page } = await open('student', studyPath('exam'));
-    await page.getByTestId('mock-exam').getByText(EN.exam.intro(12, 60, 65)).waitFor();
+    await page.getByTestId('mock-exam').getByText(EN.exam.intro(12, 60, 65, outline.mockExam.modules)).waitFor();
     await page.getByRole('button', { name: EN.exam.start }).click();
     await page.getByTestId('attempt-runner').waitFor();
     assert.equal(await page.getByRole('navigation', { name: EN.exam.palette }).getByRole('button').count(), 12);

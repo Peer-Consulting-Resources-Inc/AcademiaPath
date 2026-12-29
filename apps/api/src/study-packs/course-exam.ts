@@ -31,8 +31,8 @@ export function examBank(packs: readonly ExamPack[], own: string): ExamQuestion[
 
 /**
  * The course's mock exam: how many questions it asks and its rules. The settings are those of the first document whose
- * settings the course team changed, else 40 questions in 60 minutes, passing with 65 %. `moduleCount` is how many modules
- * it draws on.
+ * settings the course team changed, else 40 questions in 60 minutes, passing with 65 %. `modules` names the
+ * modules it draws on, so nobody takes an exam on one module for the whole course's.
  */
 export function courseMockExam(packs: readonly Pick<ExamPack, 'pack'>[]) {
   const usualCount = ({ mockExam }: StudyPack) => mockExam.questionCount === Math.min(PACK_LIMITS.mockExamMax, mockExam.bankSize);
@@ -42,6 +42,7 @@ export function courseMockExam(packs: readonly Pick<ExamPack, 'pack'>[]) {
     questionCount: testSize(banks.flat(), changed && !usualCount(changed) ? changed.mockExam.questionCount || PACK_LIMITS.mockExamMax : PACK_LIMITS.mockExamMax),
     timeLimitMinutes: changed?.mockExam.timeLimitMinutes ?? PACK_LIMITS.mockExamMinutes,
     passPercent: changed?.mockExam.passPercent ?? PACK_LIMITS.mockExamPassPercent,
-    moduleCount: banks.filter((bank) => bank.length > 0).length,
+    // A document is one module, named after its course section (student-pack.ts).
+    modules: packs.flatMap(({ pack }, index) => (banks[index]!.length ? [pack.modules[0]!.title] : [])),
   };
 }

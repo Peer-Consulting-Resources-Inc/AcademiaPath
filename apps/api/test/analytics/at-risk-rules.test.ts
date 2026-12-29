@@ -99,15 +99,15 @@ describe('at-risk rules (AP-ANALYTICS-01)', () => {
     const mid = courseTiming(term, true, NOW, LIMA);
     assert.deepEqual([mid.running, mid.expectedPercent], [true, 50], '59 of 117 days elapsed: 50 %');
     assert.equal(mid.startsAt!.toISOString(), '2026-08-17T05:00:00.000Z', 'midnight in Lima');
-    assert.deepEqual(courseTiming(term, true, new Date('2026-08-17T05:00:00.000Z'), LIMA), { running: true, expectedPercent: 0, startsAt: mid.startsAt });
+    assert.deepEqual(courseTiming(term, true, new Date('2026-08-17T05:00:00.000Z'), LIMA), { running: true, notRunningReason: null, expectedPercent: 0, startsAt: mid.startsAt });
     // 23:30 on the day before the start in Lima is 04:30 UTC on the start day: not running yet.
-    assert.equal(courseTiming(term, true, new Date('2026-08-17T04:30:00.000Z'), LIMA).running, false);
+    assert.equal(courseTiming(term, true, new Date('2026-08-17T04:30:00.000Z'), LIMA).notRunningReason, 'not_started');
     const ended = courseTiming(term, true, new Date('2026-12-12T05:00:00.000Z'), LIMA);
-    assert.deepEqual([ended.running, ended.expectedPercent], [false, 100]);
+    assert.deepEqual([ended.running, ended.notRunningReason, ended.expectedPercent], [false, 'ended', 100]);
     assert.equal(courseTiming(term, true, new Date('2026-12-12T04:59:00.000Z'), LIMA).running, true, 'the last day counts');
-    assert.equal(courseTiming(term, false, NOW, LIMA).running, false, 'an unpublished course is not running');
+    assert.equal(courseTiming(term, false, NOW, LIMA).notRunningReason, 'not_published', 'an unpublished course is not running');
     // Without dates: no expected pace (the pace signal is skipped); running only means published.
-    assert.deepEqual(courseTiming(null, true, NOW, LIMA), { running: true, expectedPercent: null, startsAt: null });
+    assert.deepEqual(courseTiming(null, true, NOW, LIMA), { running: true, notRunningReason: null, expectedPercent: null, startsAt: null });
   });
 
   it('expected pace of a late enrollee: from the later of the term start and their enrollment day (AP-ANALYTICS-01 follow-up)', () => {

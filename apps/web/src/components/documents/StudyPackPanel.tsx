@@ -612,7 +612,7 @@ function MockExamEditor({ mockExam, editable, onEdit }: { mockExam: StudyPack['m
         {e.mockExamCountHint(mockExam.bankSize)} {e.mockExamSettingsHint}
       </p>
       <p className="text-xs text-slate-600" data-testid="mock-exam-summary">
-        {t.studyPacks.exam.intro(Math.min(mockExam.questionCount || 100, mockExam.bankSize), mockExam.timeLimitMinutes, mockExam.passPercent)}
+        {t.studyPacks.exam.summary(Math.min(mockExam.questionCount || 100, mockExam.bankSize), mockExam.timeLimitMinutes, mockExam.passPercent)}
       </p>
     </fieldset>
   );

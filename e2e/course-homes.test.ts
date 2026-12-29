@@ -187,6 +187,7 @@ describe('course homes by program type (AP-PROG-02)', () => {
       assert.equal(await opened(), 0, 'closed by default');
       await sheet.getByRole('button', { name: h.expandAll }).click();
       assert.equal(await opened(), total);
+      assert.ok(!(await cards.locator('summary').allInnerTexts()).some((text) => text.includes(MESSAGES[locale].studyPacks.reader.moduleNumber(1))), 'the rows name no module: their heading does');
       assert.deepEqual(await interfaceLeaks(page, locale), []);
       await sheet.getByRole('button', { name: h.collapseAll }).click();
       assert.equal(await opened(), 0);
@@ -225,6 +226,10 @@ describe('course homes by program type (AP-PROG-02)', () => {
     const tabs = page.getByTestId('course-home-tabs');
     await tabs.getByRole('link', { name: h.tabs['mock-exam'] }).click();
     const exam = page.getByTestId('mock-exam');
+    // One PDF: the exam names the module it covers instead of claiming the whole course.
+    const { exam: facts } = (await apiGet<{ study: { exam: { questionCount: number; timeLimitMinutes: number; passPercent: number; modules: string[] } } }>('student', `${coursePath(cert)}/home`)).study;
+    assert.deepEqual(facts.modules, ['Harbour basics']);
+    await exam.getByText(MESSAGES.en.studyPacks.exam.intro(facts.questionCount, facts.timeLimitMinutes, facts.passPercent, facts.modules)).waitFor();
     await exam.getByRole('button', { name: MESSAGES.en.studyPacks.exam.start }).click();
     await exam.getByRole('radio').first().waitFor();
     await tabs.getByRole('link', { name: h.tabs.assistant }).click();
@@ -292,7 +297,7 @@ describe('course homes by program type (AP-PROG-02)', () => {
       const s = words(locale).study;
       const r = MESSAGES[locale].studyPacks.reader;
       const p = MESSAGES[locale].studyPacks.practice;
-      const summary = async () => (await apiGet<{ study: { sectionCount: number; readCount: number; exam: { questionCount: number; timeLimitMinutes: number } } }>('student', `${coursePath(ids)}/home`)).study;
+      const summary = async () => (await apiGet<{ study: { sectionCount: number; readCount: number; exam: { questionCount: number; timeLimitMinutes: number; modules: string[] } } }>('student', `${coursePath(ids)}/home`)).study;
       const { sectionCount, readCount, exam } = await summary();
       const page = await open('student', coursePath(ids), { locale });
       const card = page.getByTestId('current-module');
@@ -302,7 +307,7 @@ describe('course homes by program type (AP-PROG-02)', () => {
       const steps = page.getByTestId('study-steps').locator('[data-step]');
       assert.deepEqual(await steps.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-step'))), ['content', 'practice', 'assistant', 'exam']);
       await steps.nth(2).getByText(s.ruleBased).waitFor();
-      await steps.nth(3).getByText(s.examText(exam.questionCount, exam.timeLimitMinutes)).waitFor();
+      await steps.nth(3).getByText(s.examText(exam.questionCount, exam.timeLimitMinutes, exam.modules)).waitFor();
 
       // Content: the module with its number and progress; reading a section there moves both.
       await steps.nth(0).getByRole('link').click();

@@ -10298,7 +10298,9 @@ paths:
         course order for staff), `practice` (a question built from a lesson sentence; check it with
         `/tutor/practice/check`), `material`, `quiz_prep` (quiz facts only, never questions or answers) and `ask`
         (free text: a fixed English/Spanish keyword match to one of the actions and a topic search; otherwise a clear
-        limitation with the supported actions).
+        limitation with the supported actions). A question about the meaning of a key term of the course's approved
+        study content ("What is X?") is answered with the term's definition and page first, then at most one short
+        passage.
 
         Every course statement in a response is a verbatim quote with a reference; the tutor's own wording (in the
         requested language) only frames it, and study tips are labelled as general advice. Material is never
@@ -13059,11 +13061,15 @@ components:
         course:
           type: object
           additionalProperties: false
-          required: [running, startsOn, endsOn, expectedPercent]
+          required: [running, notRunningReason, startsOn, endsOn, expectedPercent]
           properties:
             running:
               type: boolean
               description: Published and today between its dates (institution time zone).
+            notRunningReason:
+              type: [string, "null"]
+              enum: [not_published, archived, not_started, ended, null]
+              description: Why the course is not running; null while it is. `startsOn` and `endsOn` give the dates.
             startsOn:
               type: [string, "null"]
               format: date
@@ -13251,7 +13257,7 @@ components:
               description: The document whose mock exam supplies the facts (`mock_exam` only).
               oneOf:
                 - type: object
-                  required: [activityId, title]
+                  required: [activityId, title, modules]
                   additionalProperties: false
                   properties:
                     activityId:
@@ -13259,6 +13265,11 @@ components:
                       format: uuid
                     title:
                       type: string
+                    modules:
+                      type: array
+                      description: The titles of the modules it draws on.
+                      items:
+                        type: string
                 - type: "null"
         - type: "null"
     ExamFacts:
@@ -13342,7 +13353,7 @@ components:
               description: The course's mock exam, opened from the first document that has questions; null when none has.
               oneOf:
                 - type: object
-                  required: [activityId, title, questionCount, timeLimitMinutes, passPercent, moduleCount]
+                  required: [activityId, title, questionCount, timeLimitMinutes, passPercent, modules]
                   additionalProperties: false
                   properties:
                     activityId:
@@ -13356,9 +13367,11 @@ components:
                       type: integer
                     passPercent:
                       type: integer
-                    moduleCount:
-                      type: integer
-                      description: How many modules of the course it draws on.
+                    modules:
+                      type: array
+                      description: The titles of the modules it draws on.
+                      items:
+                        type: string
                 - type: "null"
         - type: "null"
     CourseHome:
@@ -13588,13 +13601,11 @@ components:
                 type: array
                 items:
                   type: object
-                  required: [sectionId, moduleNumber, moduleTitle, title, keyPoints, terms]
+                  required: [sectionId, moduleTitle, title, keyPoints, terms]
                   additionalProperties: false
                   properties:
                     sectionId:
                       type: string
-                    moduleNumber:
-                      type: integer
                     moduleTitle:
                       type: string
                     title:
@@ -17167,12 +17178,14 @@ components:
         mockExam:
           type: object
           description: AP-REBUILD-01 the course's mock exam, which draws on every module the reader can open (a preview of a draft shows the draft's own).
-          required: [questionCount, timeLimitMinutes, passPercent, moduleCount]
+          required: [questionCount, timeLimitMinutes, passPercent, modules]
           additionalProperties: false
           properties:
-            moduleCount:
-              type: integer
-              description: How many modules it draws on.
+            modules:
+              type: array
+              description: The titles of the modules it draws on.
+              items:
+                type: string
             questionCount:
               type: integer
             timeLimitMinutes:

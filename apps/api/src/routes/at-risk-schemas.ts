@@ -105,9 +105,10 @@ export const atRiskReportSchema = {
     course: {
       type: 'object',
       additionalProperties: false,
-      required: ['running', 'startsOn', 'endsOn', 'expectedPercent'],
+      required: ['running', 'notRunningReason', 'startsOn', 'endsOn', 'expectedPercent'],
       properties: {
         running: { type: 'boolean' },
+        notRunningReason: { type: ['string', 'null'], enum: ['not_published', 'archived', 'not_started', 'ended', null] },
         startsOn: { type: ['string', 'null'], format: 'date' },
         endsOn: { type: ['string', 'null'], format: 'date' },
         expectedPercent: { type: ['integer', 'null'], minimum: 0, maximum: 100 },

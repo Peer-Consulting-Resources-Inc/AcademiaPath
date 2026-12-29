@@ -58,7 +58,7 @@ function AttemptContent({ courseId, attemptId }: { courseId: string; attemptId: 
   const [state, setState] = useState<ViewState>({ status: 'loading' });
   const [selections, setSelections] = useState<Selections>({});
   const [confirming, setConfirming] = useState(false);
-  const { run, pending, result } = useCsrfAction();
+  const { run, pending, result, clearResult } = useCsrfAction();
 
   // AP-QA-02 (TC-24): focus follows each state change so keyboard and screen-reader users never land on the page body:
   // the attempt heading on arrival, the confirmation's first button, Submit again after "Keep working" (or a failed
@@ -223,9 +223,9 @@ function AttemptContent({ courseId, attemptId }: { courseId: string; attemptId: 
     <div className="space-y-6">
       {header}
       {attempt.deadlineAt ? <TimeRemaining key={attempt.serverTime} deadlineAt={attempt.deadlineAt} serverTime={attempt.serverTime} /> : null}
-      {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
       <form
         noValidate
+        onChange={clearResult} // "Answers saved." no longer holds once an answer changes.
         onSubmit={(event) => {
           event.preventDefault();
           setConfirming(true);
@@ -281,13 +281,14 @@ function AttemptContent({ courseId, attemptId }: { courseId: string; attemptId: 
             </div>
           </Alert>
         ) : (
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-center gap-3" data-testid="attempt-actions">
             <Button variant="secondary" onClick={() => void save()} disabled={pending}>
               {pending ? a.saving : a.save}
             </Button>
             <Button ref={submitRef} type="submit" disabled={pending}>
               {a.submit}
             </Button>
+            {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
           </div>
         )}
       </form>

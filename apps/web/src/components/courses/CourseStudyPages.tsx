@@ -148,7 +148,7 @@ function PracticeModules({ home }: { home: CourseHome }) {
   );
 }
 
-/** The course's mock exam, which draws on every module (AP-STUDY-03), on the course home's tab and on its own page. */
+/** The course's mock exam, which draws on every module with questions (AP-STUDY-03), on the course home's tab and on its own page. */
 export function CourseExam({ home }: { home: CourseHome }) {
   const { t } = useLocale();
   const activityId = home.study?.exam?.activityId;

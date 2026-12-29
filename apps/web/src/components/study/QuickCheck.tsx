@@ -69,7 +69,7 @@ export function QuickCheck({
       </p>
       {answered ? (
         <div className="mt-4 space-y-4">
-          <p ref={verdict} tabIndex={-1} className={`text-lg font-semibold focus:outline-none ${answered.result.correct ? 'text-emerald-700' : 'text-amber-800'}`}>
+          <p ref={verdict} tabIndex={-1} className={`text-lg font-semibold focus:outline-none ${answered.result.correct ? 'text-emerald-700' : 'text-red-700'}`}>
             {answered.result.correct ? r.correct : r.incorrect}
           </p>
           <AnsweredOptions question={question} result={answered.result} choice={answered.choice} language={language} />

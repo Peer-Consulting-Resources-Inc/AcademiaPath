@@ -69,8 +69,8 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
   async function examFactsOf(reader: Reader, courseId: string, packs: readonly CoursePack[]) {
     const mock = mockExamFacts(packs);
     if (mock) {
-      const { activityId, title, ...values } = mock;
-      return { ...values, source: 'mock_exam' as const, mockExam: { activityId, title } };
+      const { activityId, title, modules, ...values } = mock;
+      return { ...values, source: 'mock_exam' as const, mockExam: { activityId, title, modules } };
     }
     const [row] = await reader.select().from(courseExamFacts).where(eq(courseExamFacts.courseId, courseId));
     if (!row) return null;

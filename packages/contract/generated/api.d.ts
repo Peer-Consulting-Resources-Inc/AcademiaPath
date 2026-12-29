@@ -5873,7 +5873,9 @@ export interface paths {
          *     course order for staff), `practice` (a question built from a lesson sentence; check it with
          *     `/tutor/practice/check`), `material`, `quiz_prep` (quiz facts only, never questions or answers) and `ask`
          *     (free text: a fixed English/Spanish keyword match to one of the actions and a topic search; otherwise a clear
-         *     limitation with the supported actions).
+         *     limitation with the supported actions). A question about the meaning of a key term of the course's approved
+         *     study content ("What is X?") is answered with the term's definition and page first, then at most one short
+         *     passage.
          *
          *     Every course statement in a response is a verbatim quote with a reference; the tutor's own wording (in the
          *     requested language) only frames it, and study tips are labelled as general advice. Material is never
@@ -7055,6 +7057,11 @@ export interface components {
             course: {
                 /** @description Published and today between its dates (institution time zone). */
                 running: boolean;
+                /**
+                 * @description Why the course is not running; null while it is. `startsOn` and `endsOn` give the dates.
+                 * @enum {string|null}
+                 */
+                notRunningReason: "not_published" | "archived" | "not_started" | "ended" | null;
                 /** Format: date */
                 startsOn: string | null;
                 /** Format: date */
@@ -7132,6 +7139,8 @@ export interface components {
                 /** Format: uuid */
                 activityId: string;
                 title: string;
+                /** @description The titles of the modules it draws on. */
+                modules: string[];
             } | null;
         } | null;
         ExamFacts: {
@@ -7182,8 +7191,8 @@ export interface components {
                 questionCount: number;
                 timeLimitMinutes: number;
                 passPercent: number;
-                /** @description How many modules of the course it draws on. */
-                moduleCount: number;
+                /** @description The titles of the modules it draws on. */
+                modules: string[];
             } | null;
         } | null;
         /**
@@ -7302,7 +7311,6 @@ export interface components {
                 language: "en" | "es";
                 cards: {
                     sectionId: string;
-                    moduleNumber: number;
                     moduleTitle: string;
                     title: string | null;
                     keyPoints: {
@@ -9025,8 +9033,8 @@ export interface components {
             }[];
             /** @description AP-REBUILD-01 the course's mock exam, which draws on every module the reader can open (a preview of a draft shows the draft's own). */
             mockExam: {
-                /** @description How many modules it draws on. */
-                moduleCount: number;
+                /** @description The titles of the modules it draws on. */
+                modules: string[];
                 questionCount: number;
                 timeLimitMinutes: number;
                 passPercent: number;

@@ -196,7 +196,7 @@ export const studyPackOutlineSchema = strict(['activityId', 'version', 'revision
       practiceTests: { type: 'array', items: strict(['id', 'questionCount'], { id: { type: 'string' }, questionCount: { type: 'integer' } }) },
     }),
   },
-  mockExam: strict(['questionCount', 'timeLimitMinutes', 'passPercent', 'moduleCount'], { questionCount: { type: 'integer' }, timeLimitMinutes: { type: 'integer' }, passPercent: { type: 'integer' }, moduleCount: { type: 'integer' } }),
+  mockExam: strict(['questionCount', 'timeLimitMinutes', 'passPercent', 'modules'], { questionCount: { type: 'integer' }, timeLimitMinutes: { type: 'integer' }, passPercent: { type: 'integer' }, modules: { type: 'array', items: { type: 'string' } } }),
 });
 
 export const studyPackModuleSchema = strict(['activityId', 'version', 'revision', 'module'], {

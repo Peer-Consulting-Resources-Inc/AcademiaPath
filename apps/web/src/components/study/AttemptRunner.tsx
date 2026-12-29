@@ -231,7 +231,7 @@ export function AttemptRunner({
           {feedbackMode && answer.feedback ? (
             <div className="space-y-4" data-testid="attempt-feedback">
               <QuestionText question={question} language={language} />
-              <p ref={verdict} tabIndex={-1} className={cn('text-lg font-semibold focus:outline-none', answer.feedback.correct ? 'text-emerald-700' : 'text-amber-800')}>
+              <p ref={verdict} tabIndex={-1} className={cn('text-lg font-semibold focus:outline-none', answer.feedback.correct ? 'text-emerald-700' : 'text-red-700')}>
                 {answer.feedback.correct ? t.studyPacks.reader.correct : t.studyPacks.reader.incorrect}
               </p>
               <AnsweredOptions question={question} result={answer.feedback} choice={answer.choice} language={language} />

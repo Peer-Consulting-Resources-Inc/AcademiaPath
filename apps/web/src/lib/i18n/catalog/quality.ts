@@ -107,7 +107,7 @@ const en = {
     },
     DOCUMENT_NO_TEXT: {
       title: (value: string) => `No text could be read from “${value}”; it may be a scanned image.`,
-      fix: 'Upload a version with selectable text, so screen readers and the course tutor can use it.',
+      fix: 'Upload a version with selectable text, so screen readers and the study assistant can use it.',
     },
     DOCUMENT_TEXT_TRUNCATED: {
       title: (value: string) => `Only the first part of “${value}” could be read.`,
@@ -237,7 +237,7 @@ const es: QualityMessages = {
     },
     DOCUMENT_NO_TEXT: {
       title: (value: string) => `No se pudo leer texto de «${value}»; puede ser una imagen escaneada.`,
-      fix: 'Sube una versión con texto seleccionable, para que los lectores de pantalla y el tutor del curso puedan usarla.',
+      fix: 'Sube una versión con texto seleccionable, para que los lectores de pantalla y el asistente de estudio puedan usarla.',
     },
     DOCUMENT_TEXT_TRUNCATED: {
       title: (value: string) => `Solo se pudo leer la primera parte de «${value}».`,

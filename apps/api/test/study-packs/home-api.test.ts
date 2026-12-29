@@ -308,9 +308,9 @@ describe('study pack home, insights and mock settings API (PostgreSQL)', { skip:
       [10, 30, 70],
     );
     // Students keep the approved settings until the draft is approved.
-    assert.deepEqual(expectStatus(await call('student', 'GET', `${base()}/study-pack/student`), 200).mockExam, { questionCount: 40, timeLimitMinutes: 60, passPercent: 65, moduleCount: 1 });
+    assert.deepEqual(expectStatus(await call('student', 'GET', `${base()}/study-pack/student`), 200).mockExam, { questionCount: 40, timeLimitMinutes: 60, passPercent: 65, modules: ['Readings'] });
     await approvePack();
-    assert.deepEqual(expectStatus(await call('student', 'GET', `${base()}/study-pack/student`), 200).mockExam, { questionCount: 10, timeLimitMinutes: 30, passPercent: 70, moduleCount: 1 });
+    assert.deepEqual(expectStatus(await call('student', 'GET', `${base()}/study-pack/student`), 200).mockExam, { questionCount: 10, timeLimitMinutes: 30, passPercent: 70, modules: ['Readings'] });
     const exam = expectStatus(await call('student', 'POST', `${me()}/attempts`, { kind: 'mock', mode: 'exam' }), 201);
     assert.deepEqual([exam.total, exam.timeLimitMinutes, exam.passPercent], [10, 30, 70]);
     assert.ok(Math.abs(Date.parse(exam.deadlineAt) - Date.parse(exam.startedAt) - 30 * 60_000) < 1000);

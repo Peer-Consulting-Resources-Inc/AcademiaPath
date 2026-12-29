@@ -61,7 +61,7 @@ export function CourseStudy({ home, tutor }: { home: CourseHome; tutor: boolean 
             key: 'exam',
             href: certification ? tabHref('mock-exam') : pageHref(courseId, 'exam'),
             title: s.exam,
-            text: s.examText(study.exam.questionCount, study.exam.timeLimitMinutes),
+            text: s.examText(study.exam.questionCount, study.exam.timeLimitMinutes, study.exam.modules),
             icon: <path d="M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm0-12v4l2.5 2M9.5 2.5h5" />,
           },
         ]

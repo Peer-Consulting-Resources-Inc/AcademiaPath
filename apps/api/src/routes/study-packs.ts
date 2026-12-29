@@ -596,7 +596,7 @@ export const studyPackRoutes: FastifyPluginAsync<PackBuildOptions> = async (app,
       const { access, row, pack } = await readablePack(request, request.params, version);
       const outline = studentOutline(pack);
       // Students take the course's mock exam; a preview of a draft shows its own.
-      const mockExam = version === 'approved' ? courseMockExam(await examPacks(access, row, pack)) : { ...outline.mockExam, moduleCount: outline.mockExam.questionCount ? 1 : 0 };
+      const mockExam = version === 'approved' ? courseMockExam(await examPacks(access, row, pack)) : { ...outline.mockExam, modules: outline.mockExam.questionCount ? [pack.modules[0]!.title] : [] };
       return { activityId: request.params.activityId, version, revision: row.revision, ...outline, mockExam };
     },
   );

@@ -296,7 +296,12 @@ const en = {
   },
   exam: {
     heading: 'Mock exam',
-    intro: (count: number, minutes: number, pass: number) => `${count} questions from every module · ${minutes} minutes · pass mark ${pass}%`,
+    /** Which modules the questions come from: one by its title, several by how many (their titles follow). */
+    intro: (count: number, minutes: number, pass: number, modules: readonly string[]) =>
+      `${count} questions from ${modules.length === 1 ? `“${modules[0]}”` : `${modules.length} modules`} · ${minutes} minutes · pass mark ${pass}%`,
+    covers: 'Modules covered:',
+    // The course team's own settings, for one document.
+    summary: (count: number, minutes: number, pass: number) => `${count} questions · ${minutes} minutes · pass mark ${pass}%`,
     modeHeading: 'Mode',
     examMode: 'Exam mode',
     examModeHint: 'Timed; flag and change answers, then see the explanations at the end.',
@@ -395,6 +400,7 @@ const en = {
     incorrect: 'Not quite.',
     correctAnswer: 'Correct answer',
     yourAnswer: 'Your answer',
+    yourWrongAnswer: 'Your answer: incorrect',
     definitionBelongsTo: (term: string) => `This is the definition of “${term}”.`,
     notes: 'My notes',
     notesHint: 'Private and saved automatically: only you can see your notes.',
@@ -736,7 +742,10 @@ const es: StudyPackMessages = {
   },
   exam: {
     heading: 'Simulacro de examen',
-    intro: (count: number, minutes: number, pass: number) => `${count} preguntas de todos los módulos · ${minutes} minutos · nota mínima ${pass} %`,
+    intro: (count: number, minutes: number, pass: number, modules: readonly string[]) =>
+      `${count} preguntas de ${modules.length === 1 ? `«${modules[0]}»` : `${modules.length} módulos`} · ${minutes} minutos · nota mínima ${pass} %`,
+    covers: 'Módulos incluidos:',
+    summary: (count: number, minutes: number, pass: number) => `${count} preguntas · ${minutes} minutos · nota mínima ${pass} %`,
     modeHeading: 'Modalidad',
     examMode: 'Modo examen',
     examModeHint: 'Con tiempo; marca y cambia respuestas, y ve las explicaciones al final.',
@@ -834,6 +843,7 @@ const es: StudyPackMessages = {
     incorrect: 'No del todo.',
     correctAnswer: 'Respuesta correcta',
     yourAnswer: 'Tu respuesta',
+    yourWrongAnswer: 'Tu respuesta: incorrecta',
     definitionBelongsTo: (term: string) => `Esta es la definición de «${term}».`,
     notes: 'Mis notas',
     notesHint: 'Privadas y guardadas automáticamente: solo tú puedes ver tus notas.',

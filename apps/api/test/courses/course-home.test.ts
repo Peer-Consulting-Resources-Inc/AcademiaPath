@@ -282,7 +282,7 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
     await approvePack(academic);
 
     const view = await home('student', cert);
-    assert.deepEqual(view.examFacts, { questionCount: 10, timeLimitMinutes: 25, passPercent: 75, answersPerQuestion: 4, source: 'mock_exam', mockExam: { activityId: cert.document, title: 'Handbook' } });
+    assert.deepEqual(view.examFacts, { questionCount: 10, timeLimitMinutes: 25, passPercent: 75, answersPerQuestion: 4, source: 'mock_exam', mockExam: { activityId: cert.document, title: 'Handbook', modules: ['Readings'] } });
     problem(await request('instructor', 'PUT', `/courses/${cert.course}/exam-facts`, FACTS), 409, 'EXAM_FACTS_FROM_MOCK_EXAM');
     assert.equal(sectionOf(view, cert.readings).studyPack?.activityId, cert.document);
     assert.deepEqual(view.tackle.map((entry) => [entry.activityId, entry.sectionId, entry.title]), [[cert.document, advice.id, 'How to tackle the questions']]);
@@ -318,7 +318,7 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
       started: false,
     });
     assert.deepEqual([modules.length, view.study?.moduleCount, view.study?.doneCount, view.study?.practice.moduleCount], [1, 1, 0, 1]);
-    assert.deepEqual(view.study?.exam, { activityId: cert.document, title: 'Handbook', questionCount: 10, timeLimitMinutes: 25, passPercent: 75, moduleCount: 1 });
+    assert.deepEqual(view.study?.exam, { activityId: cert.document, title: 'Handbook', questionCount: 10, timeLimitMinutes: 25, passPercent: 75, modules: ['Readings'] });
     assert.deepEqual((await home('instructor', cert)).study, view.study);
 
     // The academic home has the same study pack and none of the exam prep.

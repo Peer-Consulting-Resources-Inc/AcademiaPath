@@ -45,7 +45,7 @@ const en = {
   // Administrator: prerequisites
   prerequisitesTitle: 'Section prerequisites',
   prerequisitesIntro:
-    'A section opens for students once they complete every activity in the sections it requires. The server enforces this for lessons, documents, quizzes, assignments and the tutor. Staff are never locked.',
+    'A section opens for students once they complete every activity in the sections it requires. The server enforces this for lessons, documents, quizzes, assignments and the study assistant. Staff are never locked.',
   requires: 'Requires',
   opensFreely: 'Open to students',
   hiddenNote: 'A requirement on a hidden section is ignored for students.',
@@ -102,7 +102,7 @@ const es: ProgressMessages = {
   notStartedCount: 'Sin empezar',
   prerequisitesTitle: 'Requisitos de las secciones',
   prerequisitesIntro:
-    'Una sección se abre para los estudiantes cuando completan todas las actividades de las secciones que requiere. El servidor lo aplica a lecciones, documentos, cuestionarios, tareas y el tutor. El personal nunca queda bloqueado.',
+    'Una sección se abre para los estudiantes cuando completan todas las actividades de las secciones que requiere. El servidor lo aplica a lecciones, documentos, cuestionarios, tareas y el asistente de estudio. El personal nunca queda bloqueado.',
   requires: 'Requiere',
   opensFreely: 'Abierta para estudiantes',
   hiddenNote: 'Un requisito sobre una sección oculta no se aplica a los estudiantes.',

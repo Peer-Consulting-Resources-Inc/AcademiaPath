@@ -135,7 +135,7 @@ describe('AP-REBUILD-01 C1: a course of one PDF per module (PostgreSQL)', { skip
     for (const who of ['student', 'instructor'] as const) {
       const home = await ok(who, 'GET', `/courses/${course}/home`);
       assert.deepEqual(home.sections.map((section: { title: string }) => section.title), ['Signals', 'Supplies'], `${who} sees no empty section`);
-      assert.deepEqual([home.study.moduleCount, home.study.current.title, home.study.current.number, home.study.practice.moduleCount, home.study.exam.moduleCount], [2, 'Signals', 1, 2, 2]);
+      assert.deepEqual([home.study.moduleCount, home.study.current.title, home.study.current.number, home.study.practice.moduleCount, home.study.exam.modules], [2, 'Signals', 1, 2, ['Signals', 'Supplies']]);
     }
     const { items } = await ok('student', 'GET', `/courses/${course}/study-packs/me`);
     assert.deepEqual(items.map((item: { modules: Array<{ title: string }> }) => item.modules.map((module) => module.title)), [['Signals'], ['Supplies']]);
@@ -151,9 +151,38 @@ describe('AP-REBUILD-01 C1: a course of one PDF per module (PostgreSQL)', { skip
     assert.ok(inputs[1]!.courseTerms!.length > 0 && inputs[1]!.courseTerms!.every((term) => terms.has(term.term) && term.language === 'en'));
   });
 
+  it('the study assistant answers "What is X?" about a key term with its definition and page first', async () => {
+    type Quote = { kind: string; text: string; ref: number };
+    const ask = (question: string, language: 'en' | 'es', activityId?: string) => ok('student', 'POST', `/courses/${course}/tutor/guide`, { action: 'ask', language, question, ...(activityId ? { activityId } : {}) });
+    const terms = async (document: string) => (await ok('student', 'GET', `${student(document)}/modules/m1`)).module.keyTerms as Array<{ term: string; definition: string; source: { segmentIndex: number } }>;
+    // Both handbooks define these terms: the one being studied answers, else the first of the course.
+    for (const [document, studying] of [[documents[1]!, true], [documents[0]!, false]] as const) {
+      const own = await terms(document);
+      assert.ok(own.length > 3);
+      for (const { term, definition, source } of own.slice(0, 4)) {
+        for (const [question, language] of [[`What is ${term}?`, 'en'], [`¿Qué significa ${term.toUpperCase()}?`, 'es']] as const) {
+          const answer = await ask(question, language, studying ? document : undefined);
+          assert.deepEqual([answer.intent, answer.grounding, answer.focus.activityId], ['explain', 'grounded', document]);
+          const quotes: Quote[] = answer.blocks.filter((block: Quote) => block.kind === 'quote');
+          assert.equal(quotes[0]!.text, definition, 'the definition comes first');
+          const reference = answer.references.find((entry: { ref: number }) => entry.ref === quotes[0]!.ref);
+          assert.deepEqual([reference.activityId, reference.location.segmentIndex], [document, source.segmentIndex], 'with its page');
+          assert.ok(quotes.length <= 2 && (quotes[1]?.text.length ?? 0) <= 300, 'then at most one short passage');
+          assert.ok(!quotes[1] || (quotes[1].text !== definition && quotes[1].text.toLowerCase().includes(term.toLowerCase())));
+        }
+      }
+    }
+    // A module students cannot open is never quoted.
+    const { term } = (await terms(documents[0]!))[0]!;
+    await database.db.update(sections).set({ isVisible: false }).where(eq(sections.id, sectionIds[0]!));
+    const elsewhere = await ask(`What is ${term}?`, 'en');
+    await database.db.update(sections).set({ isVisible: true }).where(eq(sections.id, sectionIds[0]!));
+    assert.ok(elsewhere.references.length > 0 && elsewhere.references.every((reference: { activityId: string }) => reference.activityId !== documents[0]));
+  });
+
   it('the mock exam draws on every module from any of them, and scores each', async () => {
     const outline = await ok('student', 'GET', student(documents[1]!));
-    assert.deepEqual([outline.mockExam.moduleCount, outline.mockExam.questionCount], [2, 40]);
+    assert.deepEqual([outline.mockExam.modules, outline.mockExam.questionCount], [['Signals', 'Supplies'], 40]);
     const exam: Attempt = await ok('student', 'POST', attempts(documents[0]!), { kind: 'mock', mode: 'exam' }, 201);
     assert.equal(exam.total, 40);
     assert.deepEqual([...new Set(exam.questions.map((question) => `${question.activityId} ${question.moduleTitle}`))].sort(), [`${documents[0]} Signals`, `${documents[1]} Supplies`].sort());
@@ -189,7 +218,7 @@ describe('AP-REBUILD-01 C1: a course of one PDF per module (PostgreSQL)', { skip
   it('the exam leaves out a module students cannot open; a module hidden later keeps the attempt readable', async () => {
     const open: Attempt = await ok('student', 'POST', attempts(documents[0]!), { kind: 'mock', mode: 'practice' }, 201);
     await setVisible(false);
-    assert.equal((await ok('student', 'GET', student(documents[0]!))).mockExam.moduleCount, 1);
+    assert.deepEqual((await ok('student', 'GET', student(documents[0]!))).mockExam.modules, ['Signals'], 'a single module is named');
     assert.equal((await ok<Attempt>('student', 'GET', `${attempts(documents[0]!)}/${open.id}`)).questions.length, open.total);
     const fresh: Attempt = await ok('student', 'POST', attempts(documents[0]!), { kind: 'mock', mode: 'practice', restart: true }, 201);
     assert.deepEqual([...new Set(fresh.questions.map((question) => question.activityId))], [documents[0]]);

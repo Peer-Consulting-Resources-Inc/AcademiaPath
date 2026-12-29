@@ -94,8 +94,9 @@ function Overview({ home, study }: { home: CourseHome; study: ReactNode }) {
       {facts ? (
         <section aria-labelledby="exam-facts-heading" data-testid="exam-facts">
           <h2 id="exam-facts-heading" className="text-xl font-semibold tracking-tight text-brand-600">
-            {h.factsHeading}
+            {facts.mockExam ? h.mockFactsHeading : h.factsHeading}
           </h2>
+          {facts.mockExam ? <p className="mt-1 text-sm break-words text-slate-600">{h.mockCovers(facts.mockExam.modules)}</p> : null}
           <dl className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
             {(
               [

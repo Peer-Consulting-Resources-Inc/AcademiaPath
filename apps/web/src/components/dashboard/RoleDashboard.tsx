@@ -425,7 +425,7 @@ function TeachingCard({ course, role }: { course: Course; role: 'instructor' | '
             {t.progress.studentProgress}
           </Link>
           <Link href={`/courses/${course.id}/tutor`} className={linkClass}>
-            {t.nav.tutor}
+            {t.nav.studyAssistant}
           </Link>
           <Link href={`/courses/${course.id}/announcements`} className={linkClass}>
             {t.nav.announcements}

@@ -27,6 +27,7 @@ import {
   riskLevel,
   wholeDaysSince,
   type MissingAssignment,
+  type NotRunningReason,
   type RiskLevel,
   type RiskSignal,
   type RiskThresholds,
@@ -79,7 +80,7 @@ export type AtRiskStudent = {
 
 export type AtRiskReport = {
   generatedAt: Date;
-  course: { running: boolean; startsOn: string | null; endsOn: string | null; expectedPercent: number | null };
+  course: { running: boolean; notRunningReason: NotRunningReason | null; startsOn: string | null; endsOn: string | null; expectedPercent: number | null };
   students: AtRiskStudent[];
 };
 
@@ -218,7 +219,7 @@ export async function buildAtRiskReport(executor: Reader, course: CourseRecord, 
 
   return {
     generatedAt: now,
-    course: { running: timing.running, startsOn: period?.startsOn ?? null, endsOn: period?.endsOn ?? null, expectedPercent: timing.expectedPercent },
+    course: { running: timing.running, notRunningReason: course.status === 'archived' ? 'archived' : timing.notRunningReason, startsOn: period?.startsOn ?? null, endsOn: period?.endsOn ?? null, expectedPercent: timing.expectedPercent },
     students: results,
   };
 }

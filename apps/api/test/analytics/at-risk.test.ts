@@ -35,7 +35,7 @@ type Item = {
 };
 type Report = {
   generatedAt: string;
-  course: { running: boolean; startsOn: string | null; endsOn: string | null; expectedPercent: number | null };
+  course: { running: boolean; notRunningReason: string | null; startsOn: string | null; endsOn: string | null; expectedPercent: number | null };
   thresholds: typeof DEFAULTS & { isDefault: boolean; updatedAt: string | null };
   summary: { high: number; medium: number; none: number; total: number };
   items: Item[];
@@ -175,7 +175,7 @@ describe('at-risk students report (AP-ANALYTICS-01, PostgreSQL)', { skip: testSe
   it('flags a student with each signal, with readable reasons and numbers; the active classmate is not flagged', async () => {
     assert.equal((await w.call('instructor', 'GET', `${A()}/at-risk`)).headers['cache-control'], 'no-store');
     const body = await report();
-    assert.deepEqual(body.course, { running: true, startsOn: '2026-08-17', endsOn: '2026-12-11', expectedPercent: 50 });
+    assert.deepEqual(body.course, { running: true, notRunningReason: null, startsOn: '2026-08-17', endsOn: '2026-12-11', expectedPercent: 50 });
     assert.deepEqual(body.thresholds, { ...DEFAULTS, isDefault: true, updatedAt: null });
     const student = body.items.find((i) => i.student.id === users.student)!;
     assert.equal(student.level, 'high');
@@ -330,18 +330,20 @@ describe('at-risk students report (AP-ANALYTICS-01, PostgreSQL)', { skip: testSe
     try {
       current = new Date('2026-12-20T15:00:00.000Z'); // after the term ended
       const ended = await report();
-      assert.deepEqual([ended.course.running, ended.course.expectedPercent], [false, 100]);
+      assert.deepEqual([ended.course.running, ended.course.notRunningReason, ended.course.expectedPercent], [false, 'ended', 100]);
       assert.ok(ended.items.every((i) => !types(i).includes('inactivity')));
       const student = ended.items.find((i) => i.student.id === users.student)!;
       assert.ok(types(student).includes('behind_schedule'), '37 % done, 100 % expected');
       current = new Date('2026-08-10T15:00:00.000Z'); // before it started
       const early = await report();
-      assert.deepEqual([early.course.running, early.course.expectedPercent], [false, 0]);
+      assert.deepEqual([early.course.running, early.course.notRunningReason, early.course.startsOn, early.course.expectedPercent], [false, 'not_started', '2026-08-17', 0]);
       assert.ok(early.items.every((i) => !types(i).includes('inactivity') && !types(i).includes('behind_schedule')));
       current = NOW;
       await sql("UPDATE courses SET status = 'draft' WHERE id = $1", [w.courses.A.id]);
       const draft = await report();
-      assert.equal(draft.course.running, false, 'a draft course is not running');
+      assert.deepEqual([draft.course.running, draft.course.notRunningReason], [false, 'not_published'], 'a draft course is not running');
+      await sql("UPDATE courses SET status = 'archived' WHERE id = $1", [w.courses.A.id]);
+      assert.equal((await report()).course.notRunningReason, 'archived');
       assert.ok(draft.items.every((i) => !types(i).includes('inactivity')));
     } finally {
       current = NOW;

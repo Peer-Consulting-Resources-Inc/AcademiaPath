@@ -107,7 +107,7 @@ export function CheatSheetTab({ courseId }: { courseId: string }) {
                         {title}
                       </span>
                       <span className="block text-xs text-slate-500">
-                        {t.studyPacks.home.moduleNumber(card.moduleNumber)} · {h.counts(card.keyPoints.length, card.terms.length)}
+                        {h.counts(card.keyPoints.length, card.terms.length)}
                       </span>
                     </summary>
                     <div className="space-y-4 border-t border-slate-200 px-4 py-3">

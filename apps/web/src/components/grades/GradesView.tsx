@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Breadcrumbs } from '@/components/ui/PageHeader';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
+import { cn } from '@/lib/cn';
 import type { Course, CurrentUser, Gradebook, StudentGrades } from '@/lib/api/types';
 import { CategoryList, CourseGradeValue, ExportCsvButton, ReleaseSelection } from './gradebookDisplay';
 import { ReleaseGradesButton } from './ReleaseGradesButton';
@@ -107,6 +108,9 @@ function useLoad<T>(fetcher: () => Promise<T>) {
   return { state, load };
 }
 
+/** Who each row is about: wide enough for a name, and in place while the grades scroll sideways. The edge is a shadow because a collapsed border would scroll away. */
+const STUDENT_COLUMN = 'sticky left-0 z-10 w-40 min-w-40 max-w-40 bg-white py-2 pr-3 shadow-[inset_-1px_0_0_var(--color-slate-200)] sm:w-64 sm:min-w-64 sm:max-w-64 sm:pr-4';
+
 /** Instructor view: one row per student, one column per approved quiz or assignment, and the policy's course grade. */
 function StaffGradebook({ courseId, canRelease }: { courseId: string; canRelease: boolean }) {
   const { t } = useLocale();
@@ -176,7 +180,7 @@ function StaffGradebook({ courseId, canRelease }: { courseId: string; canRelease
         <table className="w-full text-left text-sm">
           <thead className="border-b border-slate-200 align-bottom text-slate-500">
             <tr>
-              <th scope="col" className="py-2 pr-4 font-medium">
+              <th scope="col" className={cn(STUDENT_COLUMN, 'font-medium')}>
                 {b.student}
               </th>
               {book.columns.map((column) => (
@@ -211,11 +215,13 @@ function StaffGradebook({ courseId, canRelease }: { courseId: string; canRelease
           <tbody>
             {book.items.map((row) => (
               <tr key={row.student.id} className="border-b border-slate-100 align-top" data-student={row.student.email}>
-                <th scope="row" className="py-2 pr-4 font-normal">
+                <th scope="row" className={cn(STUDENT_COLUMN, 'font-normal')}>
                   <Link href={`/courses/${courseId}/grades/students/${row.student.id}`} className="block text-brand-700 hover:underline">
                     {row.student.givenName} {row.student.familyName}
                   </Link>
-                  <span className="block text-xs break-all text-slate-500">{row.student.email}</span>
+                  <span className="block truncate text-xs text-slate-500" title={row.student.email}>
+                    {row.student.email}
+                  </span>
                   <span className="block text-xs text-slate-500">{g.counts(row.counts.needsGrading, row.counts.unreleased)}</span>
                 </th>
                 {row.cells.map((cell) => (

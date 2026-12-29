@@ -15,7 +15,7 @@ import { StudyFrame, type StudyBase } from './chrome';
 type Mode = 'exam' | 'practice';
 
 /**
- * AP-STUDY-03 mock exam: questions drawn from every module of the course (the course team sets how many), one at a
+ * AP-STUDY-03 mock exam: questions drawn from every module that has some (it names them; the course team sets how many), one at a
  * time with a question palette. Exam mode is timed with the pass mark and shows answers at the end; practice mode is
  * untimed and checks each answer straight away. Ungraded.
  */
@@ -77,7 +77,12 @@ function MockExam({ embedded, base, courseId, activityId, onFinished }: { embedd
       <Title id={`${id}-heading`} className={`leading-tight font-bold text-brand-600 ${embedded ? 'text-xl' : 'text-[1.75rem] sm:text-[2.1rem]'}`}>
         {e.heading}
       </Title>
-      <p className="text-sm text-slate-700">{e.intro(mockExam.questionCount, mockExam.timeLimitMinutes, mockExam.passPercent)}</p>
+      <p className="text-sm text-slate-700">{e.intro(mockExam.questionCount, mockExam.timeLimitMinutes, mockExam.passPercent, mockExam.modules)}</p>
+      {mockExam.modules.length > 1 ? (
+        <p className="text-sm break-words text-slate-600" data-testid="mock-exam-modules">
+          {e.covers} {mockExam.modules.join(' · ')}
+        </p>
+      ) : null}
       <p className="text-xs text-slate-500">{t.studyPacks.ungraded}</p>
     </div>
   );

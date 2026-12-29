@@ -240,7 +240,7 @@ describe('the study part of the course home', () => {
     assert.equal(home.current?.nextSection?.id, sectionsOf(0)[0]);
     assert.ok(home.current!.remainingMinutes > 0);
     assert.equal(home.practice.moduleCount, 6);
-    assert.deepEqual([home.exam?.activityId, home.exam?.moduleCount], ['a', 2]);
+    assert.deepEqual([home.exam?.activityId, home.exam?.modules.length], ['a', 2]);
     assert.equal(studyHome([], []), null);
   });
 
