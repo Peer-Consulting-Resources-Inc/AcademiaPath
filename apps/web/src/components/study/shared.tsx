@@ -65,22 +65,25 @@ export function BlockView({ block, renderText, headings = false }: { block: Stud
       );
     case 'table':
       return (
-        <div className="overflow-x-auto" tabIndex={0}>
-          <table className="min-w-full text-left text-sm">
-            <thead>
-              <tr>
-                {block.header.map((cell, index) => (
-                  <th key={index} scope="col" className="border-b border-slate-200 px-2 py-1 font-semibold">
-                    {cell}
-                  </th>
-                ))}
-              </tr>
-            </thead>
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} data-testid="lesson-table">
+          <table className="min-w-full text-left text-base leading-snug">
+            {/* A table without a row of column names (or shown one printed row per line) has no header. */}
+            {block.header.length ? (
+              <thead className="bg-brand-50 text-brand-900">
+                <tr>
+                  {block.header.map((cell, index) => (
+                    <th key={index} scope="col" className="px-3 py-2 align-bottom font-semibold">
+                      {cell}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+            ) : null}
             <tbody>
               {block.rows.map((row, rowIndex) => (
-                <tr key={rowIndex}>
+                <tr key={rowIndex} className="border-t border-slate-200 first:border-t-0">
                   {row.map((cell, index) => (
-                    <td key={index} className="border-b border-slate-100 px-2 py-1">
+                    <td key={index} className="px-3 py-2 align-top">
                       {cell}
                     </td>
                   ))}

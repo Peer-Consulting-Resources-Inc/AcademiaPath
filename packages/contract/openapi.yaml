@@ -16382,6 +16382,9 @@ components:
           $ref: "#/components/schemas/StudyPackSource"
     StudyPackTableBlock:
       type: object
+      description: >-
+        A table of the document. `header` is empty when its first row does not name the columns; a table that cannot be
+        read reliably has one cell per printed row, so its text is never a run-on paragraph.
       required: [id, kind, header, rows, source]
       additionalProperties: false
       properties:

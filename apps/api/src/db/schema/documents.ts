@@ -13,7 +13,8 @@ export type DocumentSegment = { index: number; kind: 'page' | 'slide' | 'paragra
  * study pack then falls back to text-only heuristics). PDF: the outline (bookmarks, flattened, with their page) and, per
  * page segment, one `[fontSize, fontId]` pair per non-empty line of the segment's text (fontId is a per-document number;
  * pdf.js does not expose bold for standard fonts, so a line in a font other than the body font is the emphasis hint).
- * DOCX: heading levels from paragraph styles. PPTX: slide titles.
+ * DOCX: heading levels from paragraph styles. PPTX: slide titles. AP-REBUILD-01 C1, PDF only: the tables of its pages
+ * (`lines`: which non-empty lines of the segment they replace); absent in documents extracted before it.
  */
 export type DocumentStructure = {
   version: 1;
@@ -21,6 +22,7 @@ export type DocumentStructure = {
   lineHints: Array<Array<[number, number]> | null>;
   headings: Array<{ segmentIndex: number; level: number }>;
   slideTitles: Array<{ segmentIndex: number; title: string }>;
+  tables?: Array<{ segmentIndex: number; lines: number[]; rows: string[][]; header: boolean; reliable: boolean }>;
 };
 
 /** A summary point and the original-text evidence it was taken from. */

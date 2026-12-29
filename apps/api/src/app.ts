@@ -342,8 +342,9 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
     ...(documents.buildPack ? { buildPack: documents.buildPack } : {}),
   });
   app.register(courseHomeRoutes, { prefix: API_PREFIX });
-  app.register(studyPackRoutes, { prefix: API_PREFIX, ...(documents.buildPack ? { buildPack: documents.buildPack } : {}) });
-  app.register(studyPackAdminRoutes, { prefix: API_PREFIX, ...(documents.buildPack ? { buildPack: documents.buildPack } : {}) });
+  const packBuilds = { storage: documentStorage, ...(documents.extract ? { extract: documents.extract } : {}), ...(documents.buildPack ? { buildPack: documents.buildPack } : {}) };
+  app.register(studyPackRoutes, { prefix: API_PREFIX, ...packBuilds });
+  app.register(studyPackAdminRoutes, { prefix: API_PREFIX, ...packBuilds });
 
   return app;
 }

@@ -13,7 +13,7 @@ import { ApiProblem } from '../http/errors.js';
 import { clientAddress } from '../http/client-address.js';
 import { getAuth } from '../auth/hooks.js';
 import { canInCourse, getCourseAccess } from '../auth/authorization.js';
-import { buildInWorker, studyPackInput } from '../study-packs/build.js';
+import { BUILD_MARGIN_MS, storedPackBuilder, type PackBuildOptions } from '../study-packs/build-stored.js';
 import { courseTermsFor } from '../study-packs/course-terms.js';
 import { batchCandidate, CURRENT_GENERATOR_VERSION, isOutdated, overviewStatus, storeMainBuild, type BatchMode, type OverviewStatus } from '../study-packs/main-document.js';
 import { WORKING_STATUSES, type StudyPackRow } from '../study-packs/store.js';
@@ -35,8 +35,6 @@ import {
 export const STUDY_PACK_BATCH_RATE_LIMIT = { max: 60, timeWindow: 60_000 };
 /** At most this many documents per batch request ("small batches"). */
 export const STUDY_PACK_BATCH_MAX = 5;
-/** Kept free in the request's time budget after the last build, for storing it and answering. */
-const BATCH_MARGIN_MS = 1500;
 
 /** A revision as the overview needs it: never the pack JSON itself (it can be large). */
 type RevisionInfo = {
@@ -81,8 +79,9 @@ function presentRow(entry: MainDocument) {
   };
 }
 
-export const studyPackAdminRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWorker }> = async (app, { buildPack = buildInWorker }) => {
+export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async (app, options) => {
   const { db, config } = app;
+  const buildStored = storedPackBuilder(options, config.documents);
   const adminRead = { preValidation: [app.requireAuth, app.requireAdministrator] };
   const adminWrite = { preValidation: [app.requireAuth, app.requireCsrf, app.requireAdministrator] };
   const perPerson = {
@@ -180,7 +179,7 @@ export const studyPackAdminRoutes: FastifyPluginAsync<{ buildPack?: typeof build
   );
 
   /** Builds one main document's pack outside any transaction, then stores it if it is still wanted. */
-  async function buildOne(request: FastifyRequest, entry: MainDocument, stillWanted: (working: RevisionInfo | null, live: RevisionInfo | null) => boolean, audit: Record<string, unknown>) {
+  async function buildOne(request: FastifyRequest, entry: MainDocument, stillWanted: (working: RevisionInfo | null, live: RevisionInfo | null) => boolean, audit: Record<string, unknown>, budgetMs?: number) {
     const pointer = readDocumentConfig(entry.config);
     const [document] = pointer
       ? await db
@@ -190,7 +189,7 @@ export const studyPackAdminRoutes: FastifyPluginAsync<{ buildPack?: typeof build
       : [];
     if (!document) return null;
     const restoredPages = (entry.working ?? entry.live)?.restoredPages ?? [];
-    const outcome = await buildPack(studyPackInput(document, restoredPages, await courseTermsFor(db, entry.course.id, entry.section.id)), config.documents.studyPackTimeoutMs);
+    const outcome = await buildStored(document, restoredPages, await courseTermsFor(db, entry.course.id, entry.section.id), request.log, budgetMs);
     const userId = getAuth(request).user.id;
     return db.transaction(async (tx) => {
       // AP-REBUILD-01: while content review is off, a successful build is published. The document itself is not: one that
@@ -210,8 +209,8 @@ export const studyPackAdminRoutes: FastifyPluginAsync<{ buildPack?: typeof build
     const processed: Processed[] = [];
     for (const entry of entries) {
       if (processed.length >= STUDY_PACK_BATCH_MAX) break;
-      if (processed.length && Date.now() - started + config.documents.studyPackTimeoutMs + BATCH_MARGIN_MS > config.documents.uploadTimeoutMs) break;
-      const row = await buildOne(request, entry, stillWanted, audit);
+      if (processed.length && Date.now() - started + config.documents.studyPackTimeoutMs + BUILD_MARGIN_MS > config.documents.uploadTimeoutMs) break;
+      const row = await buildOne(request, entry, stillWanted, audit, config.documents.uploadTimeoutMs - BUILD_MARGIN_MS - (Date.now() - started));
       processed.push({
         activityId: entry.activityId,
         courseId: entry.course.id,

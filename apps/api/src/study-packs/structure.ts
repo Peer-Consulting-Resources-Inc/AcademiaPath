@@ -10,7 +10,8 @@ import { isTitleFragment, VERSUS } from './clean.js';
 import { BULLET, endsSentence, NUMBERED, pageOf, phraseKey, sourceOf, wordCount } from './text.js';
 import { PACK_LIMITS, type SourceRef } from './types.js';
 
-export type Para = { kind: 'text' | 'bullet' | 'numbered' | 'heading'; text: string; number: number | null; source: SourceRef };
+/** A `table` has its `rows` (the first one names the columns when `header` is set); `text` is all of its words. */
+export type Para = { kind: 'text' | 'bullet' | 'numbered' | 'heading' | 'table'; text: string; number: number | null; source: SourceRef; rows?: string[][]; header?: boolean };
 export type RawSection = { title: string | null; source: SourceRef; paras: Para[] };
 /** `recap`: the paragraphs of the module's recap pages ("Let's Recap!", "Summary", "Resumen"…), not a section. */
 export type RawModule = { title: string; source: SourceRef; sections: RawSection[]; recap: Para[] };
@@ -79,7 +80,7 @@ function linesOfTitle(lines: Line[], index: number, key: string): number {
 function findTitleLine(lines: Line[], byPage: Map<number, number[]>, page: number, title: string, after: number): number | null {
   const key = phraseKey(title);
   for (const index of byPage.get(page) ?? []) {
-    if (index < after) continue;
+    if (index < after || lines[index]!.table) continue;
     const own = phraseKey(lines[index]!.text);
     if (!own) continue;
     if (own === key || (own.length >= 3 && key.startsWith(own) && (lines[index]!.heading || linesOfTitle(lines, index, key) > 1)) || (key.length >= 3 && own.startsWith(key) && wordCount(lines[index]!.text) <= 14)) return index;
@@ -236,9 +237,20 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
     }
     const target = ensureSection(line);
     const previous = target.paras[target.paras.length - 1];
+    if (line.table) {
+      const { rows, header, reliable } = line.table;
+      const next: Para = { kind: 'table', text: line.text, number: null, source: sourceOf(line.segment), rows, header };
+      // A table that goes on over the page, with its column names printed again or not at all.
+      const goesOn = reliable && previous?.kind === 'table' && previous.rows![0]!.length > 1 && previous.rows![0]!.length === rows[0]!.length && next.source.segmentIndex > previous.source.segmentIndex;
+      const again = goesOn && header && phraseKey(rows[0]!.join(' ')) === phraseKey(previous!.rows![0]!.join(' '));
+      if (goesOn && (again || !header)) Object.assign(previous!, { text: `${previous!.text}\n${line.text}`, rows: [...previous!.rows!, ...rows.slice(again ? 1 : 0)] });
+      else target.paras.push(next);
+      lastLine = '';
+      return;
+    }
     const bullet = BULLET.exec(line.text);
     const numbered = NUMBERED.exec(line.text);
-    if (previous && previous.kind !== 'heading' && lastLine && continues(lastLine, line.text)) {
+    if (previous && previous.kind !== 'heading' && previous.kind !== 'table' && lastLine && continues(lastLine, line.text)) {
       previous.text = join(previous.text, line.text);
     } else if (bullet) {
       target.paras.push({ kind: 'bullet', text: line.text.slice(bullet[0].length), number: null, source: sourceOf(line.segment) });
@@ -288,7 +300,7 @@ const CHAPTER_START = /^(?:(?:module|m[oó]dulo|chapter|cap[ií]tulo|unit|unidad
  */
 export function isLabelOnly(section: Pick<RawSection, 'paras'>, titles: readonly string[] = []): boolean {
   const texts = section.paras.filter((para) => para.kind !== 'heading');
-  if (!texts.length || texts.length > 2) return false;
+  if (!texts.length || texts.length > 2 || texts.some((para) => para.kind === 'table')) return false;
   const text = texts.map((para) => (para.number !== null ? `${para.number}. ${para.text}` : para.text)).join(' ').trim();
   if (wordCount(text) > 14 || endsSentence(text)) return false;
   const key = phraseKey(text);

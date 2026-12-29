@@ -6,6 +6,7 @@
  * can be restored by staff (`restoredPages`).
  */
 import type { DocumentFormat, DocumentSegment, DocumentStructure } from '../db/schema/index.js';
+import { atPageEdge, findRunningLines, repeatKey, type RunningLines } from '../documents/running-lines.js';
 import { detectLanguage } from '../tutor/text.js';
 import { repairLigatures } from './ligatures.js';
 import { BULLET, cleanInline, endsSentence, fold, NUMBERED, pageOf, phraseKey, sourceOf, wordCount } from './text.js';
@@ -25,7 +26,11 @@ export type Line = {
   chapterPage?: true;
   /** AP-REBUILD-01 C1: a title that was printed over several lines. */
   joined?: true;
+  /** AP-REBUILD-01 C1: the table this line is printed in (the same object for all its lines). */
+  table?: LineTable;
 };
+/** Its first row is the header, unless there is none; an unreliable table has one text per printed row. */
+export type LineTable = Pick<NonNullable<DocumentStructure['tables']>[number], 'rows' | 'header' | 'reliable'>;
 
 export type CleanResult = {
   lines: Line[];
@@ -87,12 +92,9 @@ export function isTitleFragment(title: string): boolean {
 }
 const SECOND_PERSON = /\b(?:you|your|yours|you're|tu|tus|t[uú]|usted|ustedes|te)\b/i;
 
-const EDGE_TOP = 2;
-const EDGE_BOTTOM = 3;
 const MAX_REMOVAL_ENTRIES = 400;
 
-const isEdge = (line: Line) => line.position < EDGE_TOP || line.position >= line.total - EDGE_BOTTOM;
-const repeatKey = (text: string) => fold(text).replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+const isEdge = (line: Line) => atPageEdge(line.position, line.total);
 const sample = (text: string) => (text.length > 120 ? `${text.slice(0, 117)}…` : text);
 
 function isPhone(text: string): boolean {
@@ -235,31 +237,14 @@ function increasing<T extends { number: number }>(items: T[]): T[] {
   return out;
 }
 
-/** Lines repeated at the top or bottom of at least 30 % of the pages (digits ignored): running headers and footers. */
-export function repeatedEdgeLines(lines: Line[], pageCount: number): Set<string> {
-  const repeated = new Set<string>();
-  if (pageCount < 5) return repeated;
-  const pagesByKey = new Map<string, Set<number>>();
-  for (const line of lines) {
-    // A full sentence of more than eight words is content, even when it repeats.
-    if (!isEdge(line) || (endsSentence(line.text) && wordCount(line.text) > 8)) continue;
-    const key = repeatKey(line.text);
-    if (!key) continue;
-    const set = pagesByKey.get(key) ?? new Set<number>();
-    set.add(line.segment.index);
-    pagesByKey.set(key, set);
-  }
-  const threshold = Math.max(3, Math.ceil(pageCount * 0.3));
-  for (const [key, pages] of pagesByKey) if (pages.size >= threshold) repeated.add(key);
-  return repeated;
-}
+/** The document's running headers and footers (documents/running-lines.ts). */
+export const runningLines = (lines: readonly Line[], pageCount: number): RunningLines => findRunningLines(lines.map(placeOf), pageCount);
+const placeOf = (line: Line) => ({ text: line.text, page: pageOf(line.segment), position: line.position, total: line.total });
 
 /** Why a line is dropped by its position on the page (a page number, a running header or footer), or null. */
-export function positionNoise(line: Line, repeated: Set<string>): 'page_number' | 'header_footer' | null {
-  if (!isEdge(line)) return null;
-  if (PAGE_NUMBER.test(line.text)) return 'page_number';
-  if (repeated.has(repeatKey(line.text)) && !(endsSentence(line.text) && wordCount(line.text) > 8)) return 'header_footer';
-  return null;
+export function positionNoise(line: Line, running: RunningLines): 'page_number' | 'header_footer' | null {
+  if (isEdge(line) && PAGE_NUMBER.test(line.text)) return 'page_number';
+  return running.has(placeOf(line)) ? 'header_footer' : null;
 }
 
 function bySegmentOf(lines: Line[]): Map<number, Line[]> {
@@ -281,8 +266,8 @@ function bySegmentOf(lines: Line[]): Map<number, Line[]> {
  */
 function classifyTextOnly(lines: Line[]): void {
   const pages = bySegmentOf(lines);
-  const repeated = repeatedEdgeLines(lines, pages.size);
-  const content = new Map([...pages].map(([segment, own]) => [segment, own.filter((line) => !positionNoise(line, repeated))]));
+  const running = runningLines(lines, pages.size);
+  const content = new Map([...pages].map(([segment, own]) => [segment, own.filter((line) => !positionNoise(line, running))]));
 
   const candidates = [...content].flatMap(([segment, own]) => {
     const found = chapterTitlePage(own);
@@ -351,7 +336,7 @@ function classifyTextOnly(lines: Line[]): void {
     const title = slides ? titled.get(segment) : undefined;
     const rest = own.filter((line) => !merged.has(line) && line !== title);
     if (title) {
-      const first = rest.findIndex((line) => !positionNoise(line, repeated));
+      const first = rest.findIndex((line) => !positionNoise(line, running));
       rest.splice(first < 0 ? rest.length : first, 0, title);
     }
     ordered.push(...rest);
@@ -379,13 +364,20 @@ export function linesOf(segments: DocumentSegment[], structure: DocumentStructur
   const out: Line[] = [];
   const cleaned = segments.map((segment) => segment.text.split('\n').filter((line) => line.trim()).map(cleanInline));
   const language = languageOf(cleaned.flat());
+  const tidy = (text: string) => repairLigatures(cleanInline(text), language);
+  const tables = new Map<string, LineTable>();
+  for (const { segmentIndex, lines, rows, header, reliable } of structure?.tables ?? []) {
+    const table: LineTable = { rows: rows.map((row) => row.map(tidy)), header, reliable };
+    for (const position of lines) tables.set(`${segmentIndex}:${position}`, table);
+  }
   segments.forEach((segment, order) => {
     const hints = structure?.lineHints?.[order] ?? null;
     const texts = cleaned[order]!.map((text) => repairLigatures(text, language));
     texts.forEach((text, position) => {
       if (!text) return;
       const hint = hints?.[position];
-      out.push({ text, segment, position, total: texts.length, size: hint?.[0] ?? 0, font: hint?.[1] ?? -1, heading: 0 });
+      const table = tables.get(`${segment.index}:${position}`);
+      out.push({ text, segment, position, total: texts.length, size: hint?.[0] ?? 0, font: hint?.[1] ?? -1, heading: 0, ...(table ? { table } : {}) });
     });
   });
   return out;
@@ -402,7 +394,7 @@ const CHAPTER_LABEL = /^(?:(?:module|m[oó]dulo|chapter|cap[ií]tulo|unit|unidad
  */
 function joinWrappedHeadings(lines: Line[], body: number): Set<Line> {
   const plain = new Set<Line>();
-  const large = lines.filter((line) => line.size >= body * 1.12);
+  const large = lines.filter((line) => line.size >= body * 1.12 && !line.table);
   const longest = new Map<number, number>();
   const onPage = new Map<string, { count: number; longest: number }>();
   const pageKey = (line: Line) => `${line.segment.index}:${line.size}`;
@@ -426,13 +418,13 @@ function joinWrappedHeadings(lines: Line[], body: number): Set<Line> {
   for (let index = 0; index < lines.length; index += 1) {
     const first = lines[index]!;
     kept.push(first);
-    if (first.size < body * 1.12 || BULLET.test(first.text)) continue;
+    if (first.size < body * 1.12 || first.table || BULLET.test(first.text)) continue;
     const group = [first];
     let text = first.text;
     let paragraph = false;
     for (let next = lines[index + 1]; next; next = lines[index + group.length]) {
       const last = group[group.length - 1]!;
-      const how = next.segment === last.segment && next.position === last.position + 1 && next.size === first.size ? link(last, next) : null;
+      const how = next.segment === last.segment && next.position === last.position + 1 && next.size === first.size && !next.table ? link(last, next) : null;
       if (!how) break;
       paragraph ||= how === 'text';
       text = joinTitle(text, next.text);
@@ -492,6 +484,7 @@ export function classifyHeadings(lines: Line[], format: DocumentFormat, structur
     return !/\s/.test(line.text) && previous?.segment === line.segment && previous.size === line.size && !ENDS_CLAUSE.test(previous.text) && wordCount(previous.text) >= 3;
   };
   const candidate = (line: Line) =>
+    !line.table &&
     shortTitle(line.text, line.joined ? WRAPPED_TITLE.words : 12) &&
     !plain.has(line) &&
     !isTitleFragment(line.text) &&
@@ -520,7 +513,7 @@ export function classifyHeadings(lines: Line[], format: DocumentFormat, structur
     else line.heading = 2;
   }
   // Numbered "1.2 Title" lines in the body font are still section headings.
-  for (const line of lines) if (!line.heading && shortTitle(line.text) && !isTitleFragment(line.text) && SUBNUMBERED.test(line.text) && !DOT_LEADER.test(line.text)) line.heading = SUBNUMBERED.exec(line.text)![1] ? 3 : 2;
+  for (const line of lines) if (!line.heading && !line.table && shortTitle(line.text) && !isTitleFragment(line.text) && SUBNUMBERED.test(line.text) && !DOT_LEADER.test(line.text)) line.heading = SUBNUMBERED.exec(line.text)![1] ? 3 : 2;
 }
 
 /** Steps B: removes noise and records why. */
@@ -529,16 +522,15 @@ export function cleanDocument(input: StudyPackInput, lines: Line[], outlineChapt
   const paged = input.format !== 'docx';
   const bySegment = bySegmentOf(lines);
   const segments = input.segments;
-  // Running headers and footers: the same line (digits ignored) at the top or bottom of at least 30 % of the pages.
-  const repeated = repeatedEdgeLines(lines, paged ? segments.length : 0);
+  const running = runningLines(lines, paged ? segments.length : 0);
   // AP-REBUILD-01 C1: a chapter's name (or its first words, cut to one line) printed above or below the chapter's pages.
   const chapterLines = lines.filter((line) => line.heading === 1).map((line) => ({ line, key: phraseKey(line.text) }));
   const chapterLabel = (line: Line) => {
-    if (!isEdge(line) || (line.heading && !isTitleFragment(line.text)) || wordCount(line.text) < 3) return false;
+    if (!isEdge(line) || line.table || (line.heading && !isTitleFragment(line.text)) || wordCount(line.text) < 3) return false;
     const key = phraseKey(line.text);
     return chapterLines.some((chapter) => chapter.line !== line && chapter.line.segment !== line.segment && chapter.key.startsWith(key));
   };
-  const atPosition = (line: Line) => (paged ? (positionNoise(line, repeated) ?? (chapterLabel(line) ? ('header_footer' as const) : null)) : null);
+  const atPosition = (line: Line) => (paged && !line.table ? (positionNoise(line, running) ?? (chapterLabel(line) ? ('header_footer' as const) : null)) : null);
   /** A page's lines without page numbers, running headers and footers. */
   const contentOf = (index: number) => (bySegment.get(index) ?? []).filter((line) => !atPosition(line));
   const removed: Removal[] = [];
@@ -612,15 +604,22 @@ export function cleanDocument(input: StudyPackInput, lines: Line[], outlineChapt
     content.forEach((line, position) => {
       const previous = content[position - 1];
       const next = content[position + 1];
-      if ((previous && !previous.heading && wraps(previous.text, line.text)) || (next && !line.heading && wraps(line.text, next.text))) wrapped.add(line);
+      if (line.table || (previous && !previous.heading && wraps(previous.text, line.text)) || (next && !line.heading && wraps(line.text, next.text))) wrapped.add(line);
     });
   }
 
   const aggregated = new Map<string, Removal>();
   const kept: Line[] = [];
   let linesRemoved = 0;
+  let table: LineTable | undefined;
   for (const line of lines) {
     if (removedPages.has(line.segment.index)) continue;
+    // AP-REBUILD-01 C1: a table is one line from here on, whatever its cells hold.
+    if (line.table) {
+      if (line.table !== table) kept.push({ ...line, text: line.table.rows.map((row) => row.filter(Boolean).join(' ')).join('\n'), heading: 0 });
+      table = line.table;
+      continue;
+    }
     let reason: RemovalReason | null = atPosition(line);
     if (!reason && ONLY_CONTACT.test(line.text)) reason = 'contact';
     else if (!reason && wrapped.has(line)) reason = LEGAL_START.test(line.text) ? 'legal' : null;

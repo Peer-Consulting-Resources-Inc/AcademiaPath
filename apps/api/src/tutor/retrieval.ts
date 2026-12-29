@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { activities, documentSearchPages, SEARCH_ACCENTED, SEARCH_UNACCENTED, sections } from '../db/schema/index.js';
+import { readablePages } from './page-text.js';
 import { detectLanguage, excerpt, keyTerms, matchedTerms, passageLanguage, splitPassages, TUTOR_LIMITS, type SourceLanguage } from './text.js';
 
 type Executor = Pick<Database, 'select'>;
@@ -94,7 +95,8 @@ export async function searchApprovedDocumentPages(db: Executor, scope: TutorScop
       activityId: activities.id,
       sectionId: activities.sectionId,
       title: activities.approvedTitle,
-      body: documentSearchPages.text,
+      documentId: documentSearchPages.documentId,
+      text: documentSearchPages.text,
       segmentIndex: documentSearchPages.segmentIndex,
       kind: documentSearchPages.kind,
       label: documentSearchPages.label,
@@ -111,7 +113,7 @@ export async function searchApprovedDocumentPages(db: Executor, scope: TutorScop
     )
     .orderBy(desc(rank), asc(sections.position), asc(activities.position), asc(activities.id), asc(documentSearchPages.segmentIndex))
     .limit(DOCUMENT_LIMITS.candidatePages);
-  return rows.map(({ segmentIndex, kind, label, ...row }) => ({ ...row, location: { segmentIndex, kind: kind as SegmentLocation['kind'], label } }));
+  return (await readablePages(db, rows)).map(({ segmentIndex, kind, label, text, activityId, sectionId, title }) => ({ activityId, sectionId, title, body: text, location: { segmentIndex, kind: kind as SegmentLocation['kind'], label } }));
 }
 
 /** The first approved lessons in course order (practice prompts without a topic). */

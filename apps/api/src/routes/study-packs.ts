@@ -11,7 +11,8 @@ import { activities, courseDocuments, enrollments, sections, studyPackAttempts, 
 import { readDocumentConfig } from '../documents/model.js';
 import { ApiProblem } from '../http/errors.js';
 import { clientAddress } from '../http/client-address.js';
-import { buildInWorker, studyPackInput } from '../study-packs/build.js';
+import type { BuildOutcome } from '../study-packs/build.js';
+import { storedPackBuilder, type PackBuildOptions } from '../study-packs/build-stored.js';
 import { applyEdits, StudyPackEditError, type StudyPackEdit } from '../study-packs/edits.js';
 import { buildAudit, draftFromLive, insertRevision, packRevisions, type StudyPackRow } from '../study-packs/store.js';
 import { publishActivity, publishPack, publishStudyContent } from '../content/publish.js';
@@ -129,8 +130,9 @@ function presentRevision(row: StudyPackRow | null, includePack: boolean) {
   };
 }
 
-export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWorker }> = async (app, { buildPack = buildInWorker }) => {
+export const studyPackRoutes: FastifyPluginAsync<PackBuildOptions> = async (app, options) => {
   const { db, config } = app;
+  const buildStored = storedPackBuilder(options, config.documents);
   const authenticated = { preValidation: [app.requireAuth] };
   const authenticatedWrite = { preValidation: [app.requireAuth, app.requireCsrf] };
   const perPerson = (limit: { max: number; timeWindow: number }, name: string) => ({
@@ -236,7 +238,7 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       if (!document) throw notFound('Document');
       const restoredPages = request.body?.restoredPages ?? before?.restoredPages ?? [];
       // Built outside the transaction (CPU work in a worker); stored only if nothing was submitted meanwhile.
-      const outcome = await buildPack(studyPackInput(document, restoredPages, await courseTermsFor(db, access.course.id, activity.sectionId)), config.documents.studyPackTimeoutMs);
+      const outcome = await buildStored(document, restoredPages, await courseTermsFor(db, access.course.id, activity.sectionId), request.log);
       await db.transaction(async (tx) => {
         const locked = await findActivity(tx, access, activity.id, true);
         if (!locked.studyMain) throw notMainDocument();
@@ -269,14 +271,14 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       // A document that never had a pack gets a draft, built outside the transaction (CPU work in a worker). A document
       // that was main before keeps its revisions: its approved pack is live again.
       const before = await packRevisions(db, activity.id);
-      let outcome: Awaited<ReturnType<typeof buildPack>> | null = null;
+      let outcome: BuildOutcome | null = null;
       if (!activity.studyMain && !before.working && !before.live) {
         const [document] = await db
           .select()
           .from(courseDocuments)
           .where(and(eq(courseDocuments.id, pointer.documentId), eq(courseDocuments.activityId, activity.id)));
         if (!document) throw notFound('Document');
-        outcome = await buildPack(studyPackInput(document, [], await courseTermsFor(db, access.course.id, activity.sectionId)), config.documents.studyPackTimeoutMs);
+        outcome = await buildStored(document, [], await courseTermsFor(db, access.course.id, activity.sectionId), request.log);
       }
       await db.transaction(async (tx) => {
         // The section lock serializes changes of the section's main document (and uploads to the section).

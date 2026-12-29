@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import multipart from '@fastify/multipart';
 import { and, desc, eq, max, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -22,6 +22,7 @@ import { readDocumentConfig, type DocumentConfig } from '../documents/model.js';
 import { acceptsUploads } from '../documents/readiness.js';
 import { decideScan, scanWithin, type MalwareScanner } from '../documents/scanner.js';
 import type { DocumentStorage } from '../documents/storage.js';
+import { errorCode, readStoredDocument, sha256, storageUnavailable } from '../documents/stored-file.js';
 import { openStorageJournal, StorageJournalError } from '../documents/storage-journal.js';
 import { UploadBudget } from '../documents/upload-budget.js';
 import { buildInWorker, studyPackInput } from '../study-packs/build.js';
@@ -64,17 +65,6 @@ class UploadReplay extends Error {
 const notFound = (what: string) => new ApiProblem(404, 'NOT_FOUND', `${what} not found.`);
 const forbidden = () => new ApiProblem(403, 'FORBIDDEN', 'You do not have permission to perform this action.');
 const MODE_LABELS: Record<string, string> = { mock: 'Mock AI summary — local demonstration' };
-
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-
-/** AP-040B: storage that cannot be used right now (missing or unwritable directory, not mounted when enforced, I/O errors). */
-const storageUnavailable = () =>
-  new ApiProblem(503, 'DOCUMENT_STORAGE_UNAVAILABLE', 'Document storage is temporarily unavailable. Try again later or contact an administrator.');
-/** AP-040B: the record exists but its stored file does not: the file is never served, and the cause is logged. */
-const fileMissing = () => new ApiProblem(500, 'DOCUMENT_FILE_MISSING', 'The stored file of this document is missing. Contact an administrator.');
-/** AP-040B: the stored file no longer matches the SHA-256 recorded at upload: nothing is sent. */
-const fileCorrupt = () => new ApiProblem(500, 'DOCUMENT_FILE_CORRUPT', 'The stored file of this document failed its integrity check and cannot be downloaded. Contact an administrator.');
-const errorCode = (error: unknown) => (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'UNKNOWN');
 
 function presentSummary(row: SummaryRow | null) {
   if (!row) return null;
@@ -759,22 +749,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
       const { access, activity, document } = await readableDocument(request, request.params);
       // Diagnostics name the records only: never the storage key, a path or the file's contents.
       const where = { courseId: access.course.id, activityId: activity.id, documentId: document.id };
-      let bytes: Buffer;
-      try {
-        bytes = await storage.read(document.storageKey);
-      } catch (error) {
-        const code = errorCode(error);
-        if (code === 'ENOENT') {
-          request.log.error({ ...where, problem: 'DOCUMENT_FILE_MISSING' }, 'Stored document file is missing');
-          throw fileMissing();
-        }
-        request.log.error({ ...where, problem: 'DOCUMENT_STORAGE_UNAVAILABLE', errorCode: code }, 'Stored document file could not be read');
-        throw storageUnavailable();
-      }
-      if (bytes.length !== document.byteSize || sha256(bytes) !== document.sha256) {
-        request.log.error({ ...where, problem: 'DOCUMENT_FILE_CORRUPT', storedBytes: bytes.length, expectedBytes: document.byteSize }, 'Stored document file failed its integrity check');
-        throw fileCorrupt();
-      }
+      const bytes = await readStoredDocument(storage, document, request.log, where);
       return reply
         .header('content-type', DOCUMENT_MEDIA_TYPES[document.format])
         .header('content-disposition', contentDisposition(document.fileName))

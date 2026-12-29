@@ -255,8 +255,10 @@ function build(input: StudyPackInput): StudyPack {
  * of a title is never a title; chapter labels above the pages and sections that hold nothing else are dropped; letters
  * lost with a ligature are repaired where that is certain; terms students never see are not asked about; the course's
  * other modules give wrong answers when a document has few terms; at most a third of a practice test is about acronyms.
+ * 1.6.0 (AP-REBUILD-01 C1, after a live student test): headers and footers that change with the page number, or belong to
+ * a document of a few pages, are found too; the tables of a PDF are tables, or one line per printed row.
  */
-export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.5.0', build };
+export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.6.0', build };
 
 export type StudyPackFailureCode = 'no_text' | 'no_content' | 'too_large';
 export class StudyPackBuildError extends Error {

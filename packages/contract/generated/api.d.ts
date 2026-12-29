@@ -8664,6 +8664,7 @@ export interface components {
             }[];
             source: components["schemas"]["StudyPackSource"];
         };
+        /** @description A table of the document. `header` is empty when its first row does not name the columns; a table that cannot be read reliably has one cell per printed row, so its text is never a run-on paragraph. */
         StudyPackTableBlock: {
             id: string;
             /** @enum {string} */

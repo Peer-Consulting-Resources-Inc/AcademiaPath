@@ -14,7 +14,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
-import { auditLog, sections, studyPackAttempts, studyPacks, userCredentials, users } from '../../src/db/schema/index.js';
+import { activities, auditLog, sections, studyPackAttempts, studyPacks, userCredentials, users } from '../../src/db/schema/index.js';
 import { DEV_USERS, seedDevUsers } from '../../scripts/seed-dev-users.js';
 import { buildInWorker, type BuildOutcome } from '../../src/study-packs/build.js';
 import { rulesV1Generator } from '../../src/study-packs/generator.js';
@@ -22,7 +22,7 @@ import type { StudyPack, StudyPackInput } from '../../src/study-packs/types.js';
 import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
 import { multipartBody } from '../helpers/documents.js';
-import { syntheticHandbook } from '../helpers/study-pack-fixtures.js';
+import { makeStructuredPdf, syntheticHandbook, type StyledLine } from '../helpers/study-pack-fixtures.js';
 
 const PASSWORD = randomBytes(18).toString('base64url');
 const WEB_ORIGIN = 'http://localhost:3000';
@@ -223,6 +223,39 @@ describe('AP-REBUILD-01 C1: a course of one PDF per module (PostgreSQL)', { skip
     assert.equal(rows.length, 2);
     // The student's reading place and answers stay.
     assert.ok((await database.db.select().from(studyPackAttempts)).length > 0);
+  });
+
+  it('a rebuild reads the tables of a PDF uploaded before tables were looked for, from its stored file', async () => {
+    const X = [72, 220, 420];
+    const cells = (texts: string[], bold = false): StyledLine => ({ cells: texts.map((text, index) => ({ x: X[index]!, text })), bold });
+    const page = (title: string, text: string): StyledLine[] => [{ text: title, size: 20, bold: true }, text];
+    const pdf = makeStructuredPdf([
+      [...page('Lamp Types', 'A signal lamp is a portable light that keepers use to answer the calls of a vessel at night.'), cells(['Lamp', 'Fuel', 'Hours'], true), cells(['Oil lamp', 'Whale oil', '12']), cells(['Gas lamp', 'Coal gas', '20'])],
+      page('The Watch', 'A night watch is the period in which one keeper looks after the lamp and writes down every call.'),
+    ]);
+    const { token, csrfToken } = sessions.get('instructor')!;
+    const { payload, contentType } = multipartBody([{ name: 'file', filename: 'lamps.pdf', data: pdf }]);
+    const res = await app.inject({ method: 'POST', url: `/api/v1/courses/${course}/sections/${sectionIds[2]}/documents`, payload, cookies: { [COOKIE]: token }, headers: { 'content-type': contentType, 'x-csrf-token': csrfToken } });
+    assert.equal(res.statusCode, 201, res.body);
+    const lamps = res.json().activityId as string;
+    const tables = async () => (await live(lamps)).pack!.modules.flatMap((module) => module.sections.flatMap((section) => section.cards.flatMap((card) => card.blocks.flatMap((block) => (block.kind === 'table' ? [block.rows] : [])))));
+    const wanted = [[['Oil lamp', 'Whale oil', '12'], ['Gas lamp', 'Coal gas', '20']]];
+    assert.deepEqual(await tables(), wanted);
+    // As stored before: no tables in its structure, and a pack that shows them as text (documents are immutable to the API).
+    await database.db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`UPDATE course_documents SET structure = structure - 'tables' WHERE activity_id = ${lamps}`);
+      await tx.execute(sql`UPDATE study_packs SET pack = jsonb_set(pack, '{modules}', '[]'::jsonb), generator_version = '1.5.0' WHERE activity_id = ${lamps}`);
+    });
+    assert.deepEqual(await tables(), []);
+    await ok('instructor', 'POST', `/courses/${course}/study-packs/rebuild`, { after: documents[1] });
+    assert.deepEqual([await tables(), (await live(lamps)).generatorVersion], [wanted, rulesV1Generator.version]);
+    const { rows } = await database.db.execute(sql`SELECT structure ? 'tables' AS stored FROM course_documents WHERE activity_id = ${lamps}`);
+    assert.deepEqual(rows, [{ stored: false }], 'the document record is not changed');
+    // One document's own build reads them too.
+    await ok('instructor', 'POST', `/courses/${course}/activities/${lamps}/study-pack/build`, undefined, 201);
+    assert.deepEqual(await tables(), wanted);
+    await database.db.delete(activities).where(eq(activities.id, lamps));
   });
 
   it('a failed build keeps the live study content; one waiting for review is left alone', async () => {
