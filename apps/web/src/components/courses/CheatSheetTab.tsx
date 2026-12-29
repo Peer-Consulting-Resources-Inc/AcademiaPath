@@ -18,7 +18,7 @@ import type { CheatSheet } from '@/lib/api/types';
  */
 export function CheatSheetTab({ courseId }: { courseId: string }) {
   const studyHref = useStudyHref();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const h = t.courseHome;
   const { handleUnauthorized } = useSession();
   const [items, setItems] = useState<CheatSheet['items'] | null>(null);
@@ -93,7 +93,7 @@ export function CheatSheetTab({ courseId }: { courseId: string }) {
           <ul className="space-y-2">
             {item.cards.map((card) => {
               const key = keyOf(item.activityId, card.sectionId);
-              const title = card.title ?? card.moduleTitle;
+              const title = card.title ?? t.studyPacks.reader.untitledSection;
               return (
                 <li key={key}>
                   <details
@@ -103,7 +103,7 @@ export function CheatSheetTab({ courseId }: { courseId: string }) {
                     data-cheat-card={card.sectionId}
                   >
                     <summary className="cursor-pointer px-4 py-3">
-                      <span lang={item.language} className="font-semibold break-words text-slate-900">
+                      <span lang={card.title ? item.language : locale} className="font-semibold break-words text-slate-900">
                         {title}
                       </span>
                       <span className="block text-xs text-slate-500">
