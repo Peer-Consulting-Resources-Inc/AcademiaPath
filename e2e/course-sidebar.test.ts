@@ -117,9 +117,12 @@ describe('the collapsible sidebar (AP-REBUILD-01 C1)', () => {
     assert.equal(await widthOf(home), OPEN);
     await home.setViewportSize({ width: 1279, height: 900 });
     assert.equal(await widthOf(home), RAIL);
-    assert.equal(await toggle(home).getAttribute('aria-expanded'), 'false');
+    // The width is CSS and changes at once; the button's state follows the browser's screen-size event a moment later.
+    const announced = (expanded: boolean) => toggle(home).and(home.locator(`[aria-expanded="${expanded}"]`)).waitFor({ timeout: 5000 });
+    await announced(false);
     await home.setViewportSize({ width: 1280, height: 900 });
     assert.equal(await widthOf(home), OPEN);
+    await announced(true);
     assert.equal((await ctx.cookies()).filter((cookie) => cookie.name === 'ap_sidebar').length, 0, 'nothing is stored before a choice');
     await ctx.close();
   });
