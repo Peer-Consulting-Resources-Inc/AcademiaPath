@@ -39,6 +39,14 @@ export type IconName =
   | 'sliders'
   | 'document'
   | 'key'
+  | 'alert'
+  | 'checklist'
+  | 'plug'
+  | 'clock'
+  | 'cards'
+  | 'gauge'
+  | 'collapse'
+  | 'expand'
   | 'dot';
 
 const ICON_PATHS: Record<IconName, ReactNode> = {
@@ -62,6 +70,14 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   sliders: <path d="M5 6.5h8M17 6.5h2M5 12h2M11 12h8M5 17.5h10M19 17.5h0M13 4.5v4M7 10v4M15 15.5v4" />,
   document: <path d="M6.5 3.5h7.5l4 4v13h-11.5zM14 3.5v4h4M9 12h6M9 15.5h6" />,
   key: <path d="M14.5 13.5a4.5 4.5 0 1 0-4.2-2.9L4 17v3h3v-2h2v-2h2l1.8-1.8a4.5 4.5 0 0 0 1.7.3z" />,
+  alert: <path d="M12 4.5 21 19.5H3zM12 10v4.5M12 17v.1" />,
+  checklist: <path d="m4 6.5 1.5 1.5L8 5.5M4 12.5 5.5 14 8 11.5M4 18.5 5.5 20 8 17.5M11 7h9M11 13h9M11 19h9" />,
+  plug: <path d="M9 4v4.5M15 4v4.5M6.5 8.5h11v3a5.5 5.5 0 0 1-11 0zM12 17v3.5" />,
+  clock: <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 7.5V12l3 2" />,
+  cards: <path d="M4 8h11.5v11.5H4zM8 8V4.5h12V16h-4.5M7 12h5.5M7 15.5h3.5" />,
+  gauge: <path d="M4.5 17a8 8 0 1 1 15 0zM12 14l3.5-4.5" />,
+  collapse: <path d="M4 5h16v14H4zM9 5v14M16 9.5 13.5 12l2.5 2.5" />,
+  expand: <path d="M4 5h16v14H4zM9 5v14M13.5 9.5 16 12l-2.5 2.5" />,
   dot: <circle cx="12" cy="12" r="2.5" />,
 };
 
@@ -80,7 +96,11 @@ export function navIconFor(href: string): IconName {
   if (href === '/login') return 'key';
   if (href === '/courses') return 'book';
   if (href === '/notifications') return 'bell';
-  if (href === '/academic' || href === '/admin' || href === '/admin/academics') return 'columns';
+  if (href === '/academic' || href === '/admin/academics') return 'columns';
+  if (href === '/admin') return 'gauge';
+  if (href === '/admin/integrations') return 'plug';
+  if (href === '/admin/audit-log') return 'clock';
+  if (href === '/admin/study-packs') return 'cards';
   if (href === '/admin/users') return 'user';
   if (href === '/admin/programs') return 'layers';
   if (href === '/admin/courses') return 'library';
@@ -96,6 +116,8 @@ export function navIconFor(href: string): IconName {
   if (href.endsWith('/tutor')) return 'spark';
   if (href.endsWith('/progress')) return 'trend';
   if (href.endsWith('/import-tools')) return 'layers';
+  if (href.endsWith('/at-risk')) return 'alert';
+  if (href.endsWith('/rubrics')) return 'checklist';
   if (/^\/courses\/[^/]+$/.test(href)) return 'document';
   return 'dot';
 }

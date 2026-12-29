@@ -6,7 +6,7 @@ import { SessionProvider } from '@/components/session/SessionProvider';
 import { WorkspaceProvider } from '@/components/session/WorkspaceProvider';
 import { UnreadSummaryProvider } from '@/components/messaging/polling';
 import { MESSAGES } from '@/lib/i18n/messages';
-import { serverLocale } from '@/lib/i18n/server';
+import { serverLocale, serverSidebarChoice } from '@/lib/i18n/server';
 import './globals.css';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -18,7 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // Interface language preference only (not a credential); defaults to English.
-  const locale = await serverLocale();
+  const [locale, sidebarChoice] = await Promise.all([serverLocale(), serverSidebarChoice()]);
   return (
     <html lang={locale}>
       <body className="min-h-screen font-sans">
@@ -26,7 +26,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <SessionProvider>
             <WorkspaceProvider>
               <UnreadSummaryProvider>
-              <AppShell>{children}</AppShell>
+              <AppShell sidebarChoice={sidebarChoice}>{children}</AppShell>
               </UnreadSummaryProvider>
             </WorkspaceProvider>
           </SessionProvider>
