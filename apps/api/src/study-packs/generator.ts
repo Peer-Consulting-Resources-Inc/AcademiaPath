@@ -218,10 +218,12 @@ function build(input: StudyPackInput): StudyPack {
  * 1.3.0 (AP-STUDY-07B): a definition taken from before "called/known as X" drops a leading transition and first-person
  * phrasing (and the term goes when nothing defining is left); "X, which is a Y" names X's last noun phrase; "The reason
  * why …" never defines; "Let's …" lines are transitions; a proper noun the module mentions only once (a show or a game
- * in an anecdote) is neither a key term nor a key point. Stored packs keep the version they were built with until staff
- * rebuild them.
+ * in an anecdote) is neither a key term nor a key point.
+ * 1.4.0 (AP-REBUILD-01 C1): bookmarks that only number a slide or page are ignored (with few real ones left, the
+ * headings give the structure), and many tiny modules of one document are merged. Stored packs keep the version they
+ * were built with until staff rebuild them.
  */
-export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.3.0', build };
+export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.4.0', build };
 
 export type StudyPackFailureCode = 'no_text' | 'no_content' | 'too_large';
 export class StudyPackBuildError extends Error {

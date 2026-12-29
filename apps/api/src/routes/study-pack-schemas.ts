@@ -34,6 +34,30 @@ const CARD_ID = '^(?:m[0-9]{1,2}-fc[0-9]{1,3}|team-card-[0-9]{1,5})$';
 const nullableSource = nullable(source);
 const explanation = strict(['term', 'quote', 'source'], { term: { type: ['string', 'null'] }, quote: { type: 'string' }, source: nullableSource });
 const fourStrings = { type: 'array', minItems: 4, maxItems: 4, items: { type: 'string' } } as const;
+/** AP-REBUILD-01 C1: a section's visual block (steps, a comparison or an example), in the document's own words. */
+const visualBase = { id: { type: 'string' }, title: { type: ['string', 'null'] }, source, blockIds: { type: 'array', items: { type: 'string' } } } as const;
+const visual = {
+  anyOf: [
+    strict(['id', 'kind', 'title', 'source', 'blockIds', 'items'], {
+      ...visualBase,
+      kind: { type: 'string', enum: ['stepper'] },
+      items: { type: 'array', items: strict(['title', 'text'], { title: { type: ['string', 'null'] }, text: { type: 'string' } }) },
+    }),
+    strict(['id', 'kind', 'title', 'source', 'blockIds', 'items'], {
+      ...visualBase,
+      kind: { type: 'string', enum: ['comparison'] },
+      items: {
+        type: 'array',
+        items: strict(['title', 'text', 'facts'], {
+          title: { type: 'string' },
+          text: { type: ['string', 'null'] },
+          facts: { type: 'array', items: strict(['label', 'value'], { label: { type: 'string' }, value: { type: 'string' } }) },
+        }),
+      },
+    }),
+    strict(['id', 'kind', 'title', 'source', 'blockIds', 'paragraphs'], { ...visualBase, kind: { type: 'string', enum: ['example'] }, paragraphs: { type: 'array', items: { type: 'string' } } }),
+  ],
+} as const;
 const statsSchema = {
   type: 'object',
   additionalProperties: true,
@@ -59,6 +83,7 @@ const revision = strict(
     'reviewedByUserId',
     'reviewComment',
     'stats',
+    'weakTermIds',
     'pack',
   ],
   {
@@ -81,6 +106,8 @@ const revision = strict(
     reviewComment: { type: ['string', 'null'] },
     // Staff only, full pack (validated by the builder and the edit endpoint): serialized as stored.
     stats: nullable(statsSchema),
+    // AP-REBUILD-01 C1: key terms the student views leave out (editing one shows it).
+    weakTermIds: { type: 'array', items: { type: 'string' } },
     pack: nullable({ type: 'object', additionalProperties: true }),
   },
 );
@@ -183,12 +210,13 @@ export const studyPackModuleSchema = strict(['activityId', 'version', 'revision'
     keyPoints: { type: 'array', items: studentItem },
     sections: {
       type: 'array',
-      items: strict(['id', 'title', 'readingMinutes', 'edited', 'keyPoints', 'cards', 'quickCheck'], {
+      items: strict(['id', 'title', 'readingMinutes', 'edited', 'keyPoints', 'visuals', 'cards', 'quickCheck'], {
         id: { type: 'string' },
         title: { type: ['string', 'null'] },
         readingMinutes: { type: 'integer' },
         edited: { type: 'boolean' },
         keyPoints: { type: 'array', items: studentItem },
+        visuals: { type: 'array', items: visual },
         cards: { type: 'array', items: readingCard },
         quickCheck: nullable(studentQuestion),
       }),
@@ -280,6 +308,7 @@ export const studyPackCardReviewSchema = strict(['known'], { known: { type: 'boo
 export const studyPackAttemptStartSchema = strict(['kind'], {
   kind: { type: 'string', enum: ['practice', 'mock'] },
   testId: { type: 'string', pattern: '^m[0-9]{1,2}-pt[0-9]{1,2}$' },
+  moduleId: { type: 'string', pattern: '^m[0-9]{1,2}$' },
   mode: { type: 'string', enum: ['exam', 'practice'] },
   restart: { type: 'boolean' },
 });
@@ -349,7 +378,7 @@ export const studyPackAttemptSchema = strict([...attemptCommonKeys, 'now', 'ques
 
 // ---- AP-STUDY-04 the reader's summary of a course's study packs, and the course team's insights per module ----
 
-const moduleSummary = strict(['id', 'number', 'title', 'readingMinutes', 'state', 'readCount', 'sectionCount', 'bestPracticePercent'], {
+const moduleSummary = strict(['id', 'number', 'title', 'readingMinutes', 'state', 'readCount', 'sectionCount', 'bestPracticePercent', 'remainingMinutes', 'nextSection', 'questionCount'], {
   id: { type: 'string' },
   number: { type: 'integer' },
   title: { type: 'string' },
@@ -358,6 +387,9 @@ const moduleSummary = strict(['id', 'number', 'title', 'readingMinutes', 'state'
   readCount: { type: 'integer' },
   sectionCount: { type: 'integer' },
   bestPracticePercent: { type: ['integer', 'null'] },
+  remainingMinutes: { type: 'integer' },
+  nextSection: nullable(strict(['id', 'title'], { id: { type: 'string' }, title: { type: ['string', 'null'] } })),
+  questionCount: { type: 'integer' },
 });
 
 export const studyPackCourseSummarySchema = strict(['items'], {
@@ -420,7 +452,7 @@ export const studyPackInsightsSchema = strict(['activityId', 'revision', 'langua
 export const studyPackCourseSummaryQuerySchema = {
   type: 'object',
   additionalProperties: false,
-  properties: { activityId: uuid },
+  properties: { activityId: uuid, view: { type: 'string', enum: ['student'] } },
 } as const;
 
 // ---- AP-STUDY-07A Administration › Study packs ----

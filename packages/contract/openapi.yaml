@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.70.0
+  version: 0.71.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -4915,7 +4915,8 @@ paths:
         For each approved study pack of a document the caller may read (students: approved, visible documents of open
         sections), the caller's own module states, sections read, flashcards due now and where to continue. Used by the
         home page and the course home. Nobody else's progress is ever returned. AP-STUDY-07A: only the packs of main
-        study documents; `activityId` narrows the summary to one document (its document page).
+        study documents; `activityId` narrows the summary to one document (its document page). AP-REBUILD-01: with
+        `view=student` staff get the packs students can read, so a preview numbers the course's modules the same way.
       tags:
         - Study packs
       security:
@@ -4929,6 +4930,13 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: view
+          in: query
+          required: false
+          description: AP-REBUILD-01 only the packs students can read, whoever asks.
+          schema:
+            type: string
+            enum: [student]
       responses:
         "200":
           description: The caller's study pack summaries.
@@ -5068,7 +5076,9 @@ paths:
       summary: Start (or resume) a practice test or a mock exam
       description: |
         Ungraded: nothing reaches the gradebook. `kind: practice` with a `testId` starts that practice test (feedback after
-        each answer). `kind: mock` with `mode: exam` (timed by the pack's limit, default 60 minutes; no feedback until it is
+        each answer). AP-REBUILD-01: `kind: practice` with a `moduleId` starts a practice of that module: 10 of its questions
+        (all of them when it has fewer), those never answered first, then those last answered wrong; it also continues, or
+        with `restart` closes, a practice test of the module left open. `kind: mock` with `mode: exam` (timed by the pack's limit, default 60 minutes; no feedback until it is
         finished; pass mark default 65 %) or `mode: practice` (untimed, feedback after each answer) draws the pack's mock
         exam count (staff set it; default min(40, bank)) from every module's questions. An unfinished attempt of the same
         test or mode is resumed (`200`) unless `restart` (the old one is finished as it is) or its time ran out. Questions
@@ -13190,12 +13200,105 @@ components:
       properties:
         examFacts:
           $ref: "#/components/schemas/ExamFactsOrNull"
+    CourseStudyOrNull:
+      description: |
+        AP-REBUILD-01 the study modules of the course for its home page, counted through all its approved study packs in
+        course order (sections still locked for the student are left out); null when there is none.
+      oneOf:
+        - type: object
+          required: [moduleCount, doneCount, sectionCount, readCount, current, practice, exam]
+          additionalProperties: false
+          properties:
+            moduleCount:
+              type: integer
+            doneCount:
+              type: integer
+              description: Modules with every section read.
+            sectionCount:
+              type: integer
+            readCount:
+              type: integer
+            current:
+              description: |
+                The module being read: the one last opened, else the next one with something to read. Null when everything
+                is read.
+              oneOf:
+                - type: object
+                  required: [activityId, language, moduleId, number, title, readCount, sectionCount, remainingMinutes, nextSection, started]
+                  additionalProperties: false
+                  properties:
+                    activityId:
+                      type: string
+                      format: uuid
+                    language:
+                      type: string
+                      enum: [en, es]
+                    moduleId:
+                      type: string
+                    number:
+                      type: integer
+                      description: Its number in the whole course.
+                    title:
+                      type: string
+                    readCount:
+                      type: integer
+                    sectionCount:
+                      type: integer
+                    remainingMinutes:
+                      type: integer
+                    nextSection:
+                      oneOf:
+                        - type: object
+                          required: [id, title]
+                          additionalProperties: false
+                          properties:
+                            id:
+                              type: string
+                            title:
+                              type: [string, "null"]
+                        - type: "null"
+                    started:
+                      type: boolean
+                - type: "null"
+            practice:
+              type: object
+              required: [moduleCount, questionCount]
+              additionalProperties: false
+              properties:
+                moduleCount:
+                  type: integer
+                  description: Modules with questions to practise.
+                questionCount:
+                  type: integer
+            exam:
+              description: The first mock exam in course order; null when no study pack has one.
+              oneOf:
+                - type: object
+                  required: [activityId, title, questionCount, timeLimitMinutes, passPercent, examCount]
+                  additionalProperties: false
+                  properties:
+                    activityId:
+                      type: string
+                      format: uuid
+                    title:
+                      type: string
+                    questionCount:
+                      type: integer
+                    timeLimitMinutes:
+                      type: integer
+                    passPercent:
+                      type: integer
+                    examCount:
+                      type: integer
+                      description: How many study packs of the course have a mock exam.
+                - type: "null"
+        - type: "null"
     CourseHome:
       type: object
       description: |
         AP-PROG-02 the student's view of a course, for its home page: approved, visible activities of visible sections,
         published classes and approved study packs only.
-      required: [courseId, programType, preview, timeZone, progress, nextClass, nextDue, sections, closingActivityIds, examFacts, tackle, confusedPairs]
+      required: [courseId, programType, preview, timeZone, progress, nextClass, nextDue, sections, closingActivityIds, study, examFacts, tackle, confusedPairs]
       additionalProperties: false
       properties:
         courseId:
@@ -13248,6 +13351,8 @@ components:
           items:
             type: string
             format: uuid
+        study:
+          $ref: "#/components/schemas/CourseStudyOrNull"
         examFacts:
           $ref: "#/components/schemas/ExamFactsOrNull"
         tackle:
@@ -16655,7 +16760,7 @@ components:
       enum: [no_text, no_content, too_large, timeout, error]
     StudyPackRevision:
       type: object
-      required: [id, revision, status, generator, generatorVersion, buildMs, packBytes, failure, restoredPages, createdAt, updatedAt, createdByUserId, submittedAt, submittedByUserId, reviewedAt, reviewedByUserId, reviewComment, stats, pack]
+      required: [id, revision, status, generator, generatorVersion, buildMs, packBytes, failure, restoredPages, createdAt, updatedAt, createdByUserId, submittedAt, submittedByUserId, reviewedAt, reviewedByUserId, reviewComment, stats, weakTermIds, pack]
       additionalProperties: false
       properties:
         id:
@@ -16715,6 +16820,13 @@ components:
           oneOf:
             - $ref: "#/components/schemas/StudyPackStats"
             - type: "null"
+        weakTermIds:
+          type: array
+          description: |
+            AP-REBUILD-01 key terms of the pack that students do not see, with their flashcards and questions: a single
+            everyday word, or a text that does not define the term. Editing such a term shows it. Empty when `pack` is null.
+          items:
+            type: string
         pack:
           description: The full pack (working revision only; null for a failed build and for `live`).
           oneOf:
@@ -16983,6 +17095,114 @@ components:
               type: integer
             passPercent:
               type: integer
+    StudyPackVisual:
+      description: |
+        AP-REBUILD-01 a visual block of a section. `blockIds` are the reading blocks it shows completely.
+      oneOf:
+        - $ref: "#/components/schemas/StudyPackStepper"
+        - $ref: "#/components/schemas/StudyPackComparisonCards"
+        - $ref: "#/components/schemas/StudyPackExampleCard"
+    StudyPackStepper:
+      type: object
+      description: The steps of an ordered list or of "Step 1", "Step 2"… lines or headings.
+      required: [id, kind, title, source, blockIds, items]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [stepper]
+        title:
+          type: [string, "null"]
+          description: The heading right above it, if any.
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+        blockIds:
+          type: array
+          items:
+            type: string
+        items:
+          type: array
+          minItems: 3
+          maxItems: 12
+          items:
+            type: object
+            required: [title, text]
+            additionalProperties: false
+            properties:
+              title:
+                type: [string, "null"]
+              text:
+                type: string
+    StudyPackComparisonCards:
+      type: object
+      description: A card per side of an "A vs B" comparison (`text`), or per row of a table (`facts`, by column).
+      required: [id, kind, title, source, blockIds, items]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [comparison]
+        title:
+          type: [string, "null"]
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+        blockIds:
+          type: array
+          items:
+            type: string
+        items:
+          type: array
+          minItems: 2
+          maxItems: 6
+          items:
+            type: object
+            required: [title, text, facts]
+            additionalProperties: false
+            properties:
+              title:
+                type: string
+              text:
+                type: [string, "null"]
+              facts:
+                type: array
+                items:
+                  type: object
+                  required: [label, value]
+                  additionalProperties: false
+                  properties:
+                    label:
+                      type: string
+                    value:
+                      type: string
+    StudyPackExampleCard:
+      type: object
+      description: Text the document itself marks as an example or a case study.
+      required: [id, kind, title, source, blockIds, paragraphs]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [example]
+        title:
+          type: [string, "null"]
+        source:
+          $ref: "#/components/schemas/StudyPackSource"
+        blockIds:
+          type: array
+          items:
+            type: string
+        paragraphs:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            type: string
     StudyPackStudentModule:
       type: object
       required: [activityId, version, revision, module]
@@ -17023,7 +17243,7 @@ components:
               type: array
               items:
                 type: object
-                required: [id, title, readingMinutes, edited, keyPoints, cards, quickCheck]
+                required: [id, title, readingMinutes, edited, keyPoints, visuals, cards, quickCheck]
                 additionalProperties: false
                 properties:
                   id:
@@ -17038,6 +17258,14 @@ components:
                     type: array
                     items:
                       $ref: "#/components/schemas/StudyPackStudentItem"
+                  visuals:
+                    type: array
+                    maxItems: 3
+                    description: |
+                      AP-REBUILD-01 what the section's text supports: steps, a comparison or an example, at most one of
+                      each, in reading order. Derived when the pack is read, in the document's own words; often empty.
+                    items:
+                      $ref: "#/components/schemas/StudyPackVisual"
                   cards:
                     type: array
                     items:
@@ -17257,7 +17485,7 @@ components:
             type: string
     StudyPackModuleSummary:
       type: object
-      required: [id, number, title, readingMinutes, state, readCount, sectionCount, bestPracticePercent]
+      required: [id, number, title, readingMinutes, state, readCount, sectionCount, bestPracticePercent, remainingMinutes, nextSection, questionCount]
       additionalProperties: false
       properties:
         id:
@@ -17277,6 +17505,24 @@ components:
           type: integer
         bestPracticePercent:
           type: [integer, "null"]
+        remainingMinutes:
+          type: integer
+          description: AP-REBUILD-01 the reading time of the sections not read yet.
+        nextSection:
+          description: AP-REBUILD-01 the section to read next (the last one opened, else the first one not read); null when all are read.
+          oneOf:
+            - type: object
+              required: [id, title]
+              additionalProperties: false
+              properties:
+                id:
+                  type: string
+                title:
+                  type: [string, "null"]
+            - type: "null"
+        questionCount:
+          type: integer
+          description: AP-REBUILD-01 how many questions of the module can be practised.
     StudyPackOverviewStatus:
       type: string
       enum: [none, draft, submitted, approved, failed]
@@ -18076,6 +18322,10 @@ components:
         testId:
           type: string
           pattern: "^m[0-9]{1,2}-pt[0-9]{1,2}$"
+        moduleId:
+          type: string
+          pattern: "^m[0-9]{1,2}$"
+          description: AP-REBUILD-01 a practice of this module (its attempts carry the test id `<moduleId>-practice`).
         mode:
           type: string
           enum: [exam, practice]

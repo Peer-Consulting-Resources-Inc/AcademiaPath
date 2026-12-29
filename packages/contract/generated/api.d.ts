@@ -2529,7 +2529,8 @@ export interface paths {
          * @description For each approved study pack of a document the caller may read (students: approved, visible documents of open
          *     sections), the caller's own module states, sections read, flashcards due now and where to continue. Used by the
          *     home page and the course home. Nobody else's progress is ever returned. AP-STUDY-07A: only the packs of main
-         *     study documents; `activityId` narrows the summary to one document (its document page).
+         *     study documents; `activityId` narrows the summary to one document (its document page). AP-REBUILD-01: with
+         *     `view=student` staff get the packs students can read, so a preview numbers the course's modules the same way.
          */
         get: operations["getMyCourseStudyPacks"];
         put?: never;
@@ -2619,7 +2620,9 @@ export interface paths {
         /**
          * Start (or resume) a practice test or a mock exam
          * @description Ungraded: nothing reaches the gradebook. `kind: practice` with a `testId` starts that practice test (feedback after
-         *     each answer). `kind: mock` with `mode: exam` (timed by the pack's limit, default 60 minutes; no feedback until it is
+         *     each answer). AP-REBUILD-01: `kind: practice` with a `moduleId` starts a practice of that module: 10 of its questions
+         *     (all of them when it has fewer), those never answered first, then those last answered wrong; it also continues, or
+         *     with `restart` closes, a practice test of the module left open. `kind: mock` with `mode: exam` (timed by the pack's limit, default 60 minutes; no feedback until it is
          *     finished; pass mark default 65 %) or `mode: practice` (untimed, feedback after each answer) draws the pack's mock
          *     exam count (staff set it; default min(40, bank)) from every module's questions. An unfinished attempt of the same
          *     test or mode is resumed (`200`) unless `restart` (the old one is finished as it is) or its time ran out. Questions
@@ -7099,6 +7102,55 @@ export interface components {
             examFacts: components["schemas"]["ExamFactsOrNull"];
         };
         /**
+         * @description AP-REBUILD-01 the study modules of the course for its home page, counted through all its approved study packs in
+         *     course order (sections still locked for the student are left out); null when there is none.
+         */
+        CourseStudyOrNull: {
+            moduleCount: number;
+            /** @description Modules with every section read. */
+            doneCount: number;
+            sectionCount: number;
+            readCount: number;
+            /**
+             * @description The module being read: the one last opened, else the next one with something to read. Null when everything
+             *     is read.
+             */
+            current: {
+                /** Format: uuid */
+                activityId: string;
+                /** @enum {string} */
+                language: "en" | "es";
+                moduleId: string;
+                /** @description Its number in the whole course. */
+                number: number;
+                title: string;
+                readCount: number;
+                sectionCount: number;
+                remainingMinutes: number;
+                nextSection: {
+                    id: string;
+                    title: string | null;
+                } | null;
+                started: boolean;
+            } | null;
+            practice: {
+                /** @description Modules with questions to practise. */
+                moduleCount: number;
+                questionCount: number;
+            };
+            /** @description The first mock exam in course order; null when no study pack has one. */
+            exam: {
+                /** Format: uuid */
+                activityId: string;
+                title: string;
+                questionCount: number;
+                timeLimitMinutes: number;
+                passPercent: number;
+                /** @description How many study packs of the course have a mock exam. */
+                examCount: number;
+            } | null;
+        } | null;
+        /**
          * @description AP-PROG-02 the student's view of a course, for its home page: approved, visible activities of visible sections,
          *     published classes and approved study packs only.
          */
@@ -7129,6 +7181,7 @@ export interface components {
              *     evaluation, exam, test, project or assignment (Spanish or English). They also stay in their section.
              */
             closingActivityIds: string[];
+            study: components["schemas"]["CourseStudyOrNull"];
             examFacts: components["schemas"]["ExamFactsOrNull"];
             /**
              * @description Certification courses: the text of approved study packs under a heading about answering exam questions,
@@ -8814,6 +8867,11 @@ export interface components {
             reviewedByUserId: string | null;
             reviewComment: string | null;
             stats: components["schemas"]["StudyPackStats"] | null;
+            /**
+             * @description AP-REBUILD-01 key terms of the pack that students do not see, with their flashcards and questions: a single
+             *     everyday word, or a text that does not define the term. Editing such a term shows it. Empty when `pack` is null.
+             */
+            weakTermIds: string[];
             /** @description The full pack (working revision only; null for a failed build and for `live`). */
             pack: components["schemas"]["StudyPack"] | null;
         };
@@ -8926,6 +8984,49 @@ export interface components {
                 passPercent: number;
             };
         };
+        /** @description AP-REBUILD-01 a visual block of a section. `blockIds` are the reading blocks it shows completely. */
+        StudyPackVisual: components["schemas"]["StudyPackStepper"] | components["schemas"]["StudyPackComparisonCards"] | components["schemas"]["StudyPackExampleCard"];
+        /** @description The steps of an ordered list or of "Step 1", "Step 2"… lines or headings. */
+        StudyPackStepper: {
+            id: string;
+            /** @enum {string} */
+            kind: "stepper";
+            /** @description The heading right above it, if any. */
+            title: string | null;
+            source: components["schemas"]["StudyPackSource"];
+            blockIds: string[];
+            items: {
+                title: string | null;
+                text: string;
+            }[];
+        };
+        /** @description A card per side of an "A vs B" comparison (`text`), or per row of a table (`facts`, by column). */
+        StudyPackComparisonCards: {
+            id: string;
+            /** @enum {string} */
+            kind: "comparison";
+            title: string | null;
+            source: components["schemas"]["StudyPackSource"];
+            blockIds: string[];
+            items: {
+                title: string;
+                text: string | null;
+                facts: {
+                    label: string;
+                    value: string;
+                }[];
+            }[];
+        };
+        /** @description Text the document itself marks as an example or a case study. */
+        StudyPackExampleCard: {
+            id: string;
+            /** @enum {string} */
+            kind: "example";
+            title: string | null;
+            source: components["schemas"]["StudyPackSource"];
+            blockIds: string[];
+            paragraphs: string[];
+        };
         StudyPackStudentModule: {
             /** Format: uuid */
             activityId: string;
@@ -8946,6 +9047,11 @@ export interface components {
                     readingMinutes: number;
                     edited: boolean;
                     keyPoints: components["schemas"]["StudyPackStudentItem"][];
+                    /**
+                     * @description AP-REBUILD-01 what the section's text supports: steps, a comparison or an example, at most one of
+                     *     each, in reading order. Derived when the pack is read, in the document's own words; often empty.
+                     */
+                    visuals: components["schemas"]["StudyPackVisual"][];
                     cards: components["schemas"]["StudyPackReadingCard"][];
                     quickCheck: components["schemas"]["StudyPackStudentQuestion"] | null;
                 }[];
@@ -9049,6 +9155,15 @@ export interface components {
             readCount: number;
             sectionCount: number;
             bestPracticePercent: number | null;
+            /** @description AP-REBUILD-01 the reading time of the sections not read yet. */
+            remainingMinutes: number;
+            /** @description AP-REBUILD-01 the section to read next (the last one opened, else the first one not read); null when all are read. */
+            nextSection: {
+                id: string;
+                title: string | null;
+            } | null;
+            /** @description AP-REBUILD-01 how many questions of the module can be practised. */
+            questionCount: number;
         };
         /**
          * @description AP-STUDY-07A pack status of a main study document: `none` (no pack yet), `draft`, `submitted` (in review),
@@ -9440,6 +9555,8 @@ export interface components {
             /** @enum {string} */
             kind: "practice" | "mock";
             testId?: string;
+            /** @description AP-REBUILD-01 a practice of this module (its attempts carry the test id `<moduleId>-practice`). */
+            moduleId?: string;
             /** @enum {string} */
             mode?: "exam" | "practice";
             restart?: boolean;
@@ -16533,6 +16650,8 @@ export interface operations {
             query?: {
                 /** @description AP-STUDY-07A only this document's study pack. */
                 activityId?: string;
+                /** @description AP-REBUILD-01 only the packs students can read, whoever asks. */
+                view?: "student";
             };
             header?: never;
             path: {

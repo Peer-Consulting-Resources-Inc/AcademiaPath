@@ -61,7 +61,7 @@ const homeSection = strict(['id', 'title', 'summary', 'position', 'locked', 'sta
 });
 
 export const courseHomeSchema = strict(
-  ['courseId', 'programType', 'preview', 'timeZone', 'progress', 'nextClass', 'nextDue', 'sections', 'closingActivityIds', 'examFacts', 'tackle', 'confusedPairs'],
+  ['courseId', 'programType', 'preview', 'timeZone', 'progress', 'nextClass', 'nextDue', 'sections', 'closingActivityIds', 'study', 'examFacts', 'tackle', 'confusedPairs'],
   {
     courseId: uuid,
     programType: programTypeSchema,
@@ -72,6 +72,39 @@ export const courseHomeSchema = strict(
     nextDue: nullable(strict(['activityId', 'title', 'dueAt'], { activityId: uuid, title: text, dueAt: dateTime })),
     sections: list(homeSection),
     closingActivityIds: list(uuid),
+    study: nullable(
+      strict(['moduleCount', 'doneCount', 'sectionCount', 'readCount', 'current', 'practice', 'exam'], {
+        moduleCount: { type: 'integer' },
+        doneCount: { type: 'integer' },
+        sectionCount: { type: 'integer' },
+        readCount: { type: 'integer' },
+        current: nullable(
+          strict(['activityId', 'language', 'moduleId', 'number', 'title', 'readCount', 'sectionCount', 'remainingMinutes', 'nextSection', 'started'], {
+            activityId: uuid,
+            language,
+            moduleId: text,
+            number: { type: 'integer' },
+            title: text,
+            readCount: { type: 'integer' },
+            sectionCount: { type: 'integer' },
+            remainingMinutes: { type: 'integer' },
+            nextSection: nullable(strict(['id', 'title'], { id: text, title: nullableText })),
+            started: { type: 'boolean' },
+          }),
+        ),
+        practice: strict(['moduleCount', 'questionCount'], { moduleCount: { type: 'integer' }, questionCount: { type: 'integer' } }),
+        exam: nullable(
+          strict(['activityId', 'title', 'questionCount', 'timeLimitMinutes', 'passPercent', 'examCount'], {
+            activityId: uuid,
+            title: text,
+            questionCount: { type: 'integer' },
+            timeLimitMinutes: { type: 'integer' },
+            passPercent: { type: 'integer' },
+            examCount: { type: 'integer' },
+          }),
+        ),
+      }),
+    ),
     examFacts,
     tackle: list(strict(['activityId', 'sectionId', 'language', 'title', 'items'], { activityId: uuid, sectionId: text, language, title: text, items: list(text) })),
     confusedPairs: list(

@@ -1,9 +1,12 @@
 /**
  * AP-STUDY-01 student views of a study pack: excluded items left out (with the flashcards and questions of an excluded
  * term), and questions without their answer key. Answers are checked one at a time by `checkAnswer`, which returns
- * correctness and the explanations.
+ * correctness and the explanations. AP-REBUILD-01 C1: weak key terms are left out the same way, and each section carries
+ * its visual blocks; both are decided here, when the pack is read.
  */
 import { PACK_LIMITS, type Module, type Question, type StudyPack, type TextItem } from './types.js';
+import { sectionVisuals } from './visuals.js';
+import { weakTerms } from './weak-terms.js';
 
 const studentItem = (item: TextItem) => ({ id: item.id, text: item.text, source: item.source, edited: item.edited });
 /**
@@ -25,17 +28,29 @@ export const EXAM_BANK_MODULE = 'exam';
 const visibleExamBank = (pack: StudyPack) => (pack.examBank ?? []).filter((question) => !question.excluded);
 
 function visible(module: Module) {
-  const terms = module.keyTerms.filter((term) => !term.excluded);
+  const weak = weakTerms(module);
+  const terms = module.keyTerms.filter((term) => !term.excluded && !weak.has(term.id));
   const termIds = new Set(terms.map((term) => term.id));
   const sections = module.sections.filter((section) => !section.excluded);
   // AP-STUDY-07B: a team question is about no key term (termId null); a generated one goes with its term.
-  const questions = module.questions.filter((question) => !question.excluded && (question.termId === null || termIds.has(question.termId)));
+  const askable = module.questions.filter((question) => !question.excluded && (question.termId === null || termIds.has(question.termId)));
+  // A weak term is not offered as a wrong answer either, while the module keeps a full practice without those questions.
+  const weakNames = new Set(module.keyTerms.filter((term) => weak.has(term.id)).map((term) => term.term));
+  const clear = askable.filter((question) => !question.explanations.some((explanation) => explanation.term !== null && weakNames.has(explanation.term)));
+  const questions = clear.length >= PACK_LIMITS.practiceQuestions ? clear : askable;
   const questionIds = new Set(questions.map((question) => question.id));
   const practiceTests = module.practiceTests
     .map((test) => ({ id: test.id, questionIds: test.questionIds.filter((id) => questionIds.has(id)) }))
     .filter((test) => test.questionIds.length);
   const flashcards = module.flashcards.filter((card) => !card.excluded && termIds.has(card.termId));
   return { terms, sections, questions, questionIds, practiceTests, flashcards };
+}
+
+/** A file read as one module has no title of its own but its file name: students see the document's title instead. */
+export function withDocumentTitle(pack: StudyPack, title: string): StudyPack {
+  const [only, ...rest] = pack.modules;
+  if (pack.structureSource !== 'single' || !only || rest.length || only.edited || !title.trim()) return pack;
+  return { ...pack, modules: [{ ...only, title }] };
 }
 
 const visibleModules = (pack: StudyPack) => pack.modules.filter((module) => !module.excluded);
@@ -72,6 +87,12 @@ export function studentModule(pack: StudyPack, moduleId: string) {
   if (!module) return null;
   const shown = visible(module);
   const byId = new Map(shown.questions.map((question) => [question.id, question]));
+  /** The section's quick check; when a weak key term hides it, another question of the same section. */
+  const quickCheckOf = (section: Module['sections'][number]) => {
+    if (!section.quickCheckId) return undefined;
+    const own = module.questions.find((question) => question.id === section.quickCheckId);
+    return byId.get(section.quickCheckId) ?? (own && !own.excluded ? shown.questions.find((question) => question.sectionId === section.id) : undefined);
+  };
   return {
     id: module.id,
     number: module.number,
@@ -81,13 +102,17 @@ export function studentModule(pack: StudyPack, moduleId: string) {
     keyTakeaway: module.keyTakeaway && !module.keyTakeaway.excluded ? studentItem(module.keyTakeaway) : null,
     keyPoints: module.keyPoints.filter((point) => !point.excluded).map(studentItem),
     sections: shown.sections.map((section) => {
-      const check = section.quickCheckId ? byId.get(section.quickCheckId) : undefined;
+      const check = quickCheckOf(section);
       return {
         id: section.id,
         title: section.title,
         readingMinutes: section.readingMinutes,
         edited: section.edited,
         keyPoints: section.keyPoints.filter((point) => !point.excluded).map(studentItem),
+        visuals: sectionVisuals(
+          section.cards.flatMap((card) => card.blocks),
+          section.title,
+        ),
         cards: section.cards,
         quickCheck: check ? studentQuestion(check) : null,
       };
@@ -132,12 +157,17 @@ export function practiceIndex(pack: StudyPack) {
       cardTerms.set(card.id, card.termId);
     }
   }
-  const modules = visibleModules(pack).map((module) => ({
-    id: module.id,
-    number: module.number,
-    title: module.title,
-    readingMinutes: module.readingMinutes,
-    sections: visible(module).sections.map((section) => section.id),
-  }));
+  const modules = visibleModules(pack).map((module) => {
+    const shown = visible(module);
+    return {
+      id: module.id,
+      number: module.number,
+      title: module.title,
+      readingMinutes: module.readingMinutes,
+      sections: shown.sections.map((section) => section.id),
+      outline: shown.sections.map((section) => ({ id: section.id, title: section.title, readingMinutes: section.readingMinutes })),
+      questionCount: shown.questions.length,
+    };
+  });
   return { questions, tests, cards, cardTerms, modules };
 }

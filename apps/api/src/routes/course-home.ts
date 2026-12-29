@@ -18,6 +18,7 @@ import { canAsCourseRole, canInCourse, getCourseAccess, type CourseAccess } from
 import { getAuth } from '../auth/hooks.js';
 import { sessionViews, type SessionViewer } from '../calendar/sessions.js';
 import { cheatSheet, confusedPairs, isFinalTitle, mockExamFacts, tackleAdvice, type ExamFactValues } from '../course-home/exam-prep.js';
+import { studyHome } from '../course-home/study.js';
 import type { Database } from '../db/client.js';
 import { activities, calendarEvents, calendarEventUnits, courseExamFacts, resourceFolders, sections } from '../db/schema/index.js';
 import { ApiProblem } from '../http/errors.js';
@@ -131,7 +132,8 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
         const sessions = await sessionViews(tx, [...new Map([...(next ? [next] : []), ...recorded].map((row) => [row.id, row])).values()], () => viewer);
 
         const packs = await studentPacks(tx, access, locked);
-        const summaries = new Map((await packSummaries(tx, access.userId, packs, now)).map((item) => [item.activityId, item]));
+        const packViews = await packSummaries(tx, access.userId, packs, now);
+        const summaries = new Map(packViews.map(({ summary }) => [summary.activityId, summary]));
         const certification = programType === 'certification';
 
         // The next assignment due that the student has not submitted (quizzes have no due date).
@@ -180,6 +182,7 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
           closingActivityIds: activityRows
             .filter((row) => (row.type === 'quiz' || row.type === 'assignment') && (isFinalTitle(row.approvedTitle ?? '') || isFinalTitle(sectionTitles.get(row.sectionId) ?? '')))
             .map((row) => row.id),
+          study: studyHome(packs, packViews),
           examFacts: certification ? await examFactsOf(tx, courseId, packs) : null,
           tackle: certification ? tackleAdvice(packs) : [],
           confusedPairs: certification ? confusedPairs(packs) : [],

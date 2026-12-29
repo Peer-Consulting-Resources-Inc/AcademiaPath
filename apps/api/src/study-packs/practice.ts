@@ -61,6 +61,29 @@ export function selectMockQuestions(questions: Array<{ question: Question; modul
   return shuffle(picked);
 }
 
+/** AP-REBUILD-01 C1: questions asked in one practice of a module (fewer when the module has fewer). */
+export const MODULE_PRACTICE_QUESTIONS = 10;
+/** The test id stored with a practice of a whole module ("m2-practice"); a pack's own practice tests are "m2-pt1"… */
+export const modulePracticeId = (moduleId: string) => `${moduleId}-practice`;
+
+/**
+ * The questions of a module's practice: those never answered first, then those last answered wrong, then the others; in
+ * each group every key term is asked once before any is asked again. `last` tells whether the last answer was right.
+ */
+export function selectModuleQuestions(questions: readonly Question[], last: ReadonlyMap<string, boolean>, random: () => number, count = MODULE_PRACTICE_QUESTIONS): string[] {
+  const groups = [
+    questions.filter((question) => !last.has(question.id)),
+    questions.filter((question) => last.get(question.id) === false),
+    questions.filter((question) => last.get(question.id) === true),
+  ];
+  const picked: string[] = [];
+  for (const group of groups) {
+    if (picked.length >= count) break;
+    picked.push(...selectMockQuestions(group.map((question) => ({ question, moduleId: 'm' })), count - picked.length, random));
+  }
+  return picked;
+}
+
 function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();
   for (const item of items) {

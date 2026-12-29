@@ -22,9 +22,40 @@ const RECAP_TITLE = /^(?:let'?s recap|recap|summary|in summary|resumen|en resume
 const NOT_A_CHAPTER =
   /^(?:cover|title page|copyright|preface|foreword|acknowledg|about (?:the|this)|who is|dedication|contents|table of contents|references|bibliography|index|glossary of abbreviations|portada|cr[eé]ditos|prefacio|pr[oó]logo|agradecimientos|dedicatoria|acerca de|[ií]ndice|contenidos?|referencias|bibliograf[ií]a)\b/i;
 
+/**
+ * AP-REBUILD-01 C1: bookmarks that only number a slide or a page ("Número de diapositiva 77", "Slide 12", "Page 5"), as
+ * PowerPoint writes one per slide. They name nothing.
+ */
+const GENERIC_BOOKMARK =
+  /^(?:(?:n[uú]mero de |n\.?[º°] de )?(?:diapositiva|l[aá]mina|hoja)|(?:slide|page|sheet)(?: number| no\.?)?|p[aá]gina|p[aá]g\.?|p\.)?\s*[#:.-]?\s*\d{1,4}(?:\s*(?:of|de|\/)\s*\d{1,4})?\s*[:.-]?$|^(?:untitled(?: slide)?|sin t[ií]tulo|(?:blank|empty) slide|diapositiva (?:vac[ií]a|en blanco)|slide|diapositiva|page|p[aá]gina)$/i;
+/** "Slide 12: Supervised learning": the slide's own title follows its number. */
+const NUMBERED_BOOKMARK = /^(?:slide|diapositiva|page|p[aá]gina)\s+\d{1,4}\s*[:.–—-]\s*(?=\S*\p{L})/iu;
+export const isGenericBookmark = (title: string) => GENERIC_BOOKMARK.test(title.trim());
+/** With generic bookmarks in a file, at least this many real chapters must remain for its outline to be used. */
+const MIN_REAL_CHAPTERS = 3;
+
+/**
+ * The file's bookmarks that name something: generic ones left out, "Slide 12:" taken off the others, and a title repeated
+ * by the next bookmarks (one per slide) kept once. Empty when only a few real ones remain among generic ones: the
+ * headings of the text then give the structure.
+ */
+export function realOutline(structure: DocumentStructure | null): DocumentStructure['outline'] {
+  const all = structure?.outline ?? [];
+  const real: DocumentStructure['outline'] = [];
+  for (const entry of all) {
+    const title = entry.title.trim().replace(NUMBERED_BOOKMARK, '');
+    if (isGenericBookmark(title)) continue;
+    const previous = real[real.length - 1];
+    if (previous?.level === entry.level && phraseKey(previous.title) === phraseKey(title)) continue;
+    real.push(title === entry.title ? entry : { ...entry, title });
+  }
+  const generic = all.some((entry) => isGenericBookmark(entry.title));
+  return generic && real.filter((entry) => entry.level === 1).length < MIN_REAL_CHAPTERS ? [] : real;
+}
+
 /** Outline level-1 entries that look like chapters (not the cover, contents, preface or back matter). */
 export function outlineChapters(structure: DocumentStructure | null): DocumentStructure['outline'] {
-  const top = (structure?.outline ?? []).filter((entry) => entry.level === 1 && !NOT_A_CHAPTER.test(entry.title.trim()));
+  const top = realOutline(structure).filter((entry) => entry.level === 1 && !NOT_A_CHAPTER.test(entry.title.trim()));
   return top.length >= 2 ? top : [];
 }
 
@@ -43,8 +74,8 @@ function findTitleLine(lines: Line[], byPage: Map<number, number[]>, page: numbe
 }
 
 function outlineStarts(clean: CleanResult, structure: DocumentStructure | null): Map<number, Start> | null {
-  const chapters = outlineChapters(structure);
-  if (!chapters.length) return null;
+  const chapterKeys = new Set(outlineChapters(structure).map((entry) => `${entry.page}:${entry.title}`));
+  if (!chapterKeys.size) return null;
   const lines = clean.lines;
   const byPage = new Map<number, number[]>();
   lines.forEach((line, index) => {
@@ -58,14 +89,14 @@ function outlineStarts(clean: CleanResult, structure: DocumentStructure | null):
     for (let index = 0; index < lines.length; index += 1) if ((pageOf(lines[index]!.segment) ?? 0) >= page) return index;
     return null;
   };
-  const outline = structure!.outline;
+  const outline = realOutline(structure);
   const starts = new Map<number, Start>();
   let cursor = 0;
   let found = 0;
   for (let position = 0; position < outline.length; position += 1) {
     const entry = outline[position]!;
     if (entry.level > 2) continue;
-    const chapter = entry.level === 1 && chapters.includes(entry);
+    const chapter = entry.level === 1 && chapterKeys.has(`${entry.page}:${entry.title}`);
     if (entry.level === 1 && !chapter) continue;
     // Level-2 entries only under a chapter.
     if (entry.level === 2 && !found) continue;
@@ -197,16 +228,18 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
   const nonEmpty = modules
     .map((entry) => ({ ...entry, sections: entry.sections.filter((part) => part.paras.some((para) => para.kind !== 'heading')) }))
     .filter((entry) => entry.sections.length);
-  const merged = mergeGroups(nonEmpty, PACK_LIMITS.maxModules, (group) => ({
-    title: group[0]!.title,
+  const joined = (group: RawModule[], name = group[0]!.title): RawModule => ({
+    title: name,
     source: group[0]!.source,
     sections: group.flatMap((entry, position) =>
-      entry.sections.map((part, index) => (position > 0 && index === 0 && part.title === null ? { ...part, title: entry.title } : part)),
+      entry.sections.map((part, index) => ((position > 0 || name !== entry.title) && index === 0 && part.title === null ? { ...part, title: entry.title } : part)),
     ),
     recap: group.flatMap((entry) => entry.recap),
-  }));
+  });
+  const readable = mergeTiny(nonEmpty, title, joined);
+  const merged = mergeGroups(readable, PACK_LIMITS.maxModules, (group) => joined(group));
   return {
-    source,
+    source: nonEmpty.length > 1 && readable.length === 1 ? 'single' : source,
     modules: merged.map((entry) => ({
       ...entry,
       sections: mergeGroups(entry.sections, PACK_LIMITS.maxSectionsPerModule, (group) => ({
@@ -219,6 +252,31 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
       })),
     })),
   };
+}
+
+/**
+ * AP-REBUILD-01 C1: one document that yields many tiny modules (one per slide) becomes few real ones: neighbours are
+ * joined until a module has enough to read, and a short document is one module with the document's own name. A document
+ * whose modules are mostly long enough keeps them all.
+ */
+const TINY = { from: 6, words: 150, target: 1500 } as const;
+function mergeTiny(modules: RawModule[], title: string, joined: (group: RawModule[], name?: string) => RawModule): RawModule[] {
+  const size = (entry: RawModule) => entry.sections.reduce((sum, part) => sum + part.paras.reduce((words, para) => words + wordCount(para.text), 0), 0);
+  const sizes = modules.map(size);
+  if (modules.length < TINY.from || sizes.filter((words) => words < TINY.words).length * 2 <= modules.length) return modules;
+  const groups: RawModule[][] = [];
+  let words: number = TINY.target;
+  modules.forEach((entry, index) => {
+    if (words >= TINY.target) {
+      groups.push([]);
+      words = 0;
+    }
+    groups[groups.length - 1]!.push(entry);
+    words += sizes[index]!;
+  });
+  // A short rest belongs to the module before it.
+  if (groups.length > 1 && words < TINY.target / 2) groups[groups.length - 2]!.push(...groups.pop()!);
+  return groups.length === 1 ? [joined(groups[0]!, title || modules[0]!.title)] : groups.map((group) => joined(group));
 }
 
 /** At most `max` items: when there are more, neighbours are merged into exactly `max` evenly sized groups. */

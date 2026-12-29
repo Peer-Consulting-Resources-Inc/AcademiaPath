@@ -177,11 +177,17 @@ describe('study pack home, insights and mock settings API (PostgreSQL)', { skip:
       readCount: 0,
       sectionCount: pack.modules[0]!.sections.length,
       bestPracticePercent: null,
+      // AP-REBUILD-01 C1: what is left, where to go next and what can be practised.
+      remainingMinutes: pack.modules[0]!.readingMinutes,
+      nextSection: { id: pack.modules[0]!.sections[0]!.id, title: pack.modules[0]!.sections[0]!.title },
+      questionCount: pack.modules[0]!.questions.length,
     });
     // A hidden document drops out for students (staff still see it).
     await database.db.update(activities).set({ isVisible: false }).where(eq(activities.id, ids.activity!));
     assert.deepEqual(expectStatus(await call('student', 'GET', summary()), 200).items, []);
     assert.equal(expectStatus(await call('instructor', 'GET', summary()), 200).items.length, 1);
+    assert.deepEqual(expectStatus(await call('instructor', 'GET', `${summary()}?view=student`), 200).items, [], 'a preview sees what students see');
+    expectProblem(await call('instructor', 'GET', `${summary()}?view=staff`), 400, 'VALIDATION_ERROR');
     await database.db.update(activities).set({ isVisible: true }).where(eq(activities.id, ids.activity!));
   });
 
@@ -206,11 +212,14 @@ describe('study pack home, insights and mock settings API (PostgreSQL)', { skip:
     let item = expectStatus(await call('student', 'GET', summary()), 200).items[0];
     assert.deepEqual([item.readCount, item.dueCards, item.started, item.modules[0].state], [1, item.cardCount - 1, true, 'reading']);
     assert.deepEqual(item.continue, { moduleId: 'm1', sectionId: sectionsM1[0] });
+    // The section last opened is read, so the next one is the first unread section.
+    assert.equal(item.modules[0].nextSection.id, sectionsM1[1]);
 
     for (const sectionId of sectionsM1) expectStatus(await call('student', 'PUT', `${me()}/sections/${sectionId}`, { read: true }), 200);
     assert.equal((await takePractice('student', pack.modules[0]!.practiceTests[0]!.id, true)).percent, 100);
     item = expectStatus(await call('student', 'GET', summary()), 200).items[0];
     assert.deepEqual([item.masteredCount, item.modules[0].state, item.modules[0].bestPracticePercent, item.readCount], [1, 'mastered', 100, sectionsM1.length]);
+    assert.deepEqual([item.modules[0].nextSection, item.modules[0].remainingMinutes], [null, 0]);
 
     // The classmate's own figures (they only opened sections in the previous test).
     const theirs = expectStatus(await call('classmate', 'GET', summary()), 200).items[0];

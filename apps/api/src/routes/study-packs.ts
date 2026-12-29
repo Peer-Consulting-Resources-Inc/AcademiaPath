@@ -18,8 +18,9 @@ import { publishActivity, publishPack, publishStudyContent } from '../content/pu
 import { contentReviewRequired, reviewRequired } from '../content/review-setting.js';
 import { storeMainBuild } from '../study-packs/main-document.js';
 import { PACK_LIMITS, type SourceRef, type StudyPack } from '../study-packs/types.js';
-import { checkAnswer, EXAM_BANK_MODULE, practiceIndex, studentModule, studentOutline, studentQuestion, visibleSectionIds } from '../study-packs/views.js';
-import { moduleState, reviewCard, scoreAttempt, selectMockQuestions } from '../study-packs/practice.js';
+import { weakTerms } from '../study-packs/weak-terms.js';
+import { checkAnswer, EXAM_BANK_MODULE, practiceIndex, studentModule, studentOutline, studentQuestion, visibleSectionIds, withDocumentTitle } from '../study-packs/views.js';
+import { modulePracticeId, moduleState, reviewCard, scoreAttempt, selectMockQuestions, selectModuleQuestions } from '../study-packs/practice.js';
 import { packSummaries, readableCoursePacks } from '../study-packs/course-packs.js';
 import { moduleInsights, practiceMistakeCards } from '../study-packs/insights.js';
 import { lockedSectionsFor } from '../progress/model.js';
@@ -120,6 +121,7 @@ function presentRevision(row: StudyPackRow | null, includePack: boolean) {
     reviewedByUserId: row.reviewedByUserId,
     reviewComment: row.reviewComment,
     stats: row.pack?.stats ?? null,
+    weakTermIds: includePack && row.pack ? row.pack.modules.flatMap((module) => [...weakTerms(module).keys()]) : [],
     pack: includePack ? row.pack : null,
   };
 }
@@ -188,13 +190,13 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     if (version === 'working') {
       if (!staff) throw notAvailable();
       if (!working?.pack) throw notAvailable();
-      return { row: working, pack: working.pack };
+      return { row: working, pack: withDocumentTitle(working.pack, activity.title) };
     }
     const pointer = readDocumentConfig(staff ? (activity.approvedConfig ?? activity.config) : activity.approvedConfig);
     // AP-STUDY-07A: an approved pack is only read while its document is the section's main study document (the pack of a
     // former main document stays stored, unseen).
     if (!activity.studyMain || !live?.pack || !pointer || live.documentId !== pointer.documentId) throw notAvailable();
-    return { row: live, pack: live.pack };
+    return { row: live, pack: withDocumentTitle(live.pack, (staff ? activity.title : activity.approvedTitle) ?? activity.title) };
   }
 
   // ---- Staff ----
@@ -868,17 +870,18 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
 
   // ---- AP-STUDY-04 the caller's own summary of the course's approved study packs, in course order ----
 
-  app.get<{ Params: { id: string }; Querystring: { activityId?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { activityId?: string; view?: 'student' } }>(
     '/courses/:id/study-packs/me',
     { ...authenticated, schema: { params: courseIdParamsSchema, querystring: studyPackCourseSummaryQuerySchema, response: { 200: studyPackCourseSummarySchema } } },
     async (request) => {
       const access = await courseAccess(request, request.params.id);
       const packs = await readableCoursePacks(db, access, {
-        studentView: !canInCourse(access, 'content.viewUnapproved'),
+        // AP-REBUILD-01 C1: `view=student` numbers a staff preview's modules as students see them.
+        studentView: request.query.view === 'student' || !canInCourse(access, 'content.viewUnapproved'),
         locked: await lockedSectionsFor(db, access),
         activityId: request.query.activityId,
       });
-      return { items: await packSummaries(db, getAuth(request).user.id, packs, new Date()) };
+      return { items: (await packSummaries(db, getAuth(request).user.id, packs, new Date())).map((entry) => entry.summary) };
     },
   );
 
@@ -1027,7 +1030,32 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     return attempt;
   }
 
-  app.post<{ Params: Params; Body: { kind: 'practice' | 'mock'; testId?: string; mode?: 'exam' | 'practice'; restart?: boolean } }>(
+  /** Whether the reader's last final answer to each question of this pack revision was right. */
+  async function lastAnswers(userId: string, row: StudyPackRow, pack: StudyPack) {
+    const attempts = await db
+      .select({ answers: studyPackAttempts.answers })
+      .from(studyPackAttempts)
+      .where(
+        and(
+          eq(studyPackAttempts.userId, userId),
+          eq(studyPackAttempts.activityId, row.activityId),
+          eq(studyPackAttempts.packId, row.id),
+          or(eq(studyPackAttempts.mode, 'practice'), isNotNull(studyPackAttempts.finishedAt)),
+        ),
+      )
+      .orderBy(asc(studyPackAttempts.startedAt));
+    const lookup = questionLookup(pack);
+    const last = new Map<string, boolean>();
+    for (const attempt of attempts) {
+      for (const [questionId, answer] of Object.entries(attempt.answers)) {
+        const entry = lookup.get(questionId);
+        if (entry && answer.choice !== null) last.set(questionId, answer.choice === entry.question.correct);
+      }
+    }
+    return last;
+  }
+
+  app.post<{ Params: Params; Body: { kind: 'practice' | 'mock'; testId?: string; moduleId?: string; mode?: 'exam' | 'practice'; restart?: boolean } }>(
     '/courses/:id/activities/:activityId/study-pack/student/me/attempts',
     {
       ...authenticatedWrite,
@@ -1043,11 +1071,20 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       let testId: string | null = null;
       let moduleId: string | null = null;
       if (kind === 'practice') {
-        const test = request.body.testId ? index.tests.get(request.body.testId) : undefined;
-        if (!test) throw notFound('Practice test');
-        ({ questionIds, moduleId } = test);
-        testId = request.body.testId!;
         mode = 'practice';
+        const test = request.body.testId ? index.tests.get(request.body.testId) : undefined;
+        if (test) {
+          ({ questionIds, moduleId } = test);
+          testId = request.body.testId!;
+        } else {
+          // AP-REBUILD-01 C1: a practice of the whole module, up to 10 of its questions.
+          if (request.body.testId || !request.body.moduleId) throw notFound('Practice test');
+          moduleId = request.body.moduleId;
+          testId = modulePracticeId(moduleId);
+          const questions = [...index.questions.values()].filter((entry) => entry.moduleId === moduleId).map((entry) => entry.question);
+          if (!questions.length) throw notFound('Module practice');
+          questionIds = selectModuleQuestions(questions, await lastAnswers(userId, row, pack), Math.random);
+        }
       } else {
         if (!request.body.mode) throw new ApiProblem(422, 'MODE_REQUIRED', 'Choose exam mode or practice mode for the mock exam.');
         mode = request.body.mode;
@@ -1057,7 +1094,9 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         questionIds = selectMockQuestions(bank, count, Math.random);
       }
       const result = await db.transaction(async (tx) => {
-        const [open] = await tx
+        // A module's practice also continues (or closes) a practice test of that module left open.
+        const same = kind === 'mock' ? isNull(studyPackAttempts.testId) : request.body.testId ? eq(studyPackAttempts.testId, testId!) : eq(studyPackAttempts.moduleId, moduleId!);
+        const unfinished = await tx
           .select()
           .from(studyPackAttempts)
           .where(
@@ -1066,12 +1105,13 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
               eq(studyPackAttempts.activityId, row.activityId),
               eq(studyPackAttempts.kind, kind),
               eq(studyPackAttempts.mode, mode),
-              testId ? eq(studyPackAttempts.testId, testId) : isNull(studyPackAttempts.testId),
+              same,
               isNull(studyPackAttempts.finishedAt),
             ),
           )
+          .orderBy(desc(studyPackAttempts.startedAt))
           .for('update');
-        if (open) {
+        for (const open of unfinished) {
           // An unfinished attempt is resumed, unless the reader starts over or its time ran out.
           const expired = timeIsUp(open);
           if (!restart && !expired) return { status: 200, attempt: open };

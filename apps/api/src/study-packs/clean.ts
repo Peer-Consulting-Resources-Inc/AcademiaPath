@@ -54,7 +54,7 @@ const RESOURCES_TITLE = /^(?:additional resources|further resources|resources|re
 const THANKS_PAGE = /^¡?\s*(?:thank you|many thanks|thanks(?!\s+to\b)|muchas gracias|gracias(?!\s+a\b))/i;
 const FOLLOW_PAGE = /^¡?\s*(?:follow us|s[ií]guenos)\b/i;
 const PERSON_TALK = /^\p{Lu}[\p{L}'’.-]+(?:\s+\p{Lu}[\p{L}'’.-]+){1,2}\s+:\s+\S/u;
-const PAGE_NUMBER = /^(?:(?:page|p[aá]gina|p[aá]g\.?|p\.)\s*)?\d{1,4}(?:\s*(?:of|de|\/)\s*\d{1,4})?$|^[ivxlc]{1,6}$|^[-–—]\s*\d{1,4}\s*[-–—]$/i;
+const PAGE_NUMBER = /^(?:(?:page|p[aá]gina|p[aá]g\.?|p\.|slide(?: number)?|(?:n[uú]mero de )?diapositiva)\s*)?\d{1,4}(?:\s*(?:of|de|\/)\s*\d{1,4})?$|^[ivxlc]{1,6}$|^[-–—]\s*\d{1,4}\s*[-–—]$/i;
 /** A legal notice (AP-STUDY-05: a ® or ™ inside a sentence is not one). */
 const LEGAL = /©|\bcopyright\b|\ball rights reserved\b|\btodos los derechos reservados\b|\bderechos de autor\b|\bISBN\b|\b(?:is|are)\s+(?:a\s+)?(?:registered\s+)?trademarks?\b|\btrademarks?\s+of\b|\bmarcas? registradas?\b|\bdep[oó]sito legal\b/i;
 /** A wrapped line of a paragraph is only dropped when it starts a legal notice. */

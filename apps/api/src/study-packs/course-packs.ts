@@ -9,7 +9,7 @@ import { activities, sections, studyPackAttempts, studyPackCardStates, studyPack
 import { readDocumentConfig } from '../documents/model.js';
 import { readerSummary } from './insights.js';
 import type { StudyPack } from './types.js';
-import { practiceIndex } from './views.js';
+import { practiceIndex, withDocumentTitle } from './views.js';
 
 type Reader = Pick<Database, 'select' | 'selectDistinct'>;
 /** Packs summarized per course (one per section at most). */
@@ -56,12 +56,15 @@ export async function readableCoursePacks(
       const pointer = readDocumentConfig(studentView ? document.approvedConfig : (document.approvedConfig ?? document.config));
       if (!row?.pack || !pointer || row.documentId !== pointer.documentId) return [];
       const title = studentView ? (document.approvedTitle ?? document.title) : document.title;
-      return [{ activityId: document.id, sectionId: document.sectionId, title, revision: row.revision, pack: row.pack }];
+      return [{ activityId: document.id, sectionId: document.sectionId, title, revision: row.revision, pack: withDocumentTitle(row.pack, title) }];
     })
     .slice(0, COURSE_SUMMARY_LIMIT);
 }
 
-/** One reader's own module states, sections read, cards due and where to continue, per pack. Never anyone else's. */
+/**
+ * One reader's own module states, sections read, cards due and where to continue, per pack. Never anyone else's.
+ * `openedAt` is when the reader last opened a section of the pack (the course home continues there).
+ */
 export async function packSummaries(reader: Reader, userId: string, packs: readonly CoursePack[], now: Date) {
   if (!packs.length) return [];
   const ids = packs.map((entry) => entry.activityId);
@@ -83,6 +86,7 @@ export async function packSummaries(reader: Reader, userId: string, packs: reado
     const lastSectionId = progress?.lastSectionId && known.has(progress.lastSectionId) ? progress.lastSectionId : null;
     const best = new Map(bestRows.filter((entry) => entry.activityId === activityId).map((entry) => [entry.moduleId ?? '', entry.best]));
     const cardDue = new Map(cardRows.filter((entry) => entry.activityId === activityId).map((entry) => [entry.cardId, entry.dueAt]));
-    return { activityId, title, language: pack.language, revision, ...readerSummary(index, { read, lastSectionId, best, cardDue, now }) };
+    const summary = { activityId, title, language: pack.language, revision, ...readerSummary(index, { read, lastSectionId, best, cardDue, now }) };
+    return { summary, openedAt: lastSectionId ? progress!.updatedAt : null };
   });
 }

@@ -57,6 +57,14 @@ type Home = {
   nextDue: { activityId: string; title: string; dueAt: string } | null;
   sections: HomeSection[];
   closingActivityIds: string[];
+  study: {
+    moduleCount: number;
+    doneCount: number;
+    readCount: number;
+    current: { number: number; readCount: number; started: boolean; nextSection: { id: string } | null } | null;
+    practice: { moduleCount: number };
+    exam: { activityId: string } | null;
+  } | null;
   examFacts: Record<string, unknown> | null;
   tackle: Array<{ activityId: string; sectionId: string; title: string; items: string[] }>;
   confusedPairs: Array<{ id: string; sectionId: string; items: Array<{ title: string; text: string }> }>;
@@ -294,8 +302,27 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
     assert.ok(!/"(correct|explanation|options|excluded)"/.test(JSON.stringify([view, sheet])), 'no answer keys or staff fields');
     assert.ok(!/"source"/.test(JSON.stringify([view.tackle, view.confusedPairs, sheet])), 'no source pages');
 
+    // AP-REBUILD-01 C1: the study steps, the same for a student and a staff preview, on both types of course.
+    const modules = pack.modules.filter((module) => !module.excluded);
+    assert.deepEqual(view.study?.current, {
+      activityId: cert.document,
+      language: 'en',
+      moduleId: modules[0]!.id,
+      number: 1,
+      title: modules[0]!.title,
+      readCount: 0,
+      sectionCount: modules[0]!.sections.length,
+      remainingMinutes: modules[0]!.readingMinutes,
+      nextSection: { id: modules[0]!.sections[0]!.id, title: modules[0]!.sections[0]!.title },
+      started: false,
+    });
+    assert.deepEqual([view.study?.moduleCount, view.study?.doneCount, view.study?.practice.moduleCount], [modules.length, 0, modules.length]);
+    assert.deepEqual(view.study?.exam, { activityId: cert.document, title: 'Handbook', questionCount: 10, timeLimitMinutes: 25, passPercent: 75, examCount: 1 });
+    assert.deepEqual((await home('instructor', cert)).study, view.study);
+
     // The academic home has the same study pack and none of the exam prep.
     const other = await home('student', academic);
+    assert.equal(other.study?.exam?.activityId, academic.document, 'the mock exam is a study step of every course');
     assert.equal(sectionOf(other, academic.readings).studyPack?.activityId, academic.document);
     assert.deepEqual([other.examFacts, other.tackle, other.confusedPairs], [null, [], []]);
 
@@ -303,6 +330,7 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
     await query('UPDATE activities SET is_visible = false WHERE id = $1', [cert.document]);
     for (const person of ['student', 'instructor'] as const) {
       const hidden = await home(person, cert);
+      assert.equal(hidden.study, null);
       assert.deepEqual([hidden.examFacts?.source, hidden.tackle, hidden.confusedPairs, sectionOf(hidden, cert.readings).studyPack], ['course_setting', [], [], null]);
       assert.deepEqual(await ok(person, 'GET', `/courses/${cert.course}/cheat-sheet`), { items: [] });
     }
@@ -314,6 +342,9 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
     assert.equal(sectionOf(await home('student', academic), academic.readings).status, 'not_started');
     await ok('student', 'PUT', `/courses/${academic.course}/activities/${academic.document}/study-pack/student/me/sections/${sectionId}`, { read: true });
     assert.equal(sectionOf(await home('student', academic), academic.readings).status, 'in_progress', 'reading the study pack starts the section');
+    const reading = (await home('student', academic)).study!;
+    assert.deepEqual([reading.readCount, reading.current?.readCount, reading.current?.started, reading.current?.nextSection?.id === sectionId], [1, 1, true, false]);
+    assert.equal((await home('classmate', academic)).study!.readCount, 0);
     for (const activity of [academic.lesson, academic.document]) await ok('student', 'PUT', `/courses/${academic.course}/activities/${activity}/completion`, { completed: true });
     await ok('student', 'POST', `/courses/${academic.course}/activities/${academic.essay}/submissions`, { body: 'My essay.' }, 201);
     const mine = await home('student', academic);
