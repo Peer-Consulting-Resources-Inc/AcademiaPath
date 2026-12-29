@@ -2,6 +2,7 @@
  * AP-STUDY-03 practice rules, pure functions: Leitner boxes for flashcards, the mock exam's question selection, scoring
  * and module mastery. Practice and mock exams are ungraded: nothing here reaches the gradebook.
  */
+import { termKind } from './content.js';
 import type { Question } from './types.js';
 
 /** Days until a card in box 1–5 is due again (box 1: at once). */
@@ -27,64 +28,115 @@ export function reviewCard(current: Pick<CardState, 'box' | 'wrongCount'> | null
   };
 }
 
+/** AP-REBUILD-01 C1: whether a question only asks what an acronym stands for (or which acronym it is). */
+export function isAcronymQuestion(question: Pick<Question, 'kind' | 'prompt' | 'options' | 'correct'>): boolean {
+  if (question.kind === 'custom') return false;
+  return termKind(question.kind === 'definition_for_term' ? question.prompt : question.options[question.correct], null) === 'acronym';
+}
+
 /**
- * The mock exam's questions: modules take turns, and within a module each term is asked at most once before any term is
- * asked again, so the exam covers the whole pack. `random` decides the order (a fresh draw per attempt).
+ * How many questions of each sort a test of up to `count` takes: at most a third about acronyms, while there are others
+ * (two at least). The test is shorter when there are too few others.
  */
-export function selectMockQuestions(questions: Array<{ question: Question; moduleId: string }>, count: number, random: () => number): string[] {
-  const shuffle = <T>(items: T[]) => {
-    const out = [...items];
-    for (let index = out.length - 1; index > 0; index -= 1) {
-      const other = Math.floor(random() * (index + 1));
-      [out[index], out[other]] = [out[other]!, out[index]!];
-    }
-    return out;
-  };
+export function testShare(count: number, others: number, acronyms: number): { others: number; acronyms: number } {
+  const most = others < 2 ? count : Math.min(Math.floor(count / 3), Math.floor(others / 2));
+  const taken = Math.min(acronyms, most, Math.max(0, count - (others < 2 ? others : 0)));
+  return { others: Math.min(others, count - taken), acronyms: taken };
+}
+const shareOf = (questions: readonly Question[], count: number) => {
+  const acronyms = questions.filter(isAcronymQuestion).length;
+  return testShare(count, questions.length - acronyms, acronyms);
+};
+/** How many questions a test of up to `count` has, drawn from `questions`. */
+export function testSize(questions: readonly Question[], count: number): number {
+  const share = shareOf(questions, count);
+  return share.others + share.acronyms;
+}
+
+/** One of `few` after every two of `many`, the rest at the end. */
+function spread<T>(many: readonly T[], few: readonly T[]): T[] {
+  const rest = [...few];
+  const out = many.flatMap((item, index) => (index % 2 === 1 && rest.length ? [item, rest.shift()!] : [item]));
+  return [...out, ...rest];
+}
+
+/** `questions` in an order where any first ones keep the share of acronyms, the ones over it left out. */
+export function balanceAcronyms(questions: readonly Question[]): Question[] {
+  const others = questions.filter((question) => !isAcronymQuestion(question));
+  const acronyms = questions.filter(isAcronymQuestion);
+  return others.length < 2 ? [...questions] : spread(others, acronyms.slice(0, Math.floor(others.length / 2)));
+}
+
+const shuffled = <T>(items: readonly T[], random: () => number): T[] => {
+  const out = [...items];
+  for (let index = out.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(random() * (index + 1));
+    [out[index], out[other]] = [out[other]!, out[index]!];
+  }
+  return out;
+};
+
+type Asked = { question: Question; moduleId: string };
+/** `count` questions: modules take turns, and within a module each term is asked once before any is asked again. */
+function takeTurns(questions: readonly Asked[], count: number, random: () => number): string[] {
   // Per module: rounds of one question per term, terms in a random order.
   const queues = new Map<string, string[]>();
   for (const [moduleId, entries] of groupBy(questions, (entry) => entry.moduleId)) {
-    const byTerm = [...groupBy(entries, (entry) => entry.question.termId ?? entry.question.id).values()].map((list) => shuffle(list.map((entry) => entry.question.id)));
+    const byTerm = [...groupBy(entries, (entry) => entry.question.termId ?? entry.question.id).values()].map((list) => shuffled(list.map((entry) => entry.question.id), random));
     const queue: string[] = [];
     for (let round = 0; byTerm.some((list) => list.length > round); round += 1) {
-      for (const list of shuffle(byTerm)) if (list[round]) queue.push(list[round]!);
+      for (const list of shuffled(byTerm, random)) if (list[round]) queue.push(list[round]!);
     }
     queues.set(moduleId, queue);
   }
   const picked: string[] = [];
-  const order = shuffle([...queues.keys()]);
+  const order = shuffled([...queues.keys()], random);
   while (picked.length < count && order.some((id) => queues.get(id)!.length)) {
     for (const id of order) {
       const next = queues.get(id)!.shift();
       if (next && picked.length < count) picked.push(next);
     }
   }
-  return shuffle(picked);
+  return picked;
+}
+
+/**
+ * The mock exam's questions: modules take turns, and within a module each term is asked at most once before any term is
+ * asked again, so the exam covers everything it draws on; at most a third are about acronyms (`testShare`). `random`
+ * decides the order (a fresh draw per attempt).
+ */
+export function selectMockQuestions(questions: readonly Asked[], count: number, random: () => number): string[] {
+  const share = shareOf(questions.map((entry) => entry.question), count);
+  const others = questions.filter((entry) => !isAcronymQuestion(entry.question));
+  const acronyms = questions.filter((entry) => isAcronymQuestion(entry.question));
+  return shuffled([...takeTurns(others, share.others, random), ...takeTurns(acronyms, share.acronyms, random)], random);
 }
 
 /** AP-REBUILD-01 C1: questions asked in one practice of a module (fewer when the module has fewer). */
 export const MODULE_PRACTICE_QUESTIONS = 10;
-/** The test id stored with a practice of a whole module ("m2-practice"); a pack's own practice tests are "m2-pt1"… */
+/** The test id stored with a practice of a whole module ("m1-practice"); a pack's own practice tests are "m2-pt1"… */
 export const modulePracticeId = (moduleId: string) => `${moduleId}-practice`;
 
 /**
  * The questions of a module's practice: those never answered first, then those last answered wrong, then the others; in
- * each group every key term is asked once before any is asked again. `last` tells whether the last answer was right.
+ * each group every key term is asked once before any is asked again; at most a third are about acronyms. `last` tells
+ * whether the last answer was right.
  */
 export function selectModuleQuestions(questions: readonly Question[], last: ReadonlyMap<string, boolean>, random: () => number, count = MODULE_PRACTICE_QUESTIONS): string[] {
-  const groups = [
-    questions.filter((question) => !last.has(question.id)),
-    questions.filter((question) => last.get(question.id) === false),
-    questions.filter((question) => last.get(question.id) === true),
-  ];
-  const picked: string[] = [];
-  for (const group of groups) {
-    if (picked.length >= count) break;
-    picked.push(...selectMockQuestions(group.map((question) => ({ question, moduleId: 'm' })), count - picked.length, random));
-  }
-  return picked;
+  const pick = (pool: readonly Question[], wanted: number) => {
+    const picked: string[] = [];
+    for (const state of [undefined, false, true]) {
+      if (picked.length >= wanted) break;
+      const group = pool.filter((question) => last.get(question.id) === state).map((question) => ({ question, moduleId: 'm' }));
+      picked.push(...takeTurns(group, wanted - picked.length, random));
+    }
+    return picked;
+  };
+  const share = shareOf(questions, count);
+  return spread(pick(questions.filter((question) => !isAcronymQuestion(question)), share.others), pick(questions.filter(isAcronymQuestion), share.acronyms));
 }
 
-function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
+function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();
   for (const item of items) {
     const list = out.get(key(item)) ?? [];
@@ -94,17 +146,22 @@ function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
   return out;
 }
 
-export type ScoredAnswer = { questionId: string; moduleId: string; correct: boolean };
-/** Score of a finished attempt: unanswered questions count as wrong. */
-export function scoreAttempt(questionIds: string[], answers: Record<string, { choice: number | null }>, lookup: (id: string) => { question: Question; moduleId: string } | undefined) {
-  const scored: ScoredAnswer[] = questionIds.map((questionId) => {
+export type AskedQuestion = { question: Question; moduleId: string; activityId: string };
+/** Score of a finished attempt, and of each module it asked about: unanswered questions count as wrong. */
+export function scoreAttempt(questionIds: string[], answers: Record<string, { choice: number | null }>, lookup: (id: string) => AskedQuestion | undefined) {
+  const scored = questionIds.map((questionId) => {
     const entry = lookup(questionId);
     const choice = answers[questionId]?.choice ?? null;
-    return { questionId, moduleId: entry?.moduleId ?? '', correct: !!entry && choice !== null && choice === entry.question.correct };
+    return { activityId: entry?.activityId ?? null, moduleId: entry?.moduleId ?? '', correct: !!entry && choice !== null && choice === entry.question.correct };
   });
   const correctCount = scored.filter((entry) => entry.correct).length;
   const total = questionIds.length;
-  const modules = [...groupBy(scored, (entry) => entry.moduleId)].map(([moduleId, list]) => ({ moduleId, correct: list.filter((entry) => entry.correct).length, total: list.length }));
+  const modules = [...groupBy(scored, (entry) => `${entry.activityId} ${entry.moduleId}`).values()].map((list) => ({
+    activityId: list[0]!.activityId,
+    moduleId: list[0]!.moduleId,
+    correct: list.filter((entry) => entry.correct).length,
+    total: list.length,
+  }));
   return { correctCount, total, percent: total ? Math.round((correctCount * 100) / total) : 0, modules };
 }
 

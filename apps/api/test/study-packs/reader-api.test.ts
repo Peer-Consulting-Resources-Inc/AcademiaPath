@@ -184,7 +184,8 @@ describe('study pack reader API (PostgreSQL)', { skip: testServerUrl ? false : '
         ['m1s2', 'Second thought.'],
       ],
     );
-    assert.deepEqual(expectStatus(await call('student', 'GET', `${notes}?moduleId=m2`), 200).items, []);
+    // One document is one module (AP-REBUILD-01 C1): its chapters are not modules of their own.
+    expectProblem(await call('student', 'GET', `${notes}?moduleId=m2`), 404, 'NOT_FOUND');
     assert.deepEqual(expectStatus(await call('student', 'GET', me()), 200).noteSectionIds, ['m1s1', 'm1s2']);
     // Nobody else reads them: a classmate, the instructor, the reviewer and an administrator each get only their own.
     for (const person of ['classmate', 'instructor', 'reviewer', 'admin'] as const) {

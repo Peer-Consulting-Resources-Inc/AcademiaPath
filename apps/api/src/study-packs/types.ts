@@ -43,6 +43,8 @@ export type Section = Reviewable & {
   id: string;
   /** The document's own heading; null when the module's text starts before its first section heading. */
   title: string | null;
+  /** AP-REBUILD-01 C1: the chapter it belongs to, in a student's module made of several chapters (never stored). */
+  chapter?: string;
   source: SourceRef;
   readingMinutes: number;
   keyPoints: TextItem[];
@@ -176,6 +178,9 @@ export type StudyPack = {
   unplaced?: UnplacedItem[];
 };
 
+/** A key term of another module of the course: its language, and what a wrong answer needs. */
+export type CourseTerm = Pick<KeyTerm, 'term' | 'definition' | 'quote'> & { language: PackLanguage };
+
 export type StudyPackInput = {
   /** The document's own name (its file name without the extension): the title of a single-module pack. */
   title: string;
@@ -184,8 +189,13 @@ export type StudyPackInput = {
   structure: DocumentStructure | null;
   /** Pages (segment labels "Page N" or slide numbers) staff restored: never removed by the cleaning rules. */
   restoredPages: number[];
-  /** A stable seed (the document's SHA-256): the same file and generator version give byte-identical JSON. */
+  /** A stable seed (the document's SHA-256): the same input and generator version give byte-identical JSON. */
   seed: string;
+  /**
+   * AP-REBUILD-01 C1: key terms of the course's other modules, offered as wrong answers when this document has too few of
+   * its own ("a module with few terms can still get questions").
+   */
+  courseTerms?: CourseTerm[];
 };
 
 /**
@@ -210,6 +220,8 @@ export const PACK_LIMITS = {
   sectionKeyPoints: [2, 4] as const,
   termWords: [1, 6] as const,
   definitionWords: [6, 40] as const,
+  /** Terms of the course's other modules a build may use as wrong answers. */
+  courseTerms: 400,
   mockExamMax: 40,
   mockExamMinutes: 60,
   mockExamPassPercent: 65,

@@ -8,7 +8,8 @@ import { describe, it } from 'node:test';
 import { extractDocument } from '../../src/documents/extract.js';
 import { buildStudyPack, rulesV1Generator } from '../../src/study-packs/generator.js';
 import { isGenericBookmark, realOutline } from '../../src/study-packs/structure.js';
-import { studentOutline, withDocumentTitle } from '../../src/study-packs/views.js';
+import { studentPack } from '../../src/study-packs/student-pack.js';
+import { studentOutline } from '../../src/study-packs/views.js';
 import { makeStructuredPdf, type OutlineEntry, type StyledLine } from '../helpers/study-pack-fixtures.js';
 
 const TOPICS = ['Beacon schedules', 'Lamp room care', 'Keeper logs', 'Fog signals'];
@@ -104,7 +105,7 @@ describe('AP-REBUILD-01 C1: generic slide and page bookmarks', () => {
     assert.equal(pack.structureSource, 'single');
     assert.equal(pack.modules[0]!.sections.length, 10, 'each slide title stays as a section');
     assert.equal(pack.modules[0]!.sections[1]!.title, 'Chapter 2: Lamp room care 2');
-    assert.equal(studentOutline(withDocumentTitle(pack, 'Station routines')).modules[0]!.title, 'Station routines');
+    assert.equal(studentOutline(studentPack(pack, 'Station routines')).modules[0]!.title, 'Station routines');
   });
 
   it('merges a long document of tiny modules into a few of a readable size, keeping all the text', async () => {
@@ -119,7 +120,7 @@ describe('AP-REBUILD-01 C1: generic slide and page bookmarks', () => {
     for (let index = 1; index <= 60; index += 1) assert.ok(text.includes(`plan number ${index} is`), `page ${index}`);
   });
 
-  it('records rules version 1.4.0, so packs built before can be rebuilt', () => {
-    assert.equal(rulesV1Generator.version, '1.4.0');
+  it('records rules version 1.5.0, so packs built before can be rebuilt', () => {
+    assert.equal(rulesV1Generator.version, '1.5.0');
   });
 });

@@ -32,8 +32,8 @@ const section = (texts: string[]) => {
 const pages = (texts: string[][]): DocumentSegment[] => texts.map((lines, index) => ({ index, kind: 'page', label: `Page ${index + 1}`, text: lines.join('\n') }));
 
 describe('AP-STUDY-07B rules-v1 1.3.0', () => {
-  it('records version 1.4.0', () => {
-    assert.equal(rulesV1Generator.version, '1.4.0');
+  it('records version 1.5.0', () => {
+    assert.equal(rulesV1Generator.version, '1.5.0');
   });
 
   it('1. a definition before "called/known as X" drops a leading transition and first-person phrasing; no term when nothing defining is left', () => {

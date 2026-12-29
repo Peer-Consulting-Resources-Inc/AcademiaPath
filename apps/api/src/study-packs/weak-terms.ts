@@ -2,7 +2,7 @@
  * AP-REBUILD-01 C1: key terms not worth showing to students, decided when a pack is read (stored packs stay as they
  * are). A term the course team added or edited is never weak. Otherwise a term is weak when:
  *
- * - `common_word`: it is one everyday word ("People", "Recognition", "Datos"), unless the document treats it as a topic:
+ * - `common_word`: it is one everyday word ("People", "Recognition", "Datos"; "Good" and the like always), unless the document treats it as a topic:
  *   it is defined in a glossary section, or a module or section title names it;
  * - `not_a_definition`: its text does not say what the term is. A real definition opens with a noun phrase that is then
  *   narrowed down ("a chart that…", "the process of…"), an activity ("choosing the columns…"), what the term does
@@ -48,6 +48,23 @@ const COMMON_WORDS = set(`
   industria ciencia investigacion estudio historia cultura idioma lenguaje salud seguridad reconocimiento portabilidad validez
   capacidad importancia exito fracaso error esfuerzo atencion interes futuro pasado presente hoy otro otros todos alguien algo
   tecnologia innovacion creatividad comunicacion colaboracion recurso recursos material contenido tema asunto
+`);
+/** Words that judge, count, order or link ("Good", "Next", "Important"): never a term, whatever the document titles. */
+const JUNK_WORDS = set(`
+  good bad better best worse worst great nice poor right wrong true false yes no maybe ok okay new old young big small large little
+  long short high low fast slow easy hard simple complex difficult important necessary useful possible common special general specific
+  main real full empty open closed free first second third last next previous final more most less least much many few all none
+  some any each every other another same different here there above below before after then now later soon today tomorrow yesterday
+  always never often sometimes usually however therefore moreover furthermore finally also instead otherwise please thanks welcome
+  congratulations hello note tip warning attention remember think imagine try look see click start stop begin end continue
+  i we you he she it they me us them this that these those who what when where why how which one two three four five
+  bueno buena buenos buenas malo mala mejor mejores peor peores gran grande grandes pequeno pequena nuevo nueva viejo vieja correcto
+  correcta incorrecto verdadero falso si no quizas largo corto alto alta bajo baja rapido lento facil dificil simple complejo
+  importante necesario util posible comun especial principal real lleno vacio abierto cerrado gratis primero primera segundo segunda
+  tercero ultimo ultima siguiente anterior final mas menos mucho muchos pocos todos ninguno algunos cada mismo misma diferente
+  diferentes aqui alli arriba abajo antes despues entonces ahora luego pronto ayer manana siempre nunca frecuentemente finalmente
+  ademas tambien gracias bienvenido bienvenidos felicitaciones hola nota consejo advertencia recuerda piensa imagina intenta mira
+  yo nosotros usted ustedes ellos ellas esto eso quien que cuando donde por como cual uno dos tres cuatro cinco
 `);
 
 /** Words that narrow a noun phrase down: once one is reached, the text defines ("a chart that…", "the delay between…"). */
@@ -131,15 +148,18 @@ export function isRealDefinition(term: string, text: string): boolean {
 export function weakTermReason(term: Pick<KeyTerm, 'term' | 'definition' | 'edited' | 'origin'>, context: { topics: readonly string[]; glossary: boolean }): WeakReason | null {
   if (term.origin === 'team' || term.edited) return null;
   const bare = bareOf(term.term).trim();
+  if (!/\s/.test(bare) && !isAcronym(bare) && JUNK_WORDS.has(fold(bare))) return 'common_word';
   if (!/\s/.test(bare) && !isAcronym(bare) && singular(fold(bare)).some((word) => COMMON_WORDS.has(word))) {
     if (!context.glossary && !context.topics.some((title) => containsPhrase(title, bare))) return 'common_word';
   }
   return isRealDefinition(term.term, term.definition) ? null : 'not_a_definition';
 }
 
+/** What the rule needs of a module. */
+export type TermModule = Pick<Module, 'title' | 'keyTerms'> & { sections: ReadonlyArray<Pick<Module['sections'][number], 'id' | 'title' | 'chapter'>> };
 /** The module's weak key terms with the reason of each. */
-export function weakTerms(module: Module): Map<string, WeakReason> {
-  const topics = [module.title, ...module.sections.flatMap((section) => section.title ?? [])];
+export function weakTerms(module: TermModule): Map<string, WeakReason> {
+  const topics = [module.title, ...module.sections.flatMap((section) => [section.title ?? [], section.chapter ?? []].flat())];
   const glossaries = new Set(module.sections.filter((section) => isGlossaryTitle(section.title)).map((section) => section.id));
   const out = new Map<string, WeakReason>();
   for (const term of module.keyTerms) {

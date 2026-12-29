@@ -2,8 +2,10 @@
  * AP-STUDY-01 student views of a study pack: excluded items left out (with the flashcards and questions of an excluded
  * term), and questions without their answer key. Answers are checked one at a time by `checkAnswer`, which returns
  * correctness and the explanations. AP-REBUILD-01 C1: weak key terms are left out the same way, and each section carries
- * its visual blocks; both are decided here, when the pack is read.
+ * its visual blocks; both are decided here, when the pack is read. The views take the pack students read, made of one
+ * module per document (see student-pack.ts).
  */
+import { MODULE_PRACTICE_QUESTIONS, testSize } from './practice.js';
 import { PACK_LIMITS, type Module, type Question, type StudyPack, type TextItem } from './types.js';
 import { sectionVisuals } from './visuals.js';
 import { weakTerms } from './weak-terms.js';
@@ -46,15 +48,7 @@ function visible(module: Module) {
   return { terms, sections, questions, questionIds, practiceTests, flashcards };
 }
 
-/** A file read as one module has no title of its own but its file name: students see the document's title instead. */
-export function withDocumentTitle(pack: StudyPack, title: string): StudyPack {
-  const [only, ...rest] = pack.modules;
-  if (pack.structureSource !== 'single' || !only || rest.length || only.edited || !title.trim()) return pack;
-  return { ...pack, modules: [{ ...only, title }] };
-}
-
 const visibleModules = (pack: StudyPack) => pack.modules.filter((module) => !module.excluded);
-const edited = (module: Module) => module.edited;
 
 export function studentOutline(pack: StudyPack) {
   const modules = visibleModules(pack).map((module) => {
@@ -64,21 +58,29 @@ export function studentOutline(pack: StudyPack) {
       number: module.number,
       title: module.title,
       readingMinutes: module.readingMinutes,
-      edited: edited(module),
-      sections: shown.sections.map((section) => ({ id: section.id, title: section.title, readingMinutes: section.readingMinutes, edited: section.edited, segmentIndex: section.source.segmentIndex })),
+      edited: module.edited,
+      sections: shown.sections.map((section) => ({
+        id: section.id,
+        title: section.title,
+        chapter: section.chapter ?? null,
+        readingMinutes: section.readingMinutes,
+        edited: section.edited,
+        segmentIndex: section.source.segmentIndex,
+      })),
       keyTermCount: shown.terms.length,
       flashcardCount: shown.flashcards.length,
       questionCount: shown.questions.length,
+      practiceQuestionCount: testSize(shown.questions, MODULE_PRACTICE_QUESTIONS),
       practiceTests: shown.practiceTests.map((test) => ({ id: test.id, questionCount: test.questionIds.length })),
     };
   });
-  const bank = modules.reduce((sum, module) => sum + module.questionCount, 0) + visibleExamBank(pack).length;
+  const bank = [...visibleModules(pack).flatMap((module) => visible(module).questions), ...visibleExamBank(pack)];
   return {
     language: pack.language,
     generator: pack.generator,
     generatorVersion: pack.generatorVersion,
     modules,
-    mockExam: { questionCount: Math.min(pack.mockExam.questionCount || PACK_LIMITS.mockExamMax, bank), timeLimitMinutes: pack.mockExam.timeLimitMinutes, passPercent: pack.mockExam.passPercent },
+    mockExam: { questionCount: testSize(bank, pack.mockExam.questionCount || PACK_LIMITS.mockExamMax), timeLimitMinutes: pack.mockExam.timeLimitMinutes, passPercent: pack.mockExam.passPercent },
   };
 }
 
@@ -98,7 +100,7 @@ export function studentModule(pack: StudyPack, moduleId: string) {
     number: module.number,
     title: module.title,
     readingMinutes: module.readingMinutes,
-    edited: edited(module),
+    edited: module.edited,
     keyTakeaway: module.keyTakeaway && !module.keyTakeaway.excluded ? studentItem(module.keyTakeaway) : null,
     keyPoints: module.keyPoints.filter((point) => !point.excluded).map(studentItem),
     sections: shown.sections.map((section) => {
@@ -106,6 +108,7 @@ export function studentModule(pack: StudyPack, moduleId: string) {
       return {
         id: section.id,
         title: section.title,
+        chapter: section.chapter ?? null,
         readingMinutes: section.readingMinutes,
         edited: section.edited,
         keyPoints: section.keyPoints.filter((point) => !point.excluded).map(studentItem),
@@ -167,6 +170,7 @@ export function practiceIndex(pack: StudyPack) {
       sections: shown.sections.map((section) => section.id),
       outline: shown.sections.map((section) => ({ id: section.id, title: section.title, readingMinutes: section.readingMinutes })),
       questionCount: shown.questions.length,
+      practiceQuestionCount: testSize(shown.questions, MODULE_PRACTICE_QUESTIONS),
     };
   });
   return { questions, tests, cards, cardTerms, modules };

@@ -19,6 +19,7 @@ import { hashPassword } from '../../src/auth/password.js';
 import { loadConfig } from '../../src/config.js';
 import { isFinalTitle, isTackleHeading } from '../../src/course-home/exam-prep.js';
 import { userCredentials, users } from '../../src/db/schema/index.js';
+import { studentPack } from '../../src/study-packs/student-pack.js';
 import type { StudyPack } from '../../src/study-packs/types.js';
 import { setContentReview } from '../helpers/content-review.js';
 import { createTestDatabase, testServerUrl } from '../helpers/database.js';
@@ -303,7 +304,7 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
     assert.ok(!/"source"/.test(JSON.stringify([view.tackle, view.confusedPairs, sheet])), 'no source pages');
 
     // AP-REBUILD-01 C1: the study steps, the same for a student and a staff preview, on both types of course.
-    const modules = pack.modules.filter((module) => !module.excluded);
+    const modules = studentPack(pack, 'Readings').modules;
     assert.deepEqual(view.study?.current, {
       activityId: cert.document,
       language: 'en',
@@ -316,8 +317,8 @@ describe('course home API (AP-PROG-02, PostgreSQL)', { skip: testServerUrl ? fal
       nextSection: { id: modules[0]!.sections[0]!.id, title: modules[0]!.sections[0]!.title },
       started: false,
     });
-    assert.deepEqual([view.study?.moduleCount, view.study?.doneCount, view.study?.practice.moduleCount], [modules.length, 0, modules.length]);
-    assert.deepEqual(view.study?.exam, { activityId: cert.document, title: 'Handbook', questionCount: 10, timeLimitMinutes: 25, passPercent: 75, examCount: 1 });
+    assert.deepEqual([modules.length, view.study?.moduleCount, view.study?.doneCount, view.study?.practice.moduleCount], [1, 1, 0, 1]);
+    assert.deepEqual(view.study?.exam, { activityId: cert.document, title: 'Handbook', questionCount: 10, timeLimitMinutes: 25, passPercent: 75, moduleCount: 1 });
     assert.deepEqual((await home('instructor', cert)).study, view.study);
 
     // The academic home has the same study pack and none of the exam prep.

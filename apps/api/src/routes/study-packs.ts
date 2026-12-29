@@ -19,8 +19,11 @@ import { contentReviewRequired, reviewRequired } from '../content/review-setting
 import { storeMainBuild } from '../study-packs/main-document.js';
 import { PACK_LIMITS, type SourceRef, type StudyPack } from '../study-packs/types.js';
 import { weakTerms } from '../study-packs/weak-terms.js';
-import { checkAnswer, EXAM_BANK_MODULE, practiceIndex, studentModule, studentOutline, studentQuestion, visibleSectionIds, withDocumentTitle } from '../study-packs/views.js';
-import { modulePracticeId, moduleState, reviewCard, scoreAttempt, selectMockQuestions, selectModuleQuestions } from '../study-packs/practice.js';
+import { courseMockExam, examBank, foreignQuestionId, packOfQuestion, type ExamPack } from '../study-packs/course-exam.js';
+import { courseTermsFor } from '../study-packs/course-terms.js';
+import { DOCUMENT_MODULE, studentPack } from '../study-packs/student-pack.js';
+import { checkAnswer, EXAM_BANK_MODULE, practiceIndex, studentModule, studentOutline, studentQuestion, visibleSectionIds } from '../study-packs/views.js';
+import { modulePracticeId, moduleState, reviewCard, scoreAttempt, selectMockQuestions, selectModuleQuestions, type AskedQuestion } from '../study-packs/practice.js';
 import { packSummaries, readableCoursePacks } from '../study-packs/course-packs.js';
 import { moduleInsights, practiceMistakeCards } from '../study-packs/insights.js';
 import { lockedSectionsFor } from '../progress/model.js';
@@ -180,23 +183,26 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
   /**
    * The pack a caller may read as a student: the approved revision of a document they may read (students: approved,
    * visible, open section). `working` is a staff preview of the working revision; for anyone else it does not exist.
+   * AP-REBUILD-01 C1: it has one module, named after the course section the document belongs to.
    */
-  async function readablePack(request: FastifyRequest, params: Params, version: 'approved' | 'working'): Promise<{ row: StudyPackRow; pack: StudyPack }> {
+  async function readablePack(request: FastifyRequest, params: Params, version: 'approved' | 'working'): Promise<{ access: CourseAccess; row: StudyPackRow; pack: StudyPack }> {
     const access = await courseAccess(request, params.id);
     const activity = await findActivity(db, access, params.activityId, false);
     if (activity.type !== 'file') throw notFound('Document');
     const staff = canInCourse(access, 'content.viewUnapproved');
     const { working, live } = await packRevisions(db, activity.id);
+    const [section] = await db.select({ title: sections.title }).from(sections).where(eq(sections.id, activity.sectionId));
+    const title = section?.title ?? '';
     if (version === 'working') {
       if (!staff) throw notAvailable();
       if (!working?.pack) throw notAvailable();
-      return { row: working, pack: withDocumentTitle(working.pack, activity.title) };
+      return { access, row: working, pack: studentPack(working.pack, title) };
     }
     const pointer = readDocumentConfig(staff ? (activity.approvedConfig ?? activity.config) : activity.approvedConfig);
     // AP-STUDY-07A: an approved pack is only read while its document is the section's main study document (the pack of a
     // former main document stays stored, unseen).
     if (!activity.studyMain || !live?.pack || !pointer || live.documentId !== pointer.documentId) throw notAvailable();
-    return { row: live, pack: withDocumentTitle(live.pack, (staff ? activity.title : activity.approvedTitle) ?? activity.title) };
+    return { access, row: live, pack: studentPack(live.pack, title) };
   }
 
   // ---- Staff ----
@@ -230,7 +236,7 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       if (!document) throw notFound('Document');
       const restoredPages = request.body?.restoredPages ?? before?.restoredPages ?? [];
       // Built outside the transaction (CPU work in a worker); stored only if nothing was submitted meanwhile.
-      const outcome = await buildPack(studyPackInput(document, restoredPages), config.documents.studyPackTimeoutMs);
+      const outcome = await buildPack(studyPackInput(document, restoredPages, await courseTermsFor(db, access.course.id, activity.sectionId)), config.documents.studyPackTimeoutMs);
       await db.transaction(async (tx) => {
         const locked = await findActivity(tx, access, activity.id, true);
         if (!locked.studyMain) throw notMainDocument();
@@ -270,7 +276,7 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
           .from(courseDocuments)
           .where(and(eq(courseDocuments.id, pointer.documentId), eq(courseDocuments.activityId, activity.id)));
         if (!document) throw notFound('Document');
-        outcome = await buildPack(studyPackInput(document, []), config.documents.studyPackTimeoutMs);
+        outcome = await buildPack(studyPackInput(document, [], await courseTermsFor(db, access.course.id, activity.sectionId)), config.documents.studyPackTimeoutMs);
       }
       await db.transaction(async (tx) => {
         // The section lock serializes changes of the section's main document (and uploads to the section).
@@ -585,8 +591,11 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     { ...authenticated, schema: { params: courseActivityParamsSchema, querystring: studyPackVersionQuerySchema, response: { 200: studyPackOutlineSchema } } },
     async (request) => {
       const version = request.query.version ?? 'approved';
-      const { row, pack } = await readablePack(request, request.params, version);
-      return { activityId: request.params.activityId, version, revision: row.revision, ...studentOutline(pack) };
+      const { access, row, pack } = await readablePack(request, request.params, version);
+      const outline = studentOutline(pack);
+      // Students take the course's mock exam; a preview of a draft shows its own.
+      const mockExam = version === 'approved' ? courseMockExam(await examPacks(access, row, pack)) : { ...outline.mockExam, moduleCount: outline.mockExam.questionCount ? 1 : 0 };
+      return { activityId: request.params.activityId, version, revision: row.revision, ...outline, mockExam };
     },
   );
 
@@ -620,23 +629,28 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
 
   // ---- AP-STUDY-02 reader: the caller's own progress and private notes (never anyone else's) ----
 
+  /** Every pack of the course the caller may open, in course order: what the course's mock exam draws on. */
+  async function examPacks(access: CourseAccess, row: StudyPackRow, pack: StudyPack): Promise<ExamPack[]> {
+    const packs = await readableCoursePacks(db, access, { studentView: !canInCourse(access, 'content.viewUnapproved'), locked: await lockedSectionsFor(db, access) });
+    return packs.some((entry) => entry.packId === row.id) ? packs : [{ packId: row.id, activityId: row.activityId, pack }, ...packs];
+  }
+
   /** The approved pack the caller may read, and the section ids they can read in it. */
   async function readerContext(request: FastifyRequest, params: Params) {
-    const { row, pack } = await readablePack(request, params, 'approved');
-    return { row, pack, sections: visibleSectionIds(pack), userId: getAuth(request).user.id };
+    const { access, row, pack } = await readablePack(request, params, 'approved');
+    return { access, row, pack, sections: visibleSectionIds(pack), userId: getAuth(request).user.id };
   }
   const requireSection = (sections: string[], sectionId: string) => {
     if (!sections.includes(sectionId)) throw notFound('Section');
   };
 
-  /** Best finished practice test score per module (all pack revisions): the mastery rule's second half. */
+  /** The best finished practice of the document (all pack revisions): the mastery rule's second half. */
   async function bestPracticeScores(userId: string, activityId: string) {
-    const rows = await db
-      .select({ moduleId: studyPackAttempts.moduleId, best: sql<number>`max(${studyPackAttempts.percent})::int` })
+    const [row] = await db
+      .select({ best: sql<number | null>`max(${studyPackAttempts.percent})::int` })
       .from(studyPackAttempts)
-      .where(and(eq(studyPackAttempts.userId, userId), eq(studyPackAttempts.activityId, activityId), eq(studyPackAttempts.kind, 'practice'), isNotNull(studyPackAttempts.finishedAt)))
-      .groupBy(studyPackAttempts.moduleId);
-    return new Map(rows.map((row) => [row.moduleId ?? '', row.best]));
+      .where(and(eq(studyPackAttempts.userId, userId), eq(studyPackAttempts.activityId, activityId), eq(studyPackAttempts.kind, 'practice'), isNotNull(studyPackAttempts.finishedAt)));
+    return new Map(row && row.best !== null ? [[DOCUMENT_MODULE, row.best]] : []);
   }
 
   async function progressView(userId: string, activityId: string, revision: number, pack: StudyPack) {
@@ -923,7 +937,7 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         ...moduleInsights(practiceIndex(pack), {
           students: new Set(students.map((entry) => entry.userId)),
           progress,
-          attempts: attempts.map((attempt) => ({ ...attempt, kind: attempt.kind as 'practice' | 'mock', mode: attempt.mode as 'exam' | 'practice', finished: attempt.finishedAt !== null })),
+          attempts: attempts.map((attempt) => ({ ...attempt, moduleId: attempt.moduleId && DOCUMENT_MODULE, kind: attempt.kind as 'practice' | 'mock', mode: attempt.mode as 'exam' | 'practice', finished: attempt.finishedAt !== null })),
           cards,
         }),
       };
@@ -931,23 +945,45 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
   );
 
   type AttemptRow = typeof studyPackAttempts.$inferSelect;
+  type Lookup = Map<string, AskedQuestion>;
   /** Every question of a pack revision by id (an attempt keeps its questions even if staff exclude one later). */
-  const questionLookup = (pack: StudyPack) =>
-    new Map([
-      ...pack.modules.flatMap((module) => module.questions.map((question) => [question.id, { question, moduleId: module.id }] as const)),
+  const questionLookup = (pack: StudyPack, activityId: string): Lookup =>
+    new Map<string, AskedQuestion>([
+      ...pack.modules.flatMap((module) => module.questions.map((question) => [question.id, { question, moduleId: DOCUMENT_MODULE, activityId }] as const)),
       // AP-STUDY-07B: the mock-exam bank's questions.
-      ...(pack.examBank ?? []).map((question) => [question.id, { question, moduleId: EXAM_BANK_MODULE }] as const),
+      ...(pack.examBank ?? []).map((question) => [question.id, { question, moduleId: EXAM_BANK_MODULE, activityId }] as const),
     ]);
 
-  async function packOf(attempt: AttemptRow) {
-    const [row] = await db.select().from(studyPacks).where(eq(studyPacks.id, attempt.packId));
-    if (!row?.pack) throw notFound('Attempt');
-    return { revision: row.revision, pack: row.pack };
+  /**
+   * The revisions an attempt's questions come from: its own, and for the course's mock exam those of the other modules.
+   * `questionIds` narrows it to what is needed.
+   */
+  async function sourceOf(attempt: AttemptRow, questionIds = attempt.questionIds): Promise<{ revision: number; lookup: Lookup }> {
+    const packIds = new Set([attempt.packId, ...questionIds.flatMap((id) => packOfQuestion(id) ?? [])]);
+    const rows = await db.select({ id: studyPacks.id, activityId: studyPacks.activityId, revision: studyPacks.revision, pack: studyPacks.pack }).from(studyPacks).where(inArray(studyPacks.id, [...packIds]));
+    const own = rows.find((row) => row.id === attempt.packId);
+    if (!own?.pack) throw notFound('Attempt');
+    const lookup: Lookup = new Map();
+    for (const row of rows) {
+      if (!row.pack) continue;
+      for (const [id, entry] of questionLookup(row.pack, row.activityId)) {
+        if (row.id === attempt.packId) lookup.set(id, entry);
+        else lookup.set(foreignQuestionId(row.id, id), { ...entry, question: { ...entry.question, id: foreignQuestionId(row.id, id) } });
+      }
+    }
+    return { revision: own.revision, lookup };
+  }
+
+  /** The names of the course modules the documents belong to. */
+  async function moduleTitles(activityIds: string[]): Promise<Map<string, string>> {
+    if (!activityIds.length) return new Map();
+    const rows = await db.select({ id: activities.id, title: sections.title }).from(activities).innerJoin(sections, eq(sections.id, activities.sectionId)).where(inArray(activities.id, activityIds));
+    return new Map(rows.map((row) => [row.id, row.title]));
   }
 
   /** An attempt as its owner sees it: feedback only for answers already revealed (practice) or once finished. */
-  function presentAttempt(attempt: AttemptRow, revision: number, pack: StudyPack) {
-    const lookup = questionLookup(pack);
+  async function presentAttempt(attempt: AttemptRow) {
+    const { revision, lookup } = await sourceOf(attempt);
     const finished = attempt.finishedAt !== null;
     const reveal = (questionId: string) => finished || (attempt.mode === 'practice' && attempt.answers[questionId]?.choice != null);
     const feedbackFor = (questionId: string) => {
@@ -957,12 +993,13 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       return { questionId, correct: choice === entry.question.correct, correctIndex: entry.question.correct, explanations: entry.question.explanations };
     };
     const score = finished ? scoreAttempt(attempt.questionIds, attempt.answers, (id) => lookup.get(id)) : null;
+    const titles = await moduleTitles([...new Set([...lookup.values()].map((entry) => entry.activityId))]);
     return {
       ...summarizeAttempt(attempt, revision),
       now: new Date().toISOString(),
       questions: attempt.questionIds.flatMap((id) => {
         const entry = lookup.get(id);
-        return entry ? [{ ...studentQuestion(entry.question), moduleId: entry.moduleId }] : [];
+        return entry ? [{ ...studentQuestion(entry.question), moduleId: entry.moduleId, activityId: entry.activityId, moduleTitle: titles.get(entry.activityId) ?? '' }] : [];
       }),
       answers: attempt.questionIds.map((questionId) => ({
         questionId,
@@ -970,13 +1007,22 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         flagged: attempt.answers[questionId]?.flagged ?? false,
         feedback: feedbackFor(questionId),
       })),
-      result: score ? { correctCount: score.correctCount, total: score.total, percent: score.percent, passed: attempt.passed, modules: score.modules } : null,
+      result: score
+        ? {
+            correctCount: score.correctCount,
+            total: score.total,
+            percent: score.percent,
+            passed: attempt.passed,
+            modules: score.modules.map((module) => ({ ...module, title: module.activityId ? (titles.get(module.activityId) ?? '') : '' })),
+          }
+        : null,
     };
   }
 
   function summarizeAttempt(attempt: AttemptRow, revision: number) {
     return {
       id: attempt.id,
+      activityId: attempt.activityId,
       kind: attempt.kind,
       mode: attempt.mode,
       testId: attempt.testId,
@@ -998,8 +1044,8 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
 
   type Writer = Parameters<Parameters<typeof db.transaction>[0]>[0];
   /** Scores and closes an attempt (unanswered questions count as wrong). */
-  async function finishAttempt(tx: Writer, attempt: AttemptRow, pack: StudyPack, timedOut: boolean) {
-    const lookup = questionLookup(pack);
+  async function finishAttempt(tx: Writer, attempt: AttemptRow, timedOut: boolean) {
+    const { lookup } = await sourceOf(attempt);
     const score = scoreAttempt(attempt.questionIds, attempt.answers, (id) => lookup.get(id));
     const [finished] = await tx
       .update(studyPackAttempts)
@@ -1018,20 +1064,26 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
 
   const timeIsUp = (attempt: AttemptRow) => attempt.finishedAt === null && attempt.deadlineAt !== null && Date.now() > attempt.deadlineAt.getTime() + DEADLINE_GRACE_MS;
 
-  /** The caller's own attempt on this activity (locked when `lock`); a timed-out exam is finished on the way. */
-  async function ownAttempt(tx: Writer, userId: string, activityId: string, attemptId: string, pack: StudyPack | null) {
+  /** The course's documents: a mock exam started from any of them is the course's. */
+  const courseActivities = (courseId: string) =>
+    db.select({ id: activities.id }).from(activities).innerJoin(sections, eq(sections.id, activities.sectionId)).where(eq(sections.courseId, courseId));
+  /** Attempts reached from a document: its own practices, and the course's mock exams. */
+  const attemptsFrom = (access: CourseAccess, activityId: string) =>
+    or(eq(studyPackAttempts.activityId, activityId), and(eq(studyPackAttempts.kind, 'mock'), inArray(studyPackAttempts.activityId, courseActivities(access.course.id))));
+
+  /** The caller's own attempt, locked; a timed-out exam is finished on the way. */
+  async function ownAttempt(tx: Writer, access: CourseAccess, activityId: string, attemptId: string) {
     const [attempt] = await tx
       .select()
       .from(studyPackAttempts)
-      .where(and(eq(studyPackAttempts.id, attemptId), eq(studyPackAttempts.userId, userId), eq(studyPackAttempts.activityId, activityId)))
+      .where(and(eq(studyPackAttempts.id, attemptId), eq(studyPackAttempts.userId, access.userId), attemptsFrom(access, activityId)))
       .for('update');
     if (!attempt) throw notFound('Attempt');
-    if (timeIsUp(attempt)) return finishAttempt(tx, attempt, pack ?? (await packOf(attempt)).pack, true);
-    return attempt;
+    return timeIsUp(attempt) ? finishAttempt(tx, attempt, true) : attempt;
   }
 
   /** Whether the reader's last final answer to each question of this pack revision was right. */
-  async function lastAnswers(userId: string, row: StudyPackRow, pack: StudyPack) {
+  async function lastAnswers(userId: string, row: StudyPackRow) {
     const attempts = await db
       .select({ answers: studyPackAttempts.answers })
       .from(studyPackAttempts)
@@ -1044,7 +1096,7 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         ),
       )
       .orderBy(asc(studyPackAttempts.startedAt));
-    const lookup = questionLookup(pack);
+    const lookup = questionLookup(row.pack!, row.activityId);
     const last = new Map<string, boolean>();
     for (const attempt of attempts) {
       for (const [questionId, answer] of Object.entries(attempt.answers)) {
@@ -1063,13 +1115,14 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       schema: { params: courseActivityParamsSchema, body: studyPackAttemptStartSchema, response: { 200: studyPackAttemptSchema, 201: studyPackAttemptSchema } },
     },
     async (request, reply) => {
-      const { row, pack, userId } = await readerContext(request, request.params);
+      const { access, row, pack, userId } = await readerContext(request, request.params);
       const { kind, restart = false } = request.body;
       const index = practiceIndex(pack);
       let questionIds: string[];
       let mode: 'exam' | 'practice';
       let testId: string | null = null;
       let moduleId: string | null = null;
+      let exam: ReturnType<typeof courseMockExam> | null = null;
       if (kind === 'practice') {
         mode = 'practice';
         const test = request.body.testId ? index.tests.get(request.body.testId) : undefined;
@@ -1083,26 +1136,28 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
           testId = modulePracticeId(moduleId);
           const questions = [...index.questions.values()].filter((entry) => entry.moduleId === moduleId).map((entry) => entry.question);
           if (!questions.length) throw notFound('Module practice');
-          questionIds = selectModuleQuestions(questions, await lastAnswers(userId, row, pack), Math.random);
+          questionIds = selectModuleQuestions(questions, await lastAnswers(userId, row), Math.random);
         }
       } else {
         if (!request.body.mode) throw new ApiProblem(422, 'MODE_REQUIRED', 'Choose exam mode or practice mode for the mock exam.');
         mode = request.body.mode;
-        const bank = [...index.questions.values()];
-        const count = Math.min(pack.mockExam.questionCount || PACK_LIMITS.mockExamMax, bank.length);
-        if (!count) throw new ApiProblem(409, 'NO_QUESTIONS', 'This study pack has no questions for a mock exam.');
-        questionIds = selectMockQuestions(bank, count, Math.random);
+        // AP-REBUILD-01 C1: the course's mock exam draws on every module the reader can open.
+        const packs = await examPacks(access, row, pack);
+        exam = courseMockExam(packs);
+        if (!exam.questionCount) throw new ApiProblem(409, 'NO_QUESTIONS', 'This course has no questions for a mock exam.');
+        questionIds = selectMockQuestions(examBank(packs, row.id), exam.questionCount, Math.random);
       }
       const result = await db.transaction(async (tx) => {
-        // A module's practice also continues (or closes) a practice test of that module left open.
-        const same = kind === 'mock' ? isNull(studyPackAttempts.testId) : request.body.testId ? eq(studyPackAttempts.testId, testId!) : eq(studyPackAttempts.moduleId, moduleId!);
+        // A module's practice also continues (or closes) a practice test of it left open; a mock exam, one left open from
+        // any document of the course.
+        const same = kind === 'mock' || !request.body.testId ? undefined : eq(studyPackAttempts.testId, testId!);
         const unfinished = await tx
           .select()
           .from(studyPackAttempts)
           .where(
             and(
               eq(studyPackAttempts.userId, userId),
-              eq(studyPackAttempts.activityId, row.activityId),
+              attemptsFrom(access, row.activityId),
               eq(studyPackAttempts.kind, kind),
               eq(studyPackAttempts.mode, mode),
               same,
@@ -1115,10 +1170,10 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
           // An unfinished attempt is resumed, unless the reader starts over or its time ran out.
           const expired = timeIsUp(open);
           if (!restart && !expired) return { status: 200, attempt: open };
-          await finishAttempt(tx, open, open.packId === row.id ? pack : (await packOf(open)).pack, expired);
+          await finishAttempt(tx, open, expired);
         }
         const now = new Date();
-        const timeLimit = kind === 'mock' && mode === 'exam' ? pack.mockExam.timeLimitMinutes : null;
+        const timeLimit = exam && mode === 'exam' ? exam.timeLimitMinutes : null;
         const [created] = await tx
           .insert(studyPackAttempts)
           .values({
@@ -1132,7 +1187,7 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
             questionIds,
             answers: {},
             timeLimitMinutes: timeLimit,
-            passPercent: kind === 'mock' ? pack.mockExam.passPercent : null,
+            passPercent: exam?.passPercent ?? null,
             startedAt: now,
             deadlineAt: timeLimit ? new Date(now.getTime() + timeLimit * 60_000) : null,
             total: questionIds.length,
@@ -1140,8 +1195,7 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
           .returning();
         return { status: 201, attempt: created! };
       });
-      const source = result.attempt.packId === row.id ? { revision: row.revision, pack } : await packOf(result.attempt);
-      return reply.code(result.status).send(presentAttempt(result.attempt, source.revision, source.pack));
+      return reply.code(result.status).send(await presentAttempt(result.attempt));
     },
   );
 
@@ -1149,7 +1203,7 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     '/courses/:id/activities/:activityId/study-pack/student/me/attempts',
     { ...authenticated, schema: { params: courseActivityParamsSchema, querystring: studyPackAttemptListQuerySchema, response: { 200: studyPackAttemptSummaryListSchema } } },
     async (request) => {
-      const { row, userId } = await readerContext(request, request.params);
+      const { access, row, userId } = await readerContext(request, request.params);
       const rows = await db
         .select({ attempt: studyPackAttempts, revision: studyPacks.revision })
         .from(studyPackAttempts)
@@ -1157,7 +1211,7 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
         .where(
           and(
             eq(studyPackAttempts.userId, userId),
-            eq(studyPackAttempts.activityId, row.activityId),
+            attemptsFrom(access, row.activityId),
             request.query.kind ? eq(studyPackAttempts.kind, request.query.kind) : undefined,
           ),
         )
@@ -1171,10 +1225,8 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
     '/courses/:id/activities/:activityId/study-pack/student/me/attempts/:attemptId',
     { ...authenticated, schema: { params: studyPackAttemptParamsSchema, response: { 200: studyPackAttemptSchema } } },
     async (request) => {
-      const { row, userId } = await readerContext(request, request.params);
-      const attempt = await db.transaction((tx) => ownAttempt(tx, userId, row.activityId, request.params.attemptId, null));
-      const source = await packOf(attempt);
-      return presentAttempt(attempt, source.revision, source.pack);
+      const { access, row } = await readerContext(request, request.params);
+      return presentAttempt(await db.transaction((tx) => ownAttempt(tx, access, row.activityId, request.params.attemptId)));
     },
   );
 
@@ -1186,11 +1238,11 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       schema: { params: studyPackAttemptAnswerParamsSchema, body: studyPackAnswerSaveSchema, response: { 200: studyPackAnswerOutcomeSchema } },
     },
     async (request) => {
-      const { row, userId } = await readerContext(request, request.params);
+      const { access, row } = await readerContext(request, request.params);
       const { questionId } = request.params;
       const { choice } = request.body;
       const outcome = await db.transaction(async (tx) => {
-        const attempt = await ownAttempt(tx, userId, row.activityId, request.params.attemptId, null);
+        const attempt = await ownAttempt(tx, access, row.activityId, request.params.attemptId);
         if (attempt.finishedAt) throw new ApiProblem(409, 'ATTEMPT_FINISHED', attempt.timedOut ? 'Time is up: the exam was finished.' : 'This attempt is finished.');
         if (!attempt.questionIds.includes(questionId)) throw notFound('Question');
         const current = attempt.answers[questionId];
@@ -1204,8 +1256,8 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
           .set({ answers: { ...attempt.answers, [questionId]: saved }, updatedAt: new Date() })
           .where(eq(studyPackAttempts.id, attempt.id));
         if (!reveals) return { questionId, ...saved, feedback: null };
-        const { pack } = await packOf(attempt);
-        const entry = questionLookup(pack).get(questionId)!;
+        const entry = (await sourceOf(attempt, [questionId])).lookup.get(questionId);
+        if (!entry) throw notFound('Question');
         return { questionId, ...saved, feedback: { questionId, correct: choice === entry.question.correct, correctIndex: entry.question.correct, explanations: entry.question.explanations } };
       });
       return outcome;
@@ -1220,16 +1272,15 @@ export const studyPackRoutes: FastifyPluginAsync<{ buildPack?: typeof buildInWor
       schema: { params: studyPackAttemptParamsSchema, response: { 200: studyPackAttemptSchema } },
     },
     async (request) => {
-      const { row, userId } = await readerContext(request, request.params);
+      const { access, row } = await readerContext(request, request.params);
       const finished = await db.transaction(async (tx) => {
-        const attempt = await ownAttempt(tx, userId, row.activityId, request.params.attemptId, null);
+        const attempt = await ownAttempt(tx, access, row.activityId, request.params.attemptId);
         if (attempt.finishedAt) return attempt;
         // The exam page finishes the attempt itself when its timer reaches zero: that still counts as time up.
         const late = attempt.deadlineAt !== null && Date.now() >= attempt.deadlineAt.getTime();
-        return finishAttempt(tx, attempt, (await packOf(attempt)).pack, late);
+        return finishAttempt(tx, attempt, late);
       });
-      const source = await packOf(finished);
-      return presentAttempt(finished, source.revision, source.pack);
+      return presentAttempt(finished);
     },
   );
 };

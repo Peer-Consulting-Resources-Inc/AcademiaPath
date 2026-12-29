@@ -6,7 +6,7 @@
  */
 import type { DocumentStructure } from '../db/schema/index.js';
 import type { CleanResult, Line } from './clean.js';
-import { VERSUS } from './clean.js';
+import { isTitleFragment, VERSUS } from './clean.js';
 import { BULLET, endsSentence, NUMBERED, pageOf, phraseKey, sourceOf, wordCount } from './text.js';
 import { PACK_LIMITS, type SourceRef } from './types.js';
 
@@ -59,16 +59,30 @@ export function outlineChapters(structure: DocumentStructure | null): DocumentSt
   return top.length >= 2 ? top : [];
 }
 
-type Start = { level: 1 | 2; title: string; consumes: boolean; source: SourceRef };
+/** `lines`: how many text lines the title takes (0 when the text does not show it). */
+type Start = { level: 1 | 2; title: string; lines: number; source: SourceRef };
 
-/** The line on `page` that carries `title` (same words, or one starting with the other). */
+/** How many lines from `index` on make up `key` together: 1 when the line has it all, 0 when the title breaks off. */
+function linesOfTitle(lines: Line[], index: number, key: string): number {
+  let text = phraseKey(lines[index]!.text);
+  let count = 1;
+  while (text !== key && key.startsWith(text)) {
+    const next = lines[index + count];
+    if (!next || next.segment !== lines[index]!.segment || !key.startsWith(`${text} ${phraseKey(next.text)}`)) return 0;
+    text = `${text} ${phraseKey(next.text)}`;
+    count += 1;
+  }
+  return count;
+}
+
+/** The line on `page` that carries `title` (same words, one starting with the other, or a title wrapped over lines). */
 function findTitleLine(lines: Line[], byPage: Map<number, number[]>, page: number, title: string, after: number): number | null {
   const key = phraseKey(title);
   for (const index of byPage.get(page) ?? []) {
     if (index < after) continue;
     const own = phraseKey(lines[index]!.text);
     if (!own) continue;
-    if (own === key || (own.length >= 3 && key.startsWith(own) && lines[index]!.heading) || (key.length >= 3 && own.startsWith(key) && wordCount(lines[index]!.text) <= 14)) return index;
+    if (own === key || (own.length >= 3 && key.startsWith(own) && (lines[index]!.heading || linesOfTitle(lines, index, key) > 1)) || (key.length >= 3 && own.startsWith(key) && wordCount(lines[index]!.text) <= 14)) return index;
   }
   return null;
 }
@@ -106,8 +120,12 @@ function outlineStarts(clean: CleanResult, structure: DocumentStructure | null):
     if (entry.level === 1) found += 1;
     const existing = starts.get(index);
     if (existing && existing.level <= entry.level) continue;
-    starts.set(index, { level: entry.level as 1 | 2, title: matched !== null ? lines[index]!.text : entry.title, consumes: matched !== null, source: sourceOf(lines[index]!.segment) });
-    cursor = matched !== null ? index + 1 : index;
+    // AP-REBUILD-01 C1: a title wrapped in the text is the bookmark's whole title, and its other lines go with it.
+    const key = phraseKey(entry.title);
+    const taken = matched !== null ? Math.max(1, linesOfTitle(lines, index, key)) : 0;
+    const whole = matched !== null && phraseKey(lines[index]!.text).length >= key.length;
+    starts.set(index, { level: entry.level as 1 | 2, title: whole ? lines[index]!.text : entry.title, lines: taken, source: sourceOf(lines[index]!.segment) });
+    cursor = index + taken;
   }
   return found >= 2 ? starts : null;
 }
@@ -147,6 +165,8 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
   let recap: { paras: Para[] } | null = null;
   let lastLine = '';
   let currentModuleStart = -1;
+  /** Lines still to skip: the rest of a title that wraps in the text. */
+  let skip = 0;
   const ensureModule = (line: Line) => {
     if (!module) {
       module = { title: title || 'Document', source: sourceOf(line.segment), sections: [], recap: [] };
@@ -165,6 +185,11 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
   };
 
   lines.forEach((line, index) => {
+    if (skip > 0 && !outline?.has(index)) {
+      skip -= 1;
+      return;
+    }
+    skip = 0;
     let level: 0 | 1 | 2 | 3 = line.heading;
     let headingTitle = line.text;
     let consumes = true;
@@ -173,7 +198,8 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
       if (start) {
         level = start.level;
         headingTitle = start.title;
-        consumes = start.consumes;
+        consumes = start.lines > 0;
+        skip = Math.max(0, start.lines - 1);
         if (level === 1) currentModuleStart = index;
       } else if (line.heading) {
         // Inside an outline module: headings are sections unless the outline lists the sections itself.
@@ -225,8 +251,9 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
   });
 
   // Drop empty sections and modules, then apply the caps by merging neighbours (never dropping text).
+  const titles = modules.flatMap((entry) => [entry.title, ...entry.sections.flatMap((part) => part.title ?? [])]).map(phraseKey);
   const nonEmpty = modules
-    .map((entry) => ({ ...entry, sections: entry.sections.filter((part) => part.paras.some((para) => para.kind !== 'heading')) }))
+    .map((entry) => ({ ...entry, sections: entry.sections.filter((part) => part.paras.some((para) => para.kind !== 'heading') && !isLabelOnly(part, titles)) }))
     .filter((entry) => entry.sections.length);
   const joined = (group: RawModule[], name = group[0]!.title): RawModule => ({
     title: name,
@@ -252,6 +279,20 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
       })),
     })),
   };
+}
+
+const CHAPTER_START = /^(?:(?:module|m[oó]dulo|chapter|cap[ií]tulo|unit|unidad|lesson|lecci[oó]n|part|parte|tema)\s+)?(?:\d{1,3}|[ivxlc]{1,5})\b/i;
+/**
+ * AP-REBUILD-01 C1: a section whose whole text is a chapter's number or a piece of a heading ("9. Discover the
+ * Fundamentals of") says nothing: a chapter label printed on a page of its own, or a heading cut by the page layout.
+ */
+export function isLabelOnly(section: Pick<RawSection, 'paras'>, titles: readonly string[] = []): boolean {
+  const texts = section.paras.filter((para) => para.kind !== 'heading');
+  if (!texts.length || texts.length > 2) return false;
+  const text = texts.map((para) => (para.number !== null ? `${para.number}. ${para.text}` : para.text)).join(' ').trim();
+  if (wordCount(text) > 14 || endsSentence(text)) return false;
+  const key = phraseKey(text);
+  return !/\p{L}{2}/u.test(text) || isTitleFragment(text) || (CHAPTER_START.test(text) && texts.length === 1) || titles.some((title) => title.startsWith(key));
 }
 
 /**

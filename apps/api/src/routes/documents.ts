@@ -25,6 +25,7 @@ import type { DocumentStorage } from '../documents/storage.js';
 import { openStorageJournal, StorageJournalError } from '../documents/storage-journal.js';
 import { UploadBudget } from '../documents/upload-budget.js';
 import { buildInWorker, studyPackInput } from '../study-packs/build.js';
+import { courseTermsFor } from '../study-packs/course-terms.js';
 import { buildAudit, insertRevision, packRevisions } from '../study-packs/store.js';
 import type { DocumentSummaryProvider } from '../documents/summary.js';
 import { ApiProblem } from '../http/errors.js';
@@ -436,7 +437,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
       let pack: Awaited<ReturnType<typeof buildPack>> | null = null;
       if (likelyMain) {
         const packTimeout = Math.min(config.documents.studyPackTimeoutMs, budget.stageTimeout(config.documents.studyPackTimeoutMs) - STUDY_PACK_MARGIN_MS);
-        const packInput = studyPackInput({ fileName, format: extraction.format, segments: extraction.segments, structure: extraction.structure ?? null, sha256: digest }, []);
+        const packInput = studyPackInput({ fileName, format: extraction.format, segments: extraction.segments, structure: extraction.structure ?? null, sha256: digest }, [], await courseTermsFor(db, access.course.id, section.id));
         pack = await buildPack(packInput, packTimeout, budget.signal);
       }
 

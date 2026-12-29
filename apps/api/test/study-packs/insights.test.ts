@@ -35,8 +35,8 @@ function index(): Index {
       ['m2-fc1', 't4'],
     ]),
     modules: [
-      { id: 'm1', number: 1, title: 'One', readingMinutes: 5, sections: ['m1s1', 'm1s2'], outline: [{ id: 'm1s1', title: 'First', readingMinutes: 2 }, { id: 'm1s2', title: null, readingMinutes: 3 }], questionCount: 6 },
-      { id: 'm2', number: 2, title: 'Two', readingMinutes: 3, sections: ['m2s1'], outline: [{ id: 'm2s1', title: 'Third', readingMinutes: 3 }], questionCount: 1 },
+      { id: 'm1', number: 1, title: 'One', readingMinutes: 5, sections: ['m1s1', 'm1s2'], outline: [{ id: 'm1s1', title: 'First', readingMinutes: 2 }, { id: 'm1s2', title: null, readingMinutes: 3 }], questionCount: 6, practiceQuestionCount: 6 },
+      { id: 'm2', number: 2, title: 'Two', readingMinutes: 3, sections: ['m2s1'], outline: [{ id: 'm2s1', title: 'Third', readingMinutes: 3 }], questionCount: 1, practiceQuestionCount: 1 },
     ],
   };
 }

@@ -742,6 +742,51 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/courses/{id}/study-packs/rebuild:
+    post:
+      operationId: rebuildCourseStudyPacks
+      summary: Rebuild the study content of a whole course, a few modules per request
+      description: |
+        AP-REBUILD-01. Staff who edit the course's content. Builds the study pack of every main study document of the
+        course again with the current rules, in course order, from the stored text. A pack waiting for review is
+        `skipped`. The course team's own terms and questions are kept; other edits of a pack are replaced. While content
+        review is off each new pack is published at once, else it becomes a draft. Each request builds a few documents
+        within the upload time budget: call it again with `after` set to `next` until `next` is null. A failed build
+        leaves the live pack as it is. Audited per document as `study_pack.regenerated` (or `study_pack.built`). Rate
+        limited per person (`429`).
+      tags:
+        - Study packs
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyPackCourseRebuildRequest"
+      responses:
+        "200":
+          description: What this request built, and where to continue.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPackCourseRebuildResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/study-packs/{activityId}/retry:
     post:
       operationId: retryStudyPackBuild
@@ -5078,11 +5123,13 @@ paths:
         Ungraded: nothing reaches the gradebook. `kind: practice` with a `testId` starts that practice test (feedback after
         each answer). AP-REBUILD-01: `kind: practice` with a `moduleId` starts a practice of that module: 10 of its questions
         (all of them when it has fewer), those never answered first, then those last answered wrong; it also continues, or
-        with `restart` closes, a practice test of the module left open. `kind: mock` with `mode: exam` (timed by the pack's limit, default 60 minutes; no feedback until it is
-        finished; pass mark default 65 %) or `mode: practice` (untimed, feedback after each answer) draws the pack's mock
-        exam count (staff set it; default min(40, bank)) from every module's questions. An unfinished attempt of the same
-        test or mode is resumed (`200`) unless `restart` (the old one is finished as it is) or its time ran out. Questions
-        never carry the correct option or explanations before they are revealed. Rate limited per person (`429`).
+        with `restart` closes, a practice test of the module left open. `kind: mock` with `mode: exam` (timed, default 60
+        minutes; no feedback until it is finished; pass mark default 65 %) or `mode: practice` (untimed, feedback after each
+        answer) is the course's mock exam, whichever document it is started from: it draws on every module the caller can
+        open, up to 40 questions (or as set in the first document whose mock exam settings staff changed). At most a third
+        of any test is about acronyms while there are other questions. An unfinished attempt of the same test, or of the
+        course's mock exam in the same mode, is resumed (`200`) unless `restart` (the old one is finished as it is) or its
+        time ran out. Questions never carry the correct option or explanations before they are revealed. Rate limited per person (`429`).
       tags:
         - Study packs
       security:
@@ -5133,7 +5180,7 @@ paths:
     get:
       operationId: listStudyPackAttempts
       summary: The caller's practice and mock exam attempts
-      description: The caller's own attempts on this document (newest first, at most 50), optionally of one kind.
+      description: The caller's own practices of this document and mock exams of its course (newest first, at most 50), optionally of one kind.
       tags:
         - Study packs
       security:
@@ -5214,7 +5261,7 @@ paths:
         - $ref: "#/components/parameters/CourseId"
         - $ref: "#/components/parameters/ActivityId"
         - $ref: "#/components/parameters/StudyPackAttemptId"
-        - $ref: "#/components/parameters/StudyPackQuestionId"
+        - $ref: "#/components/parameters/StudyPackAttemptQuestionId"
       requestBody:
         required: true
         content:
@@ -11659,6 +11706,14 @@ components:
       schema:
         type: string
         pattern: "^(?:m[0-9]{1,2}-q[0-9]{1,3}|team-q-[0-9]{1,5})$"
+    StudyPackAttemptQuestionId:
+      name: questionId
+      in: path
+      required: true
+      description: AP-REBUILD-01 a mock exam question of another document than the attempt's own carries its study pack's id.
+      schema:
+        type: string
+        pattern: "^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:)?(?:m[0-9]{1,2}-q[0-9]{1,3}|team-q-[0-9]{1,5})$"
     Limit:
       name: limit
       in: query
@@ -13271,10 +13326,10 @@ components:
                 questionCount:
                   type: integer
             exam:
-              description: The first mock exam in course order; null when no study pack has one.
+              description: The course's mock exam, opened from the first document that has questions; null when none has.
               oneOf:
                 - type: object
-                  required: [activityId, title, questionCount, timeLimitMinutes, passPercent, examCount]
+                  required: [activityId, title, questionCount, timeLimitMinutes, passPercent, moduleCount]
                   additionalProperties: false
                   properties:
                     activityId:
@@ -13288,9 +13343,9 @@ components:
                       type: integer
                     passPercent:
                       type: integer
-                    examCount:
+                    moduleCount:
                       type: integer
-                      description: How many study packs of the course have a mock exam.
+                      description: How many modules of the course it draws on.
                 - type: "null"
         - type: "null"
     CourseHome:
@@ -17034,9 +17089,12 @@ components:
           enum: [en, es]
         modules:
           type: array
+          description: |
+            AP-REBUILD-01 one module (id `m1`), whatever chapters the document has: it carries the name of the course section
+            the document belongs to. Empty when the document has nothing to read.
           items:
             type: object
-            required: [id, number, title, readingMinutes, edited, sections, keyTermCount, flashcardCount, questionCount, practiceTests]
+            required: [id, number, title, readingMinutes, edited, sections, keyTermCount, flashcardCount, questionCount, practiceQuestionCount, practiceTests]
             additionalProperties: false
             properties:
               id:
@@ -17053,13 +17111,16 @@ components:
                 type: array
                 items:
                   type: object
-                  required: [id, title, readingMinutes, edited, segmentIndex]
+                  required: [id, title, chapter, readingMinutes, edited, segmentIndex]
                   additionalProperties: false
                   properties:
                     id:
                       type: string
                     title:
                       type: [string, "null"]
+                    chapter:
+                      type: [string, "null"]
+                      description: AP-REBUILD-01 the document's chapter the section belongs to; null when the document has no chapters.
                     readingMinutes:
                       type: integer
                     edited:
@@ -17073,6 +17134,9 @@ components:
                 type: integer
               questionCount:
                 type: integer
+              practiceQuestionCount:
+                type: integer
+                description: AP-REBUILD-01 how many questions one practice of the module asks (at most 10).
               practiceTests:
                 type: array
                 items:
@@ -17086,9 +17150,13 @@ components:
                       type: integer
         mockExam:
           type: object
-          required: [questionCount, timeLimitMinutes, passPercent]
+          description: AP-REBUILD-01 the course's mock exam, which draws on every module the reader can open (a preview of a draft shows the draft's own).
+          required: [questionCount, timeLimitMinutes, passPercent, moduleCount]
           additionalProperties: false
           properties:
+            moduleCount:
+              type: integer
+              description: How many modules it draws on.
             questionCount:
               type: integer
             timeLimitMinutes:
@@ -17243,12 +17311,14 @@ components:
               type: array
               items:
                 type: object
-                required: [id, title, readingMinutes, edited, keyPoints, visuals, cards, quickCheck]
+                required: [id, title, chapter, readingMinutes, edited, keyPoints, visuals, cards, quickCheck]
                 additionalProperties: false
                 properties:
                   id:
                     type: string
                   title:
+                    type: [string, "null"]
+                  chapter:
                     type: [string, "null"]
                   readingMinutes:
                     type: integer
@@ -17485,7 +17555,7 @@ components:
             type: string
     StudyPackModuleSummary:
       type: object
-      required: [id, number, title, readingMinutes, state, readCount, sectionCount, bestPracticePercent, remainingMinutes, nextSection, questionCount]
+      required: [id, number, title, readingMinutes, state, readCount, sectionCount, bestPracticePercent, remainingMinutes, nextSection, questionCount, practiceQuestionCount]
       additionalProperties: false
       properties:
         id:
@@ -17523,6 +17593,9 @@ components:
         questionCount:
           type: integer
           description: AP-REBUILD-01 how many questions of the module can be practised.
+        practiceQuestionCount:
+          type: integer
+          description: AP-REBUILD-01 how many of them one practice asks (at most 10).
     StudyPackOverviewStatus:
       type: string
       enum: [none, draft, submitted, approved, failed]
@@ -17666,6 +17739,36 @@ components:
           type: string
           format: uuid
           description: Only this course's main documents.
+    StudyPackBatchItem:
+      type: object
+      required: [activityId, courseId, title, outcome, revision, failure]
+      additionalProperties: false
+      properties:
+        activityId:
+          type: string
+          format: uuid
+        courseId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        outcome:
+          type: string
+          enum: [published, draft, failed, skipped]
+          description: "`published` (AP-REBUILD-01): built and published, while content review is off. `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt)."
+        revision:
+          type: [integer, "null"]
+        failure:
+          oneOf:
+            - type: object
+              required: [code, message]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                message:
+                  type: string
+            - type: "null"
     StudyPackBatchResult:
       type: object
       required: [mode, processed, remaining]
@@ -17677,39 +17780,39 @@ components:
         processed:
           type: array
           items:
-            type: object
-            required: [activityId, courseId, title, outcome, revision, failure]
-            additionalProperties: false
-            properties:
-              activityId:
-                type: string
-                format: uuid
-              courseId:
-                type: string
-                format: uuid
-              title:
-                type: string
-              outcome:
-                type: string
-                enum: [published, draft, failed, skipped]
-                description: "`published` (AP-REBUILD-01): built and published, while content review is off. `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt)."
-              revision:
-                type: [integer, "null"]
-              failure:
-                oneOf:
-                  - type: object
-                    required: [code, message]
-                    additionalProperties: false
-                    properties:
-                      code:
-                        type: string
-                      message:
-                        type: string
-                  - type: "null"
+            $ref: "#/components/schemas/StudyPackBatchItem"
         remaining:
           type: integer
           minimum: 0
           description: Documents of this mode (and course filter) still to build after this request.
+    StudyPackCourseRebuildRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        after:
+          type: string
+          format: uuid
+          description: The previous answer's `next`; leave it out to start with the first module.
+    StudyPackCourseRebuildResult:
+      type: object
+      required: [processed, total, remaining, next]
+      additionalProperties: false
+      properties:
+        processed:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudyPackBatchItem"
+        total:
+          type: integer
+          minimum: 0
+          description: Main study documents of the course.
+        remaining:
+          type: integer
+          minimum: 0
+        next:
+          type: [string, "null"]
+          format: uuid
+          description: What to send as `after` in the next request; null when every module was handled.
     StudyPackTeamTarget:
       type: string
       description: A module id (`m1`, `m2`, …) or `exam` (the mock-exam bank; questions only).
@@ -18333,12 +18436,16 @@ components:
           type: boolean
     StudyPackAttemptSummary:
       type: object
-      required: [id, kind, mode, testId, moduleId, revision, status, startedAt, deadlineAt, finishedAt, timedOut, timeLimitMinutes, passPercent, total, answered, percent, passed]
+      required: [id, activityId, kind, mode, testId, moduleId, revision, status, startedAt, deadlineAt, finishedAt, timedOut, timeLimitMinutes, passPercent, total, answered, percent, passed]
       additionalProperties: false
       properties:
         id:
           type: string
           format: uuid
+        activityId:
+          type: string
+          format: uuid
+          description: The document it was started from.
         kind:
           type: string
           enum: [practice, mock]
@@ -18389,7 +18496,7 @@ components:
     StudyPackAttemptQuestion:
       type: object
       description: A question without its answer key, with its module (`exam` for a question of the mock-exam bank, AP-STUDY-07B).
-      required: [id, kind, prompt, options, sectionId, edited, team, moduleId]
+      required: [id, kind, prompt, options, sectionId, edited, team, moduleId, activityId, moduleTitle]
       additionalProperties: false
       properties:
         id:
@@ -18412,6 +18519,13 @@ components:
           type: boolean
         moduleId:
           type: string
+        activityId:
+          type: string
+          format: uuid
+          description: AP-REBUILD-01 the document the question comes from.
+        moduleTitle:
+          type: string
+          description: AP-REBUILD-01 the course section that document belongs to.
     StudyPackAnswerSave:
       type: object
       required: [choice]
@@ -18474,9 +18588,15 @@ components:
                       type: array
                       items:
                         type: object
-                        required: [moduleId, correct, total]
+                        required: [activityId, moduleId, title, correct, total]
                         additionalProperties: false
                         properties:
+                          activityId:
+                            type: [string, "null"]
+                            format: uuid
+                          title:
+                            type: string
+                            description: The course section the document belongs to.
                           moduleId:
                             type: string
                           correct:

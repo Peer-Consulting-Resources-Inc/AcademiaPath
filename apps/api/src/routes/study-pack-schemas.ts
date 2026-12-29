@@ -29,6 +29,8 @@ const readingCard = strict(['id', 'words', 'blocks'], { id: { type: 'string' }, 
 // AP-STUDY-07B: `custom` questions and the ids of items the course team added (team-q-N, team-card-N).
 const questionKind = { type: 'string', enum: ['term_for_definition', 'definition_for_term', 'cloze', 'custom'] } as const;
 const QUESTION_ID = '^(?:m[0-9]{1,2}-q[0-9]{1,3}|team-q-[0-9]{1,5})$';
+/** AP-REBUILD-01 C1: a mock exam question of another document of the course carries its pack's id. */
+const ATTEMPT_QUESTION_ID = `^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:)?${QUESTION_ID.slice(1)}`;
 const CARD_ID = '^(?:m[0-9]{1,2}-fc[0-9]{1,3}|team-card-[0-9]{1,5})$';
 /** A team item may have no page. */
 const nullableSource = nullable(source);
@@ -177,7 +179,7 @@ export const studyPackOutlineSchema = strict(['activityId', 'version', 'revision
   language: { type: 'string', enum: ['en', 'es'] },
   modules: {
     type: 'array',
-    items: strict(['id', 'number', 'title', 'readingMinutes', 'edited', 'sections', 'keyTermCount', 'flashcardCount', 'questionCount', 'practiceTests'], {
+    items: strict(['id', 'number', 'title', 'readingMinutes', 'edited', 'sections', 'keyTermCount', 'flashcardCount', 'questionCount', 'practiceQuestionCount', 'practiceTests'], {
       id: { type: 'string' },
       number: { type: 'integer' },
       title: { type: 'string' },
@@ -185,15 +187,16 @@ export const studyPackOutlineSchema = strict(['activityId', 'version', 'revision
       edited: { type: 'boolean' },
       sections: {
         type: 'array',
-        items: strict(['id', 'title', 'readingMinutes', 'edited', 'segmentIndex'], { id: { type: 'string' }, title: { type: ['string', 'null'] }, readingMinutes: { type: 'integer' }, edited: { type: 'boolean' }, segmentIndex: { type: 'integer' } }),
+        items: strict(['id', 'title', 'chapter', 'readingMinutes', 'edited', 'segmentIndex'], { id: { type: 'string' }, title: { type: ['string', 'null'] }, chapter: { type: ['string', 'null'] }, readingMinutes: { type: 'integer' }, edited: { type: 'boolean' }, segmentIndex: { type: 'integer' } }),
       },
       keyTermCount: { type: 'integer' },
       flashcardCount: { type: 'integer' },
       questionCount: { type: 'integer' },
+      practiceQuestionCount: { type: 'integer' },
       practiceTests: { type: 'array', items: strict(['id', 'questionCount'], { id: { type: 'string' }, questionCount: { type: 'integer' } }) },
     }),
   },
-  mockExam: strict(['questionCount', 'timeLimitMinutes', 'passPercent'], { questionCount: { type: 'integer' }, timeLimitMinutes: { type: 'integer' }, passPercent: { type: 'integer' } }),
+  mockExam: strict(['questionCount', 'timeLimitMinutes', 'passPercent', 'moduleCount'], { questionCount: { type: 'integer' }, timeLimitMinutes: { type: 'integer' }, passPercent: { type: 'integer' }, moduleCount: { type: 'integer' } }),
 });
 
 export const studyPackModuleSchema = strict(['activityId', 'version', 'revision', 'module'], {
@@ -210,9 +213,10 @@ export const studyPackModuleSchema = strict(['activityId', 'version', 'revision'
     keyPoints: { type: 'array', items: studentItem },
     sections: {
       type: 'array',
-      items: strict(['id', 'title', 'readingMinutes', 'edited', 'keyPoints', 'visuals', 'cards', 'quickCheck'], {
+      items: strict(['id', 'title', 'chapter', 'readingMinutes', 'edited', 'keyPoints', 'visuals', 'cards', 'quickCheck'], {
         id: { type: 'string' },
         title: { type: ['string', 'null'] },
+        chapter: { type: ['string', 'null'] },
         readingMinutes: { type: 'integer' },
         edited: { type: 'boolean' },
         keyPoints: { type: 'array', items: studentItem },
@@ -317,13 +321,13 @@ export const studyPackAttemptAnswerParamsSchema = strict(['id', 'activityId', 'a
   id: uuid,
   activityId: uuid,
   attemptId: uuid,
-  questionId: { type: 'string', pattern: QUESTION_ID },
+  questionId: { type: 'string', pattern: ATTEMPT_QUESTION_ID },
 });
 export const studyPackAttemptListQuerySchema = { type: 'object', additionalProperties: false, properties: { kind: { type: 'string', enum: ['practice', 'mock'] } } } as const;
 export const studyPackAnswerSaveSchema = strict(['choice'], { choice: { type: ['integer', 'null'], minimum: 0, maximum: 3 }, flagged: { type: 'boolean' } });
 
 const feedback = nullable(studyPackAnswerResultSchema);
-const attemptQuestion = strict(['id', 'kind', 'prompt', 'options', 'sectionId', 'edited', 'team', 'moduleId'], {
+const attemptQuestion = strict(['id', 'kind', 'prompt', 'options', 'sectionId', 'edited', 'team', 'moduleId', 'activityId', 'moduleTitle'], {
   id: { type: 'string' },
   kind: questionKind,
   prompt: { type: 'string' },
@@ -332,6 +336,8 @@ const attemptQuestion = strict(['id', 'kind', 'prompt', 'options', 'sectionId', 
   edited: { type: 'boolean' },
   team: { type: 'boolean' },
   moduleId: { type: 'string' },
+  activityId: uuid,
+  moduleTitle: { type: 'string' },
 });
 export const studyPackAnswerOutcomeSchema = strict(['questionId', 'choice', 'flagged', 'feedback'], {
   questionId: { type: 'string' },
@@ -341,6 +347,7 @@ export const studyPackAnswerOutcomeSchema = strict(['questionId', 'choice', 'fla
 });
 const attemptCommon = {
   id: uuid,
+  activityId: uuid,
   kind: { type: 'string', enum: ['practice', 'mock'] },
   mode: { type: 'string', enum: ['exam', 'practice'] },
   testId: { type: ['string', 'null'] },
@@ -371,14 +378,14 @@ export const studyPackAttemptSchema = strict([...attemptCommonKeys, 'now', 'ques
       total: { type: 'integer' },
       percent: { type: 'integer' },
       passed: { type: ['boolean', 'null'] },
-      modules: { type: 'array', items: strict(['moduleId', 'correct', 'total'], { moduleId: { type: 'string' }, correct: { type: 'integer' }, total: { type: 'integer' } }) },
+      modules: { type: 'array', items: strict(['activityId', 'moduleId', 'title', 'correct', 'total'], { activityId: { type: ['string', 'null'], format: 'uuid' }, moduleId: { type: 'string' }, title: { type: 'string' }, correct: { type: 'integer' }, total: { type: 'integer' } }) },
     }),
   ),
 });
 
 // ---- AP-STUDY-04 the reader's summary of a course's study packs, and the course team's insights per module ----
 
-const moduleSummary = strict(['id', 'number', 'title', 'readingMinutes', 'state', 'readCount', 'sectionCount', 'bestPracticePercent', 'remainingMinutes', 'nextSection', 'questionCount'], {
+const moduleSummary = strict(['id', 'number', 'title', 'readingMinutes', 'state', 'readCount', 'sectionCount', 'bestPracticePercent', 'remainingMinutes', 'nextSection', 'questionCount', 'practiceQuestionCount'], {
   id: { type: 'string' },
   number: { type: 'integer' },
   title: { type: 'string' },
@@ -390,6 +397,7 @@ const moduleSummary = strict(['id', 'number', 'title', 'readingMinutes', 'state'
   remainingMinutes: { type: 'integer' },
   nextSection: nullable(strict(['id', 'title'], { id: { type: 'string' }, title: { type: ['string', 'null'] } })),
   questionCount: { type: 'integer' },
+  practiceQuestionCount: { type: 'integer' },
 });
 
 export const studyPackCourseSummarySchema = strict(['items'], {
@@ -505,21 +513,22 @@ export const studyPackOverviewPageSchema = strict(['items', 'total', 'page', 'pa
 
 export const studyPackBatchRequestSchema = strict(['mode'], { mode: { type: 'string', enum: ['missing', 'outdated'] }, courseId: uuid });
 
-export const studyPackBatchResultSchema = strict(['mode', 'processed', 'remaining'], {
-  mode: { type: 'string', enum: ['missing', 'outdated'] },
-  processed: {
-    type: 'array',
-    items: strict(['activityId', 'courseId', 'title', 'outcome', 'revision', 'failure'], {
-      activityId: uuid,
-      courseId: uuid,
-      title: { type: 'string' },
-      outcome: { type: 'string', enum: ['published', 'draft', 'failed', 'skipped'] },
-      revision: { type: ['integer', 'null'] },
-      failure,
-    }),
-  },
-  remaining: count,
-});
+const processed = {
+  type: 'array',
+  items: strict(['activityId', 'courseId', 'title', 'outcome', 'revision', 'failure'], {
+    activityId: uuid,
+    courseId: uuid,
+    title: { type: 'string' },
+    outcome: { type: 'string', enum: ['published', 'draft', 'failed', 'skipped'] },
+    revision: { type: ['integer', 'null'] },
+    failure,
+  }),
+} as const;
+export const studyPackBatchResultSchema = strict(['mode', 'processed', 'remaining'], { mode: { type: 'string', enum: ['missing', 'outdated'] }, processed, remaining: count });
+
+// AP-REBUILD-01 C1: every study pack of one course; `next` goes into the following request's `after`.
+export const studyPackCourseRebuildSchema = { ...strict([], { after: uuid }), type: ['object', 'null'] } as const;
+export const studyPackCourseRebuildResultSchema = strict(['processed', 'total', 'remaining', 'next'], { processed, total: count, remaining: count, next: { type: ['string', 'null'], format: 'uuid' } });
 
 export const studyPackActivityParamsSchema = strict(['activityId'], { activityId: uuid });
 

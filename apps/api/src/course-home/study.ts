@@ -3,6 +3,7 @@
  * numbered through the whole course (packs in course order), and a module is done when every section of it is read.
  */
 import type { CoursePack, packSummaries } from '../study-packs/course-packs.js';
+import { courseMockExam } from '../study-packs/course-exam.js';
 import { studentOutline } from '../study-packs/views.js';
 
 type PackView = Awaited<ReturnType<typeof packSummaries>>[number];
@@ -16,10 +17,9 @@ export function studyHome(packs: readonly CoursePack[], views: readonly PackView
   const last = recent?.continue ? modules.findIndex((entry) => entry.summary === recent && entry.module.id === recent.continue!.moduleId) : -1;
   const ordered = last < 0 ? modules : [...modules.slice(last), ...modules.slice(0, last)];
   const current = ordered.find((entry) => !done(entry));
-  const exams = packs.flatMap((entry) => {
-    const { mockExam } = studentOutline(entry.pack);
-    return mockExam.questionCount > 0 ? [{ activityId: entry.activityId, title: entry.title, ...mockExam }] : [];
-  });
+  const exam = courseMockExam(packs);
+  // The mock exam is the course's: it opens from the first module that has questions.
+  const start = packs.find((entry) => studentOutline(entry.pack).mockExam.questionCount > 0);
   return {
     moduleCount: modules.length,
     doneCount: modules.filter(done).length,
@@ -43,6 +43,6 @@ export function studyHome(packs: readonly CoursePack[], views: readonly PackView
       moduleCount: modules.filter(({ module }) => module.questionCount > 0).length,
       questionCount: modules.reduce((sum, { module }) => sum + module.questionCount, 0),
     },
-    exam: exams[0] ? { ...exams[0], examCount: exams.length } : null,
+    exam: start && exam.questionCount > 0 ? { activityId: start.activityId, title: start.title, ...exam } : null,
   };
 }

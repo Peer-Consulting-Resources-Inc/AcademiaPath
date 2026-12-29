@@ -94,13 +94,13 @@ export const courseHomeSchema = strict(
         ),
         practice: strict(['moduleCount', 'questionCount'], { moduleCount: { type: 'integer' }, questionCount: { type: 'integer' } }),
         exam: nullable(
-          strict(['activityId', 'title', 'questionCount', 'timeLimitMinutes', 'passPercent', 'examCount'], {
+          strict(['activityId', 'title', 'questionCount', 'timeLimitMinutes', 'passPercent', 'moduleCount'], {
             activityId: uuid,
             title: text,
             questionCount: { type: 'integer' },
             timeLimitMinutes: { type: 'integer' },
             passPercent: { type: 'integer' },
-            examCount: { type: 'integer' },
+            moduleCount: { type: 'integer' },
           }),
         ),
       }),

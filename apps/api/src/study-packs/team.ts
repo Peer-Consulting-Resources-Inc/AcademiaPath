@@ -7,6 +7,7 @@
  */
 import type { ImportError, ImportedQuestion } from '../quizzes/question-import.js';
 import { practiceSizes } from './generator.js';
+import { balanceAcronyms } from './practice.js';
 import { fold } from './text.js';
 import { PACK_LIMITS, type Flashcard, type KeyTerm, type Module, type ModuleFlag, type OptionExplanation, type Question, type SourceRef, type StudyPack, type UnplacedItem } from './types.js';
 
@@ -52,7 +53,7 @@ const moduleOf = (pack: StudyPack, moduleId: string) => {
 function refreshModule(module: Module) {
   const termIds = new Set(module.keyTerms.filter((term) => !term.excluded).map((term) => term.id));
   const visible = module.questions.filter((question) => !question.excluded && (question.termId === null || termIds.has(question.termId)));
-  const ordered = [...visible.filter((question) => question.origin === 'team'), ...visible.filter((question) => question.origin !== 'team')];
+  const ordered = balanceAcronyms([...visible.filter((question) => question.origin === 'team'), ...visible.filter((question) => question.origin !== 'team')]);
   let offset = 0;
   module.practiceTests = practiceSizes(ordered.length).map((size, index) => {
     const test = { id: `${module.id}-pt${index + 1}`, questionIds: ordered.slice(offset, offset + size).map((question) => question.id) };

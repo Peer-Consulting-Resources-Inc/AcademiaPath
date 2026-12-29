@@ -21,6 +21,8 @@ export type ModuleSummary = {
   remainingMinutes: number;
   nextSection: { id: string; title: string | null } | null;
   questionCount: number;
+  /** How many of them one practice asks. */
+  practiceQuestionCount: number;
 };
 
 /**
@@ -49,6 +51,7 @@ export function readerSummary(
       remainingMinutes: Math.min(module.readingMinutes, unread.reduce((sum, section) => sum + section.readingMinutes, 0)),
       nextSection: next ? { id: next.id, title: next.title } : null,
       questionCount: module.questionCount,
+      practiceQuestionCount: module.practiceQuestionCount,
     };
   });
   const cards = [...index.cards.keys()];

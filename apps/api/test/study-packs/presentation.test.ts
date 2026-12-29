@@ -191,7 +191,7 @@ describe('visual blocks', () => {
 });
 
 describe("a module's practice", () => {
-  const question = (id: string, termId: string) => ({ id, termId }) as Question;
+  const question = (id: string, termId: string) => ({ id, termId, kind: 'definition_for_term', prompt: 'Beacon schedule' }) as Question;
   const bank = Array.from({ length: 14 }, (_, index) => question(`m1-q${index + 1}`, `t${index % 7}`));
   const random = () => 0.4;
 
@@ -213,7 +213,7 @@ describe("a module's practice", () => {
 
 describe('the study part of the course home', () => {
   const pack = deck(slideDeckManual().segments, 'Data skills');
-  const courses = (['a', 'b'] as const).map((activityId) => ({ activityId, sectionId: activityId, title: `Pack ${activityId}`, revision: 1, pack }));
+  const courses = (['a', 'b'] as const).map((activityId) => ({ activityId, sectionId: activityId, packId: activityId, title: `Pack ${activityId}`, moduleTitle: `Module ${activityId}`, revision: 1, pack }));
   const summary = (activityId: string, read: string[], lastSectionId: string | null, openedAt: Date | null) => ({
     openedAt,
     summary: {
@@ -234,7 +234,7 @@ describe('the study part of the course home', () => {
     assert.equal(home.current?.nextSection?.id, sectionsOf(0)[0]);
     assert.ok(home.current!.remainingMinutes > 0);
     assert.equal(home.practice.moduleCount, 6);
-    assert.deepEqual([home.exam?.activityId, home.exam?.examCount], ['a', 2]);
+    assert.deepEqual([home.exam?.activityId, home.exam?.moduleCount], ['a', 2]);
     assert.equal(studyHome([], []), null);
   });
 

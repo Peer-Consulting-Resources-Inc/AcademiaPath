@@ -101,16 +101,15 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
           .from(sections)
           .where(and(eq(sections.courseId, courseId), eq(sections.isVisible, true)))
           .orderBy(asc(sections.position), asc(sections.id));
-        const activityRows = (
+        const readable = (
           await tx
             .select({ activity: activities })
             .from(activities)
             .innerJoin(sections, eq(sections.id, activities.sectionId))
             .where(and(eq(sections.courseId, courseId), eq(sections.isVisible, true), studentReadable))
             .orderBy(asc(sections.position), asc(sections.id), asc(activities.position), asc(activities.id))
-        )
-          .map((row) => row.activity)
-          .filter((row) => !locked.has(row.sectionId));
+        ).map((row) => row.activity);
+        const activityRows = readable.filter((row) => !locked.has(row.sectionId));
         const usedFolders = new Set(activityRows.map((row) => row.folderId));
         const folderRows = (
           await tx
@@ -130,6 +129,10 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
           .where(and(published, sql`EXISTS (SELECT 1 FROM session_recordings sr WHERE sr.event_id = ${calendarEvents.id} AND sr.visible_to_students)`, sql`EXISTS (SELECT 1 FROM ${calendarEventUnits} cu WHERE cu.event_id = ${calendarEvents.id})`))
           .orderBy(asc(calendarEvents.sessionNumber), asc(calendarEvents.startsAt), asc(calendarEvents.id));
         const sessions = await sessionViews(tx, [...new Map([...(next ? [next] : []), ...recorded].map((row) => [row.id, row])).values()], () => viewer);
+
+        // AP-REBUILD-01 C1: students never see a section without content (a locked one with content stays, with its lock).
+        const recordedUnits = recorded.length ? await tx.selectDistinct({ sectionId: calendarEventUnits.sectionId }).from(calendarEventUnits).where(inArray(calendarEventUnits.eventId, recorded.map((row) => row.id))) : [];
+        const withContent = new Set([...readable.map((row) => row.sectionId), ...recordedUnits.map((row) => row.sectionId)]);
 
         const packs = await studentPacks(tx, access, locked);
         const packViews = await packSummaries(tx, access.userId, packs, now);
@@ -154,7 +157,7 @@ export const courseHomeRoutes: FastifyPluginAsync = async (app) => {
           progress: progress ? courseProgressView(courseId, progress) : null,
           nextClass: next ? calendarEventView(next, course, sessions.get(next.id) ?? null) : null,
           nextDue: due ?? null,
-          sections: sectionRows.map((section) => {
+          sections: sectionRows.filter((section) => withContent.has(section.id)).map((section) => {
             const own = mine.get(section.id);
             const isLocked = locked.has(section.id);
             const pack = packs.find((entry) => entry.sectionId === section.id);

@@ -184,7 +184,9 @@ describe('study packs API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
     expectProblem(await call('student', 'POST', `${pack()}/student/questions/m1-q1/check`, { payload: { choice: 0 } }), 404, 'STUDY_PACK_NOT_AVAILABLE');
     const preview = expectStatus(await call('instructor', 'GET', `${pack()}/student?version=working`), 200);
     assert.equal(preview.version, 'working');
-    assert.equal(preview.modules.length, 4);
+    // AP-REBUILD-01 C1: one document is one module, named after its course section; its four chapters group the sections.
+    assert.deepEqual(preview.modules.map((module: { id: string; title: string }) => [module.id, module.title]), [['m1', 'Readings']]);
+    assert.equal(new Set(preview.modules[0].sections.map((section: { chapter: string }) => section.chapter)).size, 4);
     expectProblem(await call('instructor', 'GET', `${pack()}/student`), 404, 'STUDY_PACK_NOT_AVAILABLE');
   });
 
@@ -257,7 +259,8 @@ describe('study packs API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
     assert.equal(outline.version, 'approved');
     assert.equal(outline.revision, 1);
     assert.equal(outline.generator, 'rules-v1');
-    assert.equal(outline.modules[0].title, 'Module 1 — Foundations');
+    assert.equal(outline.modules[0].title, 'Readings');
+    assert.equal(outline.modules[0].sections[0].chapter, 'Module 1 — Foundations', 'the edited chapter name');
     assert.equal(outline.modules[0].edited, true);
     assert.equal(outline.mockExam.timeLimitMinutes, 60);
     assert.equal(outline.mockExam.passPercent, 65);
@@ -309,7 +312,7 @@ describe('study packs API (PostgreSQL)', { skip: testServerUrl ? false : 'TEST_D
     // Students still get revision 1 with its edits.
     const outline = expectStatus(await call('student', 'GET', `${pack()}/student`), 200);
     assert.equal(outline.revision, 1);
-    assert.equal(outline.modules[0].title, 'Module 1 — Foundations');
+    assert.equal(outline.modules[0].sections[0].chapter, 'Module 1 — Foundations');
     // Rebuilding a draft replaces it (restored pages kept when not given).
     const again = expectStatus(await call('instructor', 'POST', `${pack()}/build`), 201);
     assert.equal(again.working.revision, 3);
