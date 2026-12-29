@@ -99,7 +99,7 @@ function LessonContent({ courseId, activityId, user, studentView }: { courseId: 
   const [questionsVersion, setQuestionsVersion] = useState(0);
   // Content waiting for a second person cannot change; without a review nothing waits (AP-REBUILD-01).
   const reviewOn = useContentReview(state.status === 'ready' && state.activity.review !== null);
-  // Counts the times a package was played, which can complete the activity (AP-SCORM-02).
+  // Counts what can complete the activity on this page: a package played (AP-SCORM-02), an assignment submitted.
   const [played, setPlayed] = useState(0);
 
   const load = useCallback(async () => {
@@ -262,15 +262,24 @@ function LessonContent({ courseId, activityId, user, studentView }: { courseId: 
       {activity.type === 'assignment' && !preview && abilities.viewGrades ? (
         <AssignmentGradingPanel courseId={courseId} assignmentId={activity.id} canGrade={abilities.grade} canRelease={abilities.release} />
       ) : null}
-      {activity.type === 'assignment' && abilities.attempt ? <AssignmentStudentPanel courseId={courseId} assignmentId={activity.id} /> : null}
-      {abilities.trackProgress ? <LessonCompletion key={played} courseId={courseId} activity={activity} onChanged={loadPosition} /> : null}
+      {activity.type === 'assignment' && abilities.attempt ? (
+        <AssignmentStudentPanel
+          courseId={courseId}
+          assignmentId={activity.id}
+          onSubmitted={() => {
+            setPlayed((n) => n + 1);
+            void loadPosition();
+          }}
+        />
+      ) : null}
+      {abilities.trackProgress ? <LessonCompletion refresh={played} courseId={courseId} activity={activity} onChanged={loadPosition} /> : null}
       <ReadingSteps courseId={courseId} position={position} studentView={preview} />
     </div>
   );
 }
 
-/** The student's completion state for this activity, from the API's section progress. */
-function LessonCompletion({ courseId, activity, onChanged }: { courseId: string; activity: Activity; onChanged: () => Promise<void> }) {
+/** The student's completion state for this activity, from the API's section progress; read again when `refresh` changes. */
+function LessonCompletion({ courseId, activity, refresh, onChanged }: { courseId: string; activity: Activity; refresh: number; onChanged: () => Promise<void> }) {
   const { t } = useLocale();
   const [state, setState] = useState<ActivityProgress | null | 'error'>(null);
   const load = useCallback(async () => {
@@ -283,7 +292,7 @@ function LessonCompletion({ courseId, activity, onChanged }: { courseId: string;
   }, [courseId, activity.id, activity.sectionId]);
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, refresh]);
   if (state === null) return null;
   if (state === 'error') return <p className="text-sm text-slate-500">{t.progress.loadError}</p>;
   return (

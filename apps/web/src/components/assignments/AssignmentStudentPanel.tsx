@@ -11,14 +11,17 @@ import { Card } from '@/components/ui/Card';
 import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { StudentAssignmentStatus } from '@/lib/api/types';
-import { formatDateTimeOrDash, formatDeadline } from '@/lib/i18n/messages';
+import { formatDateTimeOrDash } from '@/lib/i18n/messages';
 import { ReleasedGradeView } from './assignmentDisplay';
 
 const BODY_LIMIT = 50000;
 type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: StudentAssignmentStatus };
 
-/** A student's own submission: text form, confirmation, and the grade only after release. */
-export function AssignmentStudentPanel({ courseId, assignmentId }: { courseId: string; assignmentId: string }) {
+/**
+ * A student's own submission: text form, confirmation, and the grade only after release. `onSubmitted`: the API has
+ * recorded it, which also completes the activity, so the page's own progress is read again.
+ */
+export function AssignmentStudentPanel({ courseId, assignmentId, onSubmitted }: { courseId: string; assignmentId: string; onSubmitted: () => void }) {
   const { handleUnauthorized } = useSession();
   const { t, locale } = useLocale();
   const a = t.assignments.student;
@@ -51,7 +54,10 @@ export function AssignmentStudentPanel({ courseId, assignmentId }: { courseId: s
   const submit = async () => {
     setConfirming(false);
     const submitted = await run((csrf) => api.submitAssignment(courseId, assignmentId, body, csrf), () => a.recorded);
-    if (submitted) setBody('');
+    if (submitted) {
+      setBody('');
+      onSubmitted();
+    }
     await load();
   };
 
@@ -89,7 +95,7 @@ export function AssignmentStudentPanel({ courseId, assignmentId }: { courseId: s
       ) : state.data.acceptingSubmissions ? (
         <div className="space-y-3">
           <p className="text-sm text-slate-600">
-            {a.once} {state.data.lateUntil ? a.lateNote(formatDeadline(state.data.dueAt, locale)) : ''}
+            {a.once} {state.data.lateUntil ? a.lateNote(formatDateTimeOrDash(state.data.dueAt, locale)) : ''}
           </p>
           <div>
             <label htmlFor="submission-body" className="block text-sm font-medium text-slate-800">
