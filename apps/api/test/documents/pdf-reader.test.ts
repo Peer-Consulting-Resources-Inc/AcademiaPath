@@ -4,6 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -161,14 +163,33 @@ describe('AP-REBUILD-01B PDF reader (the Python process)', () => {
 
   it('is stopped when it runs over its time or is no longer wanted', async () => {
     const bytes = scanned(layoutPdf([flowPage(lessonParts), flowPage(lessonParts)]));
+    const started = Date.now();
     const slow = await read(bytes, { first: 1, last: 2, stepMs: 60_000, killMs: 1200 });
-    // The page that took too long counts as read without content, so that the document can go on (or the file did not even open).
-    if (slow.ok) assert.ok(slow.pages.length >= 1);
+    assert.ok(Date.now() - started < 10_000, 'stopped at its time');
+    // How far it got depends on the computer. A page that had no time is not called unreadable: it is read again.
+    if (slow.ok) assert.ok(slow.pages.every((entry) => entry.status === 'ok'));
     else assert.equal(slow.reason, 'timeout');
     const controller = new AbortController();
     const cancelled = read(bytes, { first: 1, last: 2, stepMs: 60_000, killMs: 60_000, signal: controller.signal });
     setTimeout(() => controller.abort(), 200);
     assert.deepEqual(await cancelled, { ok: false, reason: 'aborted' });
+  });
+
+  it('leaves a page out only after it had all the time a page may take; after a shorter run it is tried again', async () => {
+    // A stand-in for the reader that opens a file of three pages and never finishes the first one it is asked for.
+    const directory = await mkdtemp(join(tmpdir(), 'ap-slow-reader-'));
+    const python = join(directory, 'reader');
+    await writeFile(python, `#!/bin/sh\necho '{"type":"document","version":1,"pageCount":3}'\nexec sleep 60\n`, { mode: 0o755 });
+    try {
+      const options = { first: 2, last: 3, stepMs: 60_000, killMs: 1500 };
+      const short = await createPdfReader({ ...config, python })(Buffer.from('a file'), options);
+      assert.deepEqual(short, { ok: true, pageCount: 3, pages: [] });
+      const full = await createPdfReader({ ...config, python, killMs: options.killMs })(Buffer.from('a file'), options);
+      assert.ok(full.ok);
+      assert.deepEqual(full.pages.map((entry) => [entry.page, entry.status, entry.blocks]), [[2, 'timeout', []]]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('has no network, writes nothing and starts nothing but Tesseract', () => {
