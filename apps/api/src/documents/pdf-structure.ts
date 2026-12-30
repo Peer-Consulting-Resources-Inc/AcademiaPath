@@ -19,6 +19,7 @@ import {
   titleCase,
   type Line,
 } from '../study-packs/clean.js';
+import { termColon } from '../study-packs/content.js';
 import { outlineChapters } from '../study-packs/structure.js';
 import { repairLigatures } from '../study-packs/ligatures.js';
 import { cleanInline, endsSentence, phraseKey, wordCount } from '../study-packs/text.js';
@@ -84,7 +85,8 @@ export interface DocumentStructurer {
 const label = (page: number) => `Page ${page}`;
 const sourceOfPage = (page: number) => ({ segmentIndex: page - 1, label: label(page), page });
 
-type Working = RawBlock & { page: number; ocr: boolean; level: 0 | 1 | 2 | 3 };
+/** `untitled`: read off a picture or too unsure, so never a title. */
+type Working = RawBlock & { page: number; ocr: boolean; untitled: boolean; level: 0 | 1 | 2 | 3 };
 
 const textOf = (block: Pick<RawBlock, 'type' | 'text' | 'rows'>) => (block.type === 'table' ? (block.rows ?? []).map((row) => row.filter(Boolean).join(' ')).join(' ') : block.text);
 
@@ -216,7 +218,7 @@ function joinOverPages(pages: Working[][], leftOut: (index: number) => boolean):
       if (last.type === 'table' && next.type === 'table' && last.rows![0]!.length > 1 && last.rows![0]!.length === next.rows![0]!.length && (again || !hasNames(next))) {
         last.rows = [...last.rows!, ...next.rows!.slice(again ? 1 : 0)];
         blocks.splice(blocks.indexOf(next), 1);
-      } else if (last.type !== 'table' && next.type === 'paragraph' && !last.level && !next.level && last.bold === next.bold && Math.abs(last.size - next.size) <= 0.6) {
+      } else if (last.type !== 'table' && next.type === 'paragraph' && !last.level && !next.level && last.bold === next.bold && Math.abs(last.size - next.size) <= 0.6 && !(termColon(last.text) && termColon(next.text))) {
         const open = !endsSentence(last.text) && !/[:;]$/.test(last.text);
         if (/\p{L}-$/u.test(last.text) || (open && (/^\p{Ll}/u.test(next.text) || (last.type !== 'list_item' && wordCount(last.text) >= 8)))) {
           last.text = joinText(last.text, next.text);
@@ -240,6 +242,26 @@ function flattenLayoutTables(blocks: Working[]): Working[] {
   });
 }
 
+/** Words in a paragraph from which it is running text rather than a name or a label. */
+const RUNNING_WORDS = 8;
+/** Shares of a page that are pictures: some of it, or half, which then needs this many words of running text to have titles. */
+const PICTURES = { some: 0.1, half: 0.5, words: 40 } as const;
+
+/**
+ * Text the OCR read off a page that is mostly logos or pictures is never a title: the page has little running text, or
+ * more loose names than text. Nor is a line that may not be text at all. A chapter's own label ("Module 3: …") is never
+ * read into a picture by chance.
+ */
+function readOffPictures(page: RawPage): (block: RawBlock) => boolean {
+  if (page.source !== 'ocr') return () => false;
+  const running = page.blocks.filter((block) => block.type === 'table' || block.type === 'list_item' || wordCount(block.text) >= RUNNING_WORDS);
+  const words = running.reduce((sum, block) => sum + wordCount(textOf(block)), 0);
+  const loose = page.blocks.length - running.length;
+  const pictures = page.pictures ?? 0;
+  const mostlyPictures = (pictures >= PICTURES.half && words < PICTURES.words) || (pictures > PICTURES.some ? loose > running.length : running.length > 0 && loose > running.length + 1);
+  return (block) => !MODULE_HEADING.test(cleanInline(block.text)) && (mostlyPictures || !!block.doubtful);
+}
+
 /** Block text as a heading would be written: numbered items get their number back ("2. Shelf labels"). */
 const headingText = (block: Working) => (block.type === 'list_item' && block.ordered && block.number ? `${block.number}. ${block.text}` : block.text);
 
@@ -252,7 +274,7 @@ function findHeadings(pages: Working[][], body: number, bodyBold: boolean, outli
     blocks.forEach((block, position) => {
       const next = blocks[position + 1];
       const item = block.type === 'list_item';
-      if (block.type !== 'paragraph' && !item) return;
+      if (block.untitled || block.type === 'table' || block.type === 'caption') return;
       // A numbered title is larger than the text, or bold and followed by something else than another item.
       const title = block.size >= body * 1.12 || (block.bold && !bodyBold && next?.type !== 'list_item' && blocks[position - 1]?.type !== 'list_item');
       if (item && !(block.ordered && title)) return;
@@ -296,7 +318,25 @@ function findHeadings(pages: Working[][], body: number, bodyBold: boolean, outli
     const longNext = after !== undefined && wordCount(after.text) >= 8;
     if (longNext && headingAllowed(line.text, sameBefore, after.text) && (capitals || (plain && titleCase(line.text)))) block.level = 2;
   });
+  labelledTitles(pages.flat().filter((block) => !absorbed.has(block)));
   return absorbed;
+}
+
+/**
+ * "Example: the empty shelf", "Case study: the depot", "Note: when a label falls off": small titles, not text. They are
+ * titles when they stand out like one; an example's title also when it is set like the text and too short to be the
+ * example itself. One with nothing to read under it is the example, not its title. A title in a box in the middle of a
+ * section does not end that section.
+ */
+function labelledTitles(blocks: Working[]): void {
+  // From the end, so that what follows a title is known to be a title or not.
+  for (const [index, block] of [...blocks.entries()].reverse()) {
+    if (block.untitled || (block.type !== 'example' && block.type !== 'callout')) continue;
+    const next = blocks[index + 1];
+    const introduces = !!next && !next.level && next.type !== 'caption';
+    if (block.level) block.level = !introduces ? 0 : block.framed ? 3 : block.level;
+    else if (block.type === 'example' && introduces && shortTitle(cleanInline(block.text)) && wordCount(block.text) <= RUNNING_WORDS) block.level = 3;
+  }
 }
 
 /** A chapter's name (or its first words, cut to one line) printed above or below another page of the document. */
@@ -361,17 +401,18 @@ function structure({ pages: raw, pageCount, outline: bookmarks }: StructureInput
   let characters = 0;
   let truncated = pageCount > EXTRACTION_LIMITS.maxPdfPages;
   const byPage = freeEdgeLines(
-    ordered.map((page) =>
-      page.blocks.flatMap((block): Working[] => {
+    ordered.map((page) => {
+      const offPicture = readOffPictures(page);
+      return page.blocks.flatMap((block): Working[] => {
         const length = textOf(block).length;
         if (characters + length > EXTRACTION_LIMITS.maxCharacters) {
           truncated = true;
           return [];
         }
         characters += length;
-        return [{ ...block, text: tidy(block.text), ...(block.rows ? { rows: block.rows.map((row) => row.map(tidy)) } : {}), page: page.page, ocr: page.source === 'ocr', level: 0 }];
-      }),
-    ),
+        return [{ ...block, text: tidy(block.text), ...(block.rows ? { rows: block.rows.map((row) => row.map(tidy)) } : {}), page: page.page, ocr: page.source === 'ocr', untitled: offPicture(block), level: 0 }];
+      });
+    }),
   );
   const all = byPage.flat();
   const typed = all.filter((block) => !block.ocr);

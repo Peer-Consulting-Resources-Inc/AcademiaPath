@@ -48,11 +48,18 @@ MIN_WORD_CONFIDENCE = 30
 MIN_OCR_WORDS = 4
 # At least this many marks taken for words, none of them readable: a poor scan rather than a photograph.
 MIN_SCAN_MARKS = 12
+# Words in a paragraph from which it is running text rather than a name or a label.
+RUNNING_WORDS = 8
+# Above the first share of pictures a page has some; above the second, what is printed is a picture with words on it.
+SOME_PICTURES, PICTURE_PAGE = 0.1, 0.25
 
 # Text layer
 MIN_TEXT_CHARS = 3
 MAX_GARBLED = 0.15
 MAX_PAGE_CHARS = 60_000
+# A wider gap than this between two letters, in type sizes, starts a new word, in running text and in tables. Files with
+# tight spacing and no space characters leave little more than this between words; letters set wide apart stay below it.
+WORD_GAP = 0.13
 # Points: text this large is a title even where a page has nothing smaller.
 TITLE_SIZE = 18
 
@@ -156,9 +163,12 @@ LONE_BULLET = re.compile(r"^(?:[" + BULLET_CHARS + r"]|[-–—*o])$")
 NUMBERED = re.compile(r"^\(?(\d{1,2})[.)]\s+(?=\S)")
 LETTERED = re.compile(r"^\(?([a-h])\)\s+(?=\S)")
 CAPTION = re.compile(r"^(?:figure|fig\.|figura|table|tabla|cuadro|chart|gr[aá]fico|image|imagen|illustration|ilustraci[oó]n)\s*\d+(?:[.\-]\d+)*\s*(?:[.:–—-]\s*|\s+(?=[A-ZÁÉÍÓÚÑ]))", re.I)
-EXAMPLE = re.compile(r"^(?:(?:worked |practical )?examples?(?:\s+\d+)?|case study(?:\s+\d+)?|case|ejemplos?(?:\s+pr[aá]cticos?)?(?:\s+\d+)?|caso(?:\s+(?:pr[aá]ctico|de estudio))?(?:\s+\d+)?)\s*[:.–—-]\s*\S", re.I)
+EXAMPLE = re.compile(r"^(?:(?:worked |practical )?examples?(?:\s+\d+)?|case study(?:\s+\d+)?|case|ejemplos?(?:\s+pr[aá]cticos?)?(?:\s+\d+)?|caso(?:\s+(?:pr[aá]ctico|de estudio))?(?:\s+\d+)?)(?:\s*[:.–—]|\s+-)\s*\S", re.I)
 EXAMPLE_TITLE = re.compile(r"^(?:(?:worked |practical )?example(?:\s+\d+)?|case study(?:\s+\d+)?|ejemplo(?:\s+pr[aá]ctico)?(?:\s+\d+)?|caso (?:pr[aá]ctico|de estudio)(?:\s+\d+)?)\s*[:.]?$", re.I)
 CALLOUT = re.compile(r"^(?:note|important|tip|warning|caution|remember|key idea|did you know|nota|importante|consejo|atenci[oó]n|advertencia|cuidado|recuerde|recuerda|idea clave|sab[ií]as que)\s*[:!?.–—-]\s*\S", re.I)
+CHAPTER = re.compile(r"^(?:module|m[oó]dulo|chapter|cap[ií]tulo|unit|unidad|lesson|lecci[oó]n|part|parte)\s+(?:\d{1,2}|[ivx]{1,5})\b", re.I)
+# "Shift leader: the person who …": one entry of a list of names and what they mean, with or without a bullet.
+NAMED = re.compile(r"^[^\W\d_][^:.!?]{1,59}:\s+\S")
 # "Shelf labels ........ 12": one entry of a table of contents.
 LEADER = re.compile(r"(?:(?:\.\s?){3,}|…+|(?:·\s?){3,})\s*\d{1,4}$")
 SENTENCE_END = re.compile(r"[.!?…][\"'”’)\]]?$")
@@ -195,6 +205,11 @@ def impossible_words(words):
     joined = "".join(letters)
     vowels = sum(1 for char in joined if char in "aeiouáéíóúü") / len(joined)
     return common < 0.02 and not 0.3 <= vowels <= 0.56
+
+
+def is_named(text):
+    named = NAMED.match(text)
+    return bool(named) and text[0].isupper() and len(text[: text.index(":")].split()) <= 6
 
 
 def clean_text(text):
@@ -573,7 +588,9 @@ def blocks_of(rows, body, height):
                 joined = goes_on
             else:
                 indented = line["x0"] > previous["x0"] + 0.8 * line["size"] and ends
-                joined = not indented and (starts_low and not ends or not fitted)
+                # Each "Name: what it is" is a paragraph of its own, also where the line above it is full.
+                named = is_named(text) and (ends or is_named(current["text"]))
+                joined = not indented and not named and (starts_low and not ends or not fitted)
         if joined:
             current["text"] = join_lines(current["text"], text)
             current["bottom"] = line["bottom"]
@@ -598,11 +615,12 @@ def blocks_of(rows, body, height):
         if block["type"] == "paragraph":
             block["type"] = kind_of(block["text"])
         out.append(block)
-    # "Example 1" on its own line names the paragraph under it.
+    # "Example 1" on its own line names the paragraph under it; set in bold or in larger letters it is a title.
     merged = []
     for block in out:
         before = merged[-1] if merged else None
-        if before and before["type"] == "paragraph" and EXAMPLE_TITLE.match(before["text"]) and block["type"] == "paragraph" and len(block["text"].split()) > 6:
+        plain = before and before["type"] == "paragraph" and before["bold"] <= block["bold"] and before["size"] <= block["size"] + 0.6
+        if plain and EXAMPLE_TITLE.match(before["text"]) and block["type"] == "paragraph" and len(block["text"].split()) > 6:
             before.update(type="example", text=f"{before['text'].rstrip(':. ')}: {block['text']}", bottom=block["bottom"], size=block["size"], bold=False)
             continue
         merged.append(block)
@@ -624,8 +642,11 @@ def layout(words, tables, boxes, height):
                 continue
             words = [word for word in words if word not in inside]
             framed = blocks_of(rows_of(inside), body, height)
+            # A title on a coloured bar is a title, not framed text.
+            alone = len(framed) == 1 and (framed[0]["bold"] or framed[0]["size"] > 1.1 * body) and len(framed[0]["text"].split()) <= 12 and not SENTENCE_END.search(framed[0]["text"])
             for block in framed:
-                if block["type"] == "paragraph":
+                block["framed"] = not alone
+                if block["type"] == "paragraph" and not alone:
                     block["type"] = "callout"
             items.append((box[1], box[0], framed))
         groups = reading_order(rows_of(words), body) if words else []
@@ -656,6 +677,8 @@ def layout(words, tables, boxes, height):
             entry.update(ordered=block["ordered"], number=block["number"])
         if block["type"] == "table":
             entry.update(rows=block["rows"], header=block["header"])
+        if block.get("framed"):
+            entry["framed"] = True
         out.append(entry)
     return out, columns
 
@@ -711,7 +734,7 @@ def words_of(chars):
                 continue
             size = round((char["size"] or 1) * 2) / 2
             bold = bool(re.search(r"bold|black|heavy|semibold|demi", char["fontname"] or "", re.I))
-            if current and char["x0"] - current[1] <= 0.18 * max(size, 1) and abs(size - current[4]) <= 2:
+            if current and char["x0"] - current[1] <= WORD_GAP * max(size, 1) and abs(size - current[4]) <= 2:
                 # The same character drawn twice on the same spot (imitated bold).
                 if current[7] == text and char["x0"] - current[8] < 0.12 * size:
                     current[5] = True
@@ -738,7 +761,7 @@ def tables_of(page, turned):
         x0, top, x1, bottom = table.bbox
         if (x1 - x0) * (bottom - top) > 0.85 * area:
             continue
-        rows = [[clean_text(cell or "") for cell in row] for row in table.extract(x_tolerance_ratio=0.18, y_tolerance=4)]
+        rows = [[clean_text(cell or "") for cell in row] for row in table.extract(x_tolerance_ratio=WORD_GAP, y_tolerance=4)]
         rows = [row for row in rows if any(row)]
         # Columns without any text are only drawing.
         keep = [index for index in range(max((len(row) for row in rows), default=0)) if any(index < len(row) and row[index] for row in rows)]
@@ -806,7 +829,7 @@ def letter_size(text, height):
 
 
 def tesseract(image, dpi, timeout):
-    """(words, mean confidence, marks taken for words) of a grey image, in points."""
+    """(words, mean confidence, marks taken for words, each word's confidence) of a grey image, in points."""
     header = f"P5 {image.width} {image.height} 255\n".encode()
     result = subprocess.run(
         [TESSERACT, "stdin", "stdout", "-l", "spa+eng", "--dpi", str(dpi), "--psm", "3", "-c", "tessedit_create_tsv=1"],
@@ -834,7 +857,7 @@ def tesseract(image, dpi, timeout):
         if confidence < MIN_WORD_CONFIDENCE and not LONE_BULLET.match(text):
             continue
         x, y, w, h = (int(value) * scale for value in cells[6:10])
-        lines.setdefault(tuple(cells[2:5]), []).append((x, x + w, y, y + h, text))
+        lines.setdefault(tuple(cells[2:5]), []).append((x, x + w, y, y + h, text, confidence))
     sizes = {}
     for key, members in lines.items():
         measured = [letter_size(member[4], member[3] - member[2]) for member in members if sum(char.isalpha() for char in member[4]) >= 2]
@@ -849,13 +872,69 @@ def tesseract(image, dpi, timeout):
         size = round(size * 2) / 2 or 1
         first = members[0]
         if len(members) > 1 and OCR_BULLET.match(first[4]) and members[1][0] - first[1] > 0.3 * size and (members[1][4][0].isupper() or members[1][4][0].isdigit()):
-            members[0] = (*first[:4], "•")
+            members[0] = (*first[:4], "•", first[5])
         # Lines are straight: every word of one gets the line's own position.
         middle = statistics.median((member[2] + member[3]) / 2 for member in members)
-        words.extend((x0, x1, middle - size / 2, middle + size / 2, size, False, text, len(words) + index) for index, (x0, x1, _top, _bottom, text) in enumerate(members))
+        words.extend((x0, x1, middle - size / 2, middle + size / 2, size, False, text, len(words) + index) for index, (x0, x1, _top, _bottom, text, _confidence) in enumerate(members))
     total = sum(letters for _confidence, letters in scores)
     confidence = sum(score * letters for score, letters in scores) / total if total else 0.0
-    return words, confidence, len(scores)
+    return words, confidence, len(scores), [member[5] for members in lines.values() for member in members]
+
+
+def picture_share(image, words, dpi):
+    """Of everything printed on the page, the share that is not words: pictures, logos, drawings (0-1)."""
+    # Cells of 6 points, each as light or dark as it is on average.
+    cell = max(1, round(6 * dpi / 72))
+    width, height = max(1, image.width // cell), max(1, image.height // cell)
+    cells = image.resize((width, height), resample=4).tobytes()
+    tones = [0] * 16
+    for value in cells:
+        tones[value >> 4] += 1
+    paper = tones.index(max(tones))
+    ground = sum(value for value in cells if value >> 4 == paper) / tones[paper]
+    scale = dpi / 72 / cell
+    text = bytearray(width * height)
+    for x0, x1, top, bottom, _size, _bold, word, _order in words:
+        # A ring or a stroke of a logo is easily read as a single letter.
+        if sum(char.isalnum() for char in word) < 2:
+            continue
+        for y in range(max(0, int(top * scale - 0.5)), min(height, int(bottom * scale + 1.5))):
+            for x in range(max(0, int(x0 * scale - 0.5)), min(width, int(x1 * scale + 1.5))):
+                text[y * width + x] = 1
+    drawn = sum(1 for index, value in enumerate(cells) if not text[index] and abs(value - ground) > 40)
+    return drawn / max(1, drawn + sum(text))
+
+
+def only_labels(blocks, pictures, confidence):
+    """Whether the words on a scanned page are names and labels in a picture (logos, a drawing) and not text to read."""
+    if any(len(block["text"].split()) >= RUNNING_WORDS or CHAPTER.match(block["text"]) for block in blocks):
+        return False
+    # The short lines of a slide next to a picture: several of them with words as sentences have them.
+    if sum(1 for block in blocks if not block.get("doubtful") and len(re.findall(r"(?<!\S)[a-záéíóúüñ]{3,}(?!\w)", block["text"])) >= 2) >= 3:
+        return False
+    if pictures < PICTURE_PAGE and any(block["type"] == "list_item" for block in blocks):
+        return False
+    # Logos in rows and columns look like a small table.
+    cells = " ".join(cell for block in blocks if block["type"] == "table" for row in block["rows"] for cell in row).split()
+    if cells and (pictures < SOME_PICTURES or len(cells) >= 20):
+        return False
+    # The short lines of a slide have some of the small words every sentence needs; names have none.
+    words = [word.lower() for block in blocks for word in block["text"].split()]
+    if pictures < PICTURE_PAGE and sum(1 for word in words if len(word) > 1 and word in COMMON_WORDS) >= 3:
+        return False
+    # A page with nothing but a clean title on it.
+    return pictures > 0.05 or confidence < 80
+
+
+def doubtful(words, sure):
+    """Whether a line may not be a line of text at all: a word that is only guessed, strokes, or words far apart (a row of logos)."""
+    for (x0, _x1, top, _bottom, size, _bold, text, _order), score in zip(words, sure):
+        if len(text) >= 3 and score < MIN_CONFIDENCE or not re.search(r"\w|^[-–—&/•:+]$", text):
+            return True
+    for before, after in zip(words, words[1:]):
+        if before[2] == after[2] and after[0] - before[1] > 1.5 * after[4] and not re.fullmatch(r"\W|\(?\d+(?:\.\d+)*[.)]?", before[6]):
+            return True
+    return False
 
 
 def read_by_ocr(document, number, deadline):
@@ -875,7 +954,7 @@ def read_by_ocr(document, number, deadline):
     for turn in (0, 90, 270, 180):
         turned = image.rotate(turn, expand=True) if turn else image
         try:
-            words, confidence, marks = tesseract(turned, dpi, max(0.5, deadline - time.monotonic()))
+            words, confidence, marks, sure = tesseract(turned, dpi, max(0.5, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
             if best is None:
                 raise
@@ -883,16 +962,25 @@ def read_by_ocr(document, number, deadline):
         # Real text needs words; a photograph gives a few specks.
         score = confidence if len(words) >= MIN_OCR_WORDS else 0
         if best is None or score > best[0] + 5:
-            best = (score, confidence, words, turned.height * 72 / dpi, max(marks, best[4] if best else 0))
+            best = (score, confidence, words, turned, max(marks, best[4] if best else 0), sure)
         if score >= 80 or (turn == 0 and len(words) < MIN_OCR_WORDS and not looks_like_text(image)):
             break
-    _score, confidence, words, page_height, marks = best
+    _score, confidence, words, turned, marks, sure = best
     if len(words) < MIN_OCR_WORDS and marks < MIN_SCAN_MARKS:
         return {"status": "picture", "confidence": None, "blocks": [], "columns": 1}
     if len(words) < MIN_OCR_WORDS or confidence < MIN_CONFIDENCE:
         return {"status": "low_confidence", "confidence": min(round(confidence), MIN_CONFIDENCE - 1), "blocks": [], "columns": 1}
+    page_height = turned.height * 72 / dpi
     blocks, columns = layout(words, [], [], page_height)
-    return {"status": "ok", "confidence": round(confidence), "blocks": blocks, "columns": columns}
+    pictures = round(picture_share(turned, words, dpi), 2)
+    for block in blocks:
+        own = set(block["text"].split())
+        inside = [(word, score) for word, score in zip(words, sure) if word[6] in own and block["top"] - 0.005 <= (word[2] + word[3]) / 2 / page_height <= block["bottom"] + 0.005]
+        if len(own) < 25 and inside and doubtful(*zip(*inside)):
+            block["doubtful"] = True
+    if only_labels(blocks, pictures, confidence):
+        return {"status": "picture", "confidence": None, "blocks": [], "columns": 1, "pictures": pictures}
+    return {"status": "ok", "confidence": round(confidence), "blocks": blocks, "columns": columns, "pictures": pictures}
 
 
 def looks_like_text(image):

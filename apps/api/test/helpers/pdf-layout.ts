@@ -8,9 +8,17 @@ import { join } from 'node:path';
 import { readerDirectory, readerPython } from './pdf-reader.js';
 
 export type Placed =
-  | { text: string; x: number; y: number; size?: number; bold?: boolean }
+  /**
+   * `wordGap`: no space characters, only this gap between the words; `letterGap`: extra space between the letters. Both in
+   * type sizes.
+   */
+  | { text: string; x: number; y: number; size?: number; bold?: boolean; wordGap?: number; letterGap?: number }
   /** A straight line, for ruled tables and frames. */
-  | { line: [number, number, number, number] };
+  | { line: [number, number, number, number] }
+  /** A light grey box (left, top, right, bottom), drawn before the text it holds. */
+  | { box: [number, number, number, number] }
+  /** A dark disc (x and y of its middle, radius) with a hole: a logo. */
+  | { ring: [number, number, number] };
 export type LayoutPage = { items: Placed[]; width?: number; height?: number; rotate?: 90 | 180 | 270 };
 
 const latin1 = (value: string) => Buffer.from(value, 'latin1');
@@ -22,6 +30,22 @@ function pdfString(text: string): string {
     else out += code < 32 || code > 126 ? `\\${(code & 0xff).toString(8).padStart(3, '0')}` : char;
   }
   return `(${out})`;
+}
+
+/** The operators that show a text: in one piece, or word by word with a gap and no space characters. */
+function showText(text: string, size: number, wordGap?: number, letterGap = 0): string {
+  const show = wordGap === undefined ? `${pdfString(text)} Tj` : `[${text.split(' ').map(pdfString).join(` ${-Math.round((wordGap - letterGap) * 1000)} `)}] TJ`;
+  return letterGap ? `${letterGap * size} Tc ${show} 0 Tc` : show;
+}
+
+/** A disc with a hole of half its size, as Bézier curves. */
+function ringPath(x: number, y: number, radius: number): string {
+  const circle = (r: number) => {
+    const k = 0.5523 * r;
+    const curves = [[x + r, y + k, x + k, y + r, x, y + r], [x - k, y + r, x - r, y + k, x - r, y], [x - r, y - k, x - k, y - r, x, y - r], [x + k, y - r, x + r, y - k, x + r, y]];
+    return `${x + r} ${y} m ${curves.map((curve) => `${curve.map((value) => value.toFixed(2)).join(' ')} c`).join(' ')} h`;
+  };
+  return `0.25 g ${circle(radius)} ${circle(radius / 2)} f* 0 g`;
 }
 
 /** `y` counts from the top of the page. `garble` maps every character to a wrong one in the text layer (the page looks right). */
@@ -46,7 +70,11 @@ export function layoutPdf(pages: LayoutPage[], options: { garble?: boolean } = {
       .map((item) =>
         'line' in item
           ? `0.8 w ${item.line[0]} ${height - item.line[1]} m ${item.line[2]} ${height - item.line[3]} l S`
-          : `BT /${item.bold ? 'F2' : 'F1'} ${item.size ?? 11} Tf ${item.x} ${height - item.y} Td ${pdfString(item.text)} Tj ET`,
+          : 'box' in item
+            ? `0.9 g ${item.box[0]} ${height - item.box[3]} ${item.box[2] - item.box[0]} ${item.box[3] - item.box[1]} re f 0 g`
+            : 'ring' in item
+              ? ringPath(item.ring[0], height - item.ring[1], item.ring[2])
+              : `BT /${item.bold ? 'F2' : 'F1'} ${item.size ?? 11} Tf ${item.x} ${height - item.y} Td ${showText(item.text, item.size ?? 11, item.wordGap, item.letterGap)} ET`,
       )
       .join('\n');
     const body = latin1(ops);

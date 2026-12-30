@@ -146,6 +146,8 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
   AP-REBUILD-01 B, rules-v1 **1.7.0**: a module's PDF is read by the PDF reader (`docs/pdf-reader.md`: layout, tables and
   OCR of scanned pages), and A to C take its typed blocks instead of guessing them from lines. A reading in progress has
   no pack yet; a file that cannot be read well enough is a `failed` revision (`not_usable`, or `reading_failed`).
+  The text before a module's first section title gets the module's title. A list, or paragraphs in a row, of
+  "Name: definition" gives a key term each, however long it is.
 - **I. CLI.** `pnpm --filter api study-pack:dry-run <file.pdf>` prints stats, timings and samples and writes JSON to
   gitignored `apps/api/.study-pack-dry-run/`.
 

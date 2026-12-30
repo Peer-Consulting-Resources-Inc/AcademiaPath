@@ -81,6 +81,37 @@ describe('AP-REBUILD-01B PDF reader (the Python process)', () => {
     assert.equal(blocksOf(document)[1]!.text, `Left one. ${EN}`);
   });
 
+  it('tells words apart by their gaps where a file has no space characters, and never splits letters that are set wide apart', async () => {
+    const title = 'Storing goods safely';
+    const pageWith = (gaps: { wordGap?: number; letterGap?: number }): LayoutPage => {
+      const cells = [['Tall shelf', 'Dry food'], ['Cold room', 'Frozen food']].flatMap((row, r) => row.map((text, c): Placed => ({ text, x: 66 + c * 200, y: 316 + r * 24, size: 10 })));
+      const text: Placed[] = [{ text: title, x: 60, y: 80, size: 20, bold: true }, ...wrap(EN, { x: 60, y: 120, width: 420 }).items, ...cells];
+      const lines: Placed[] = [...[300, 324, 348].map((y): Placed => ({ line: [60, y, 460, y] })), ...[60, 260, 460].map((x): Placed => ({ line: [x, 300, x, 348] }))];
+      return { items: [...text.map((item) => ({ ...item, ...gaps })), ...lines] };
+    };
+    const cases = [{ wordGap: 0.17 }, { wordGap: 0.17, letterGap: 0.03 }, { letterGap: 0.05 }, { letterGap: 0.1 }, { wordGap: 0.35, letterGap: 0.1 }];
+    const { pages } = await pagesOf(layoutPdf(cases.map(pageWith)));
+    pages.forEach((entry, index) => {
+      assert.equal(entry.source, 'text');
+      assert.deepEqual(entry.blocks.map((block) => block.rows ?? block.text), [title, EN, [['Tall shelf', 'Dry food'], ['Cold room', 'Frozen food']]], JSON.stringify(cases[index]));
+    });
+  });
+
+  it('reads a title on a coloured bar as a title, and one inside a box with text as part of the box', async () => {
+    const items: Placed[] = [
+      { text: 'Module 1: Receiving goods', x: 60, y: 80, size: 20, bold: true },
+      ...wrap(EN, { x: 60, y: 115, width: 475 }).items,
+      { box: [50, 182, 545, 210] },
+      { text: 'Labels of the tall shelves', x: 60, y: 200, size: 14, bold: true },
+      ...wrap(EN2, { x: 60, y: 235, width: 475 }).items,
+      { box: [50, 302, 545, 352] },
+      { text: 'What to check first', x: 60, y: 320, bold: true },
+      ...wrap('Compare the label with the order before the driver leaves the gate.', { x: 60, y: 340, width: 475 }).items,
+    ];
+    const { document } = await documentOf(layoutPdf([{ items }]));
+    assert.deepEqual(blocksOf(document).map((block) => [block.type + (block.level ?? ''), block.text.split(' ').slice(0, 3).join(' ')]), [['heading1', 'Module 1: Receiving'], ['paragraph', 'A warehouse keeps'], ['heading2', 'Labels of the'], ['paragraph', 'The stock list'], ['heading3', 'What to check'], ['callout', 'Compare the label']]);
+  });
+
   it('types headings, lists, steps, tables, examples, callouts and captions', async () => {
     const { document } = await documentOf(layoutPdf([flowPage(lessonParts, { header: 'Warehouse handbook', footer: 'Page 7' })]));
     assert.deepEqual(
@@ -119,6 +150,36 @@ describe('AP-REBUILD-01B PDF reader (the Python process)', () => {
     assert.equal(es.document.language, 'es');
     assert.deepEqual(textsOf(es.document, 'heading'), ['Módulo 1: Recepción de mercancía', 'Etiquetas del almacén']);
     assert.match(textsOf(es.document, 'paragraph')[0]!, /El almacén guarda la mercancía en un lugar conocido hasta que alguien la necesita\./);
+  });
+
+  it('never takes a title from a page of logos: it is a picture, or its text stays text', async () => {
+    const names = ['Tarn', 'ORVEX', 'Q-Lab', 'nemia', 'Ulbo', 'vertu', 'DEKRO', 'Osma', 'SGX'];
+    const logos = (title: string): Placed[] => [
+      { text: title, x: 60, y: 80, size: 22, bold: true },
+      ...names.flatMap((name, index): Placed[] => {
+        const [x, y] = [70 + (index % 3) * 165, 150 + Math.floor(index / 3) * 130];
+        return [{ ring: [x + 24, y, 24] }, { text: name, x: x + (index % 2 ? 56 : 0), y: y + (index % 2 ? 8 : 50), size: 18 + (index % 3) * 6, bold: index % 2 === 0 }];
+      }),
+    ];
+    const lesson = flowPage([{ h1: 'Module 2: Storing goods' }, { p: EN }, { h2: 'Shelf labels' }, { p: EN2 }]);
+    // Logos alone, and logos over a few lines of small print, between two typed pages.
+    const { document, raw } = await documentOf(scanned(layoutPdf([lesson, { items: logos('Memberships held by the depot') }, lesson]), { only: 2 }));
+    assert.deepEqual(raw.map((entry) => [entry.source, entry.status]), [['text', 'ok'], ['ocr', 'picture'], ['text', 'ok']]);
+    assert.deepEqual(document.pages[1]!.blocks, []);
+    assert.deepEqual(qualityOf(raw, document).leftOut, [{ page: 2, reason: 'picture', confidence: null }]);
+    const print = wrap(EN2, { x: 60, y: 600, width: 475 }).items;
+    const mixed = await documentOf(scanned(layoutPdf([lesson, { items: [...logos('Our partners'), ...print] }]), { only: 2 }));
+    assert.equal(mixed.raw[1]!.status, 'ok');
+    assert.deepEqual(mixed.document.pages[1]!.blocks.filter((block) => block.type === 'heading'), []);
+    assert.ok(mixed.document.pages[1]!.blocks.some((block) => block.text === EN2));
+    // Short lines next to a large picture are kept, as text.
+    const lines = ['Check every label twice', 'Count the boxes', 'Sign the delivery note', 'Close the gate'];
+    const slide = await documentOf(scanned(layoutPdf([{ items: [{ text: 'Before the lorry leaves', x: 60, y: 90, size: 26, bold: true }, ...lines.map((text, index): Placed => ({ text: `- ${text}`, x: 60, y: 160 + index * 34, size: 16 })), { ring: [420, 420, 120] }] }])));
+    assert.ok(slide.raw[0]!.pictures! > 0.5);
+    assert.deepEqual(slide.document.pages[0]!.blocks.map((block) => [block.type, block.text]), [['paragraph', 'Before the lorry leaves'], ...lines.map((text) => ['list_item', text])]);
+    // A scanned page with nothing but a title is still one.
+    const chapter = await documentOf(scanned(layoutPdf([{ items: [{ text: 'Moving goods between two zones', x: 60, y: 300, size: 24, bold: true }] }, lesson])));
+    assert.deepEqual([chapter.raw[0]!.status, chapter.document.pages[0]!.blocks.map((block) => block.type)], ['ok', ['heading']]);
   });
 
   it('reads the picture of a page whose text layer is garbled, and leaves out scans it cannot trust', async () => {
@@ -301,6 +362,47 @@ describe('AP-REBUILD-01B document structure', () => {
       page(2, [{ text: 'Module 2: Storing goods', size: 21 }, { text: EN2, size: 11.5 }, { text: 'SHELF LABELS', size: 11 }, { text: EN, size: 11 }], scan),
     ]);
     assert.deepEqual(blocksOf(document).filter((block) => block.type === 'heading').map((block) => [block.level, block.text]), [[1, 'Module 1: Receiving goods'], [1, 'Module 2: Storing goods'], [2, 'SHELF LABELS']]);
+  });
+
+  it('never makes a title of what the OCR read off logos or pictures, also when the words look sure', () => {
+    const scan = { source: 'ocr' as const, confidence: 90 };
+    const names = { text: 'Partnerships tarn Orvex NEMI ulboser', size: 22 };
+    const lesson = page(1, [{ text: 'Module 1: Receiving goods', size: 20 }, { text: EN }]);
+    const titles = (blocks: Draft[], extra: Partial<RawPage> = {}) => blocksOf(structured([lesson, page(2, blocks, { ...scan, ...extra })])).filter((block) => block.type === 'heading' && block.page === 2).map((block) => block.text);
+    // Mostly pictures, with or without a few lines of text; more loose names than text; a line that may be no text at all.
+    assert.deepEqual(titles([names], { pictures: 0.6 }), []);
+    assert.deepEqual(titles([names, { text: EN2.split('. ')[0]! }], { pictures: 0.8 }), []);
+    assert.deepEqual(titles([names, { text: 'Q-Lab', size: 16 }, { text: EN }], { pictures: 0.2 }), []);
+    assert.deepEqual(titles([names, { text: 'Q-Lab', size: 16 }, { text: 'vertu', size: 30 }, { text: EN }], { pictures: 0 }), []);
+    assert.deepEqual(titles([{ ...names, doubtful: true }, { text: EN }]), []);
+    // The words stay in the text, and nothing else on the page changes.
+    const kept = blocksOf(structured([lesson, page(2, [{ ...names, doubtful: true }, { text: EN }], scan)]));
+    assert.deepEqual(kept.filter((block) => block.page === 2).map((block) => [block.type, block.text]), [['paragraph', names.text], ['paragraph', EN]]);
+    // Real titles of scanned pages, and a chapter's own label on a page with a large picture, are still titles.
+    assert.deepEqual(titles([{ text: 'Shelf labels', size: 16 }, { text: EN }, { text: 'Zones', size: 16 }, { text: EN2 }], { pictures: 0.3 }), ['Shelf labels', 'Zones']);
+    assert.deepEqual(titles([{ text: 'Module 2: Storing goods', size: 20 }, { text: EN2 }], { pictures: 0.8 }), ['Module 2: Storing goods']);
+  });
+
+  it('keeps an example without text under it as text, and a title in a box inside its section', () => {
+    const document = structured([
+      page(1, [
+        { text: 'Module 1: Receiving goods', size: 20, bold: true },
+        { text: EN },
+        { type: 'example', text: 'Example: two boxes wait in the return zone', bold: true },
+        { text: 'Shelf labels', size: 14, bold: true },
+        { text: EN2 },
+        { type: 'callout', text: 'What to check first', bold: true, framed: true },
+        { type: 'callout', text: 'Compare the label with the order before the driver leaves the gate.', framed: true },
+        { type: 'example', text: 'Example: the empty shelf' },
+        { text: EN },
+        { type: 'example', text: 'Example: A clerk receives twelve boxes but the order lists ten.' },
+        { type: 'callout', text: 'Note: Never climb a shelf.' },
+      ]),
+    ]);
+    assert.deepEqual(
+      blocksOf(document).map((block) => block.type + (block.level ?? '')),
+      ['heading1', 'paragraph', 'example', 'heading2', 'paragraph', 'heading3', 'callout', 'heading3', 'paragraph', 'example', 'callout'],
+    );
   });
 
   it('is deterministic, and its text has one segment per page with content', () => {

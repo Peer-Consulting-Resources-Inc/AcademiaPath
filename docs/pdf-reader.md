@@ -8,10 +8,12 @@ external service, no new cloud resource. DOCX, PPTX and PDFs that are not a modu
 
 1. **Read** (`apps/api/pdf-reader/read_pdf.py`): text, layout, fonts and tables with pdfplumber/pdfminer.six. Only a page
    without a usable text layer is rendered (pypdfium2) and read with Tesseract (English and Spanish), also when it was
-   scanned sideways. Output: one JSON line per page with typed blocks.
+   scanned sideways. Output: one JSON line per page with typed blocks. A gap of more than 0.13 of the type size starts a
+   new word (`WORD_GAP`, also inside tables). A scanned page with nothing but logos, names or labels counts as a picture.
 2. **Structure** (`src/documents/pdf-structure.ts`): headings and their levels, paragraphs, list items, tables, captions,
    examples and callouts with their page; reading order of two-column pages; running headers and footers, page numbers,
-   contents pages, front and back matter are taken out. The JSON has a version (`EXTRACTION_VERSION`); a higher one makes
+   contents pages, front and back matter are taken out. Small titles such as "Example: the empty shelf" are titles; text
+   scanned from a page that is mostly logos or pictures, or too unsure to be a line of text, never is. The JSON has a version (`EXTRACTION_VERSION`); a higher one makes
    a rebuild read the file again. `DocumentStructurer` is the place where another structuring step could be plugged in
    later; the only one is `rules-v1`.
 3. **Check** (`src/documents/pdf-quality.ts`): the quality report and its verdict.

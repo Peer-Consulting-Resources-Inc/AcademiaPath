@@ -283,18 +283,20 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
   });
   const readable = mergeTiny(nonEmpty, title, joined);
   const merged = mergeGroups(readable, PACK_LIMITS.maxModules, (group) => joined(group));
+  /** The text before a module's first section title has the module's own title. */
+  const named = (sections: RawSection[], name: string) => sections.map((part, index) => (index === 0 && !part.title ? { ...part, title: name } : part));
   return {
     source: nonEmpty.length > 1 && readable.length === 1 ? 'single' : source,
     modules: merged.map((entry) => ({
       ...entry,
-      sections: mergeGroups(entry.sections, PACK_LIMITS.maxSectionsPerModule, (group) => ({
+      sections: named(mergeGroups(entry.sections, PACK_LIMITS.maxSectionsPerModule, (group) => ({
         title: group[0]!.title ?? group.find((part) => part.title)?.title ?? null,
         source: group[0]!.source,
         paras: group.flatMap((part, position) => [
           ...(position > 0 && part.title ? [{ kind: 'heading' as const, text: part.title, number: null, source: part.source }] : []),
           ...part.paras,
         ]),
-      })),
+      })), entry.title),
     })),
   };
 }

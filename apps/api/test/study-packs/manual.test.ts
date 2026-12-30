@@ -322,7 +322,7 @@ describe('AP-STUDY-05: rules', () => {
         ['The scheme was proposed by the', 'Northland Ministry of Education in 2013. Three years', 'later, every station had joined it.'],
       ]),
     );
-    assert.deepEqual(result.modules[0]!.sections.map((section) => section.title), [null]);
+    assert.deepEqual(result.modules[0]!.sections.map((section) => section.title), ['Chapter 1 Basics']);
   });
 
   it('keeps a wrapped line with ® or an address inside a sentence; drops whole addresses and legal notices', () => {
@@ -522,7 +522,7 @@ describe('AP-STUDY-06: rules', () => {
         ],
       ]),
     );
-    assert.deepEqual(result.modules[0]!.sections.map((part) => part.title), [null]);
+    assert.deepEqual(result.modules[0]!.sections.map((part) => part.title), ['Chapter 1 Basics']);
   });
 });
 

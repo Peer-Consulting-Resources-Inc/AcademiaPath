@@ -52,8 +52,12 @@ export type RawBlock = {
   /** Tables: rows of cells, and whether only the first one is set in bold. */
   rows?: string[][];
   header?: boolean;
+  /** Text in a frame or on a coloured box, together with other text. */
+  framed?: boolean;
+  /** Read by OCR, and maybe not a line of text at all: a word that is only guessed, strokes, or words far apart. */
+  doubtful?: boolean;
 };
-/** `ok`; `blank`; `picture` (no text in it); or not read: the OCR was too unsure, it took too long, or it failed. */
+/** `ok`; `blank`; `picture` (no text in it, or only names and labels); or not read: the OCR was too unsure, it took too long, or it failed. */
 export type PageStatus = 'ok' | 'blank' | 'picture' | 'low_confidence' | 'timeout' | 'error';
 export type RawPage = {
   page: number;
@@ -64,6 +68,8 @@ export type RawPage = {
   /** Share of the page's typed characters that are not readable text (0–1). */
   garbled: number;
   columns: number;
+  /** Read by OCR: the share of what is printed on the page that is not words (0–1). */
+  pictures?: number;
   blocks: RawBlock[];
 };
 
@@ -150,7 +156,7 @@ export function createPdfReader(config: PdfReaderConfig): ReadPages {
           if (refused) return { ok: false, reason: refused.reason === 'encrypted' ? 'encrypted' : 'malformed' };
           const document = lines.find((line) => line.type === 'document');
           if (!document?.pageCount || document.version !== OUTPUT_VERSION) return { ok: false, reason: stopped === 'timeout' ? 'timeout' : code === 77 ? 'memory' : 'unavailable' };
-          const pages = lines.filter((line): line is Line & RawPage => line.type === 'page').map(({ page, source, status, confidence, garbled, columns, blocks }): RawPage => ({ page, source, status, confidence, garbled, columns, blocks }));
+          const pages = lines.filter((line): line is Line & RawPage => line.type === 'page').map(({ page, source, status, confidence, garbled, columns, pictures, blocks }): RawPage => ({ page, source, status, confidence, garbled, columns, ...(pictures ? { pictures } : {}), blocks }));
           // The first page alone was too much (memory, or more than a page's time): it counts as read, without content, and
           // reading goes on with the next one. After a short run it is tried again instead.
           if (!pages.length && first <= document.pageCount && (stopped !== 'timeout' || left >= Math.min(FULL_RUN_MS, config.killMs) - 1000)) pages.push({ page: first, source: 'none', status: stopped === 'timeout' ? 'timeout' : 'error', confidence: null, garbled: 0, columns: 1, blocks: [] });

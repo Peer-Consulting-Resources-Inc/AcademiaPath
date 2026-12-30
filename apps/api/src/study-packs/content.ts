@@ -550,6 +550,23 @@ export function termKind(term: string, vocabulary: Set<string> | null): 'name' |
   return vocabulary && isPersonName(bare, vocabulary) ? 'name' : 'concept';
 }
 
+/** "Name: definition" entries of a list: at least two, and at least half of its items (one may be a plain remark). */
+function namedItems(items: readonly string[]): Array<{ title: string; text: string }> {
+  const pairs = items.map(termColon).filter((pair) => pair !== null);
+  return pairs.length >= 2 && pairs.length * 2 >= items.length ? pairs : [];
+}
+
+/** What follows "Name:" as a definition: all of it or, when it goes on for too long, the first sentences that define. */
+function leadingDefinition(text: string): string {
+  if (wordCount(text) <= PACK_LIMITS.definitionWords[1]) return text;
+  let out = '';
+  for (const sentence of sentences(text)) {
+    out = out ? `${out} ${sentence}` : sentence;
+    if (wordCount(out) >= PACK_LIMITS.definitionWords[0]) break;
+  }
+  return out;
+}
+
 type TermDraft = Omit<KeyTerm, 'id' | 'excluded' | 'edited'> & { bare: string };
 
 /** AP-STUDY-07B (1.3.0): "The reason why X is …" explains, it never defines ("La razón por la que …"). */
@@ -666,17 +683,28 @@ export function extractTerms(sections: Array<{ id: string; title: string | null;
   };
   for (const section of sections) {
     const glossary = isGlossaryTitle(section.title);
-    // Glossary lines and term cards: "Term: definition".
-    for (const block of section.blocks) {
+    // Glossary lines, term cards and lists of "Term: definition".
+    const paragraphPair = (at: number) => {
+      const block = section.blocks[at];
+      return block?.kind === 'paragraph' ? termColon(block.text) : null;
+    };
+    for (const [index, block] of section.blocks.entries()) {
+      const own = paragraphPair(index);
       const pairs =
         block.kind === 'cards'
           ? block.items
-          : glossary && block.kind === 'paragraph'
-            ? [termColon(block.text)].filter((pair): pair is { title: string; text: string } => !!pair)
-            : glossary && block.kind === 'bullets'
-              ? block.items.map(termColon).filter((pair): pair is { title: string; text: string } => !!pair)
-              : [];
-      for (const pair of pairs) {
+          : block.kind === 'bullets'
+            ? glossary
+              ? block.items.map(termColon).filter((pair) => pair !== null)
+              : namedItems(block.items)
+            : block.kind === 'table'
+              ? // Names in a column of their own, each with its colon.
+                namedItems([block.header, ...block.rows].filter((row) => row.length).map((row) => (row.length === 2 && row[0]!.endsWith(':') ? row.join(' ') : '')))
+              : own && (glossary || paragraphPair(index - 1) || paragraphPair(index + 1))
+                ? [own]
+                : [];
+      for (const { title, text } of pairs) {
+        const pair = { title, text: leadingDefinition(text) };
         if (!validTerm(pair.title) || !validDefinition(pair.text) || imperativeHeading(pair.title, pair.text)) continue;
         add({ term: capitalize(pair.title), bare: pair.title, definition: capitalize(stripConnector(pair.text)), quote: `${pair.title}: ${pair.text}`, source: block.source, sectionId: section.id, example: null, glossary: true });
       }

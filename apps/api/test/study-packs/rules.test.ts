@@ -199,8 +199,8 @@ describe('step C: structure', () => {
     assert.deepEqual(
       result.modules.map((module) => [module.title, module.sections.map((section) => section.title)]),
       [
-        ['Getting started', [null, 'First steps', 'Second topic']],
-        ['Advanced work', [null]],
+        ['Getting started', ['Getting started', 'First steps', 'Second topic']],
+        ['Advanced work', ['Advanced work']],
       ],
     );
   });
@@ -223,7 +223,7 @@ describe('step C: structure', () => {
       result.modules.map((module) => [module.title, module.sections.map((section) => section.title)]),
       [
         ['Module 1: Getting started', ['1.1 Lamps', '1.2 Lenses']],
-        ['Module 2: Storms', [null, 'Safety drills']],
+        ['Module 2: Storms', ['Module 2: Storms', 'Safety drills']],
       ],
     );
   });
@@ -257,8 +257,8 @@ describe('step C: structure', () => {
     assert.equal(many.modules.length, 20);
     // Evenly spread merges: chapters 4 and 5 share a module; the second chapter's title becomes its section title.
     assert.deepEqual(many.modules.slice(2, 4).map((module) => [module.title, module.sections.map((section) => section.title)]), [
-      ['Chapter 3 Topic C', [null]],
-      ['Chapter 4 Topic D', [null, 'Chapter 5 Topic E']],
+      ['Chapter 3 Topic C', ['Chapter 3 Topic C']],
+      ['Chapter 4 Topic D', ['Chapter 4 Topic D', 'Chapter 5 Topic E']],
     ]);
     const sections = pages([['Chapter 1 Basics', ...Array.from({ length: 20 }, (_, index) => [`1.${index + 1} Part`, idea(index)]).flat()]]);
     const one = structured(input(sections)).modules[0]!;
@@ -285,7 +285,7 @@ describe('step C: structure', () => {
       docx.modules.map((module) => [module.title, module.sections.map((section) => section.title)]),
       [
         ['Getting started', ['Lamps']],
-        ['Storms', [null]],
+        ['Storms', ['Storms']],
       ],
     );
     const slides: DocumentSegment[] = [
@@ -297,7 +297,7 @@ describe('step C: structure', () => {
     const pptx = structured(input(slides, { format: 'pptx', structure }));
     assert.deepEqual(
       pptx.modules.map((module) => [module.title, module.sections.map((section) => section.title)]),
-      [['Module 1 Basics', [null, 'Lamps', 'Lenses']]],
+      [['Module 1 Basics', ['Module 1 Basics', 'Lamps', 'Lenses']]],
     );
   });
 });

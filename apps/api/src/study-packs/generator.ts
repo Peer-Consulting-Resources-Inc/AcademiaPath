@@ -267,7 +267,8 @@ function build(input: StudyPackInput): StudyPack {
  * 1.6.0 (AP-REBUILD-01 C1, after a live student test): headers and footers that change with the page number, or belong to
  * a document of a few pages, are found too; the tables of a PDF are tables, or one line per printed row.
  * 1.7.0 (AP-REBUILD-01B): a PDF is read by the PDF reader (columns in order, tables, scanned pages), and its paragraphs,
- * lists and tables are used as they are.
+ * lists and tables are used as they are. A module's first section always has a title, and "Name: definition" lists of any
+ * length give key terms.
  */
 export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.7.0', build };
 
