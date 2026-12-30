@@ -323,8 +323,8 @@ Students have **no Google accounts**, which is why recordings must be shared by 
 
 - **Google Meet not connected or failing:** paste a Meet link (UC4 step 3). If Meet itself fails, any `https://`
   meeting link works with **Unirse a la clase**. Recordings can still be added by hand in **Gestionar grabaciones**.
-- **Study packs and the study assistant are not generative AI.** They select and quote published material and say so. A scanned
-  document without text has no study pack ("No se pudo crear el paquete de estudio").
+- **Study packs and the study assistant are not generative AI.** They select and quote published material and say so. A module
+  PDF that cannot be read well enough publishes nothing, and its card says why ("No se puede usar").
 - **A document page shows no text to students:** that is intended. Students read the module PDF's study pack and
   open or download every other file.
 - **A PDF yields few flashcards or questions:** the study pack only uses clear definitions ("X es…", "se define como…").

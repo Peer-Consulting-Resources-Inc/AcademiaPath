@@ -41,3 +41,7 @@ e2e/screenshots/
 # AP-STUDY-01: study pack dry-run output and private local test documents (never committed)
 apps/api/.study-pack-dry-run/
 e2e/private/
+
+# AP-REBUILD-01B: the installed PDF reader (apps/api/pdf-reader/install.sh)
+apps/api/pdf-reader/.installed/
+__pycache__/

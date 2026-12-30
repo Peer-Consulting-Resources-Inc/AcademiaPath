@@ -4,6 +4,8 @@
 **/.next
 **/dist
 **/*.tsbuildinfo
+**/.installed
+**/__pycache__
 .env
 .env.*
 !.env.example

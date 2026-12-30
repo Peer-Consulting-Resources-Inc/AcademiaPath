@@ -26,7 +26,7 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
 6. **Public repo.** No third-party course content in the repo or its tests: synthetic fixtures only
    (`apps/api/test/helpers/study-pack-fixtures.ts`). Local real files go in gitignored `e2e/private/` (never committed).
 7. Summary, study brief, tutor, quizzes, gradebook and progress keep working unchanged unless a phase says otherwise.
-   TypeScript in `apps/api` only; no new runtime, no paid services.
+   TypeScript in `apps/api`, except the PDF reader (Python, inside the API image); no paid services.
 
 ## Pipeline (`apps/api/src/study-packs/`, pure functions, unit-tested)
 
@@ -143,6 +143,9 @@ every phase. CLAUDE.md applies in full (no subagents, no model calls, no GCP cal
   the columns of its text (`documents/tables.ts`) and shown as tables, or one line per printed row when a table cannot be
   read reliably. A rebuild reads the tables of older uploads from the stored file. Terms of the course's other modules serve
   as wrong options when a document has few; at most a third of a test is about acronyms when others exist.
+  AP-REBUILD-01 B, rules-v1 **1.7.0**: a module's PDF is read by the PDF reader (`docs/pdf-reader.md`: layout, tables and
+  OCR of scanned pages), and A to C take its typed blocks instead of guessing them from lines. A reading in progress has
+  no pack yet; a file that cannot be read well enough is a `failed` revision (`not_usable`, or `reading_failed`).
 - **I. CLI.** `pnpm --filter api study-pack:dry-run <file.pdf>` prints stats, timings and samples and writes JSON to
   gitignored `apps/api/.study-pack-dry-run/`.
 
