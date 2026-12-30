@@ -25,6 +25,7 @@ import {
   courseCopies,
   courseCopyItems,
   courseDocuments,
+  documentExtractions,
   courseExamFacts,
   courses,
   documentSummaries,
@@ -414,6 +415,10 @@ async function applyActivity(tx: Tx, deps: CopyRunDeps, copy: CopyRecord, step: 
         uploadedByUserId: document.uploadedByUserId,
       })),
     );
+    // AP-REBUILD-01B: a PDF that was read is not read again (a reading still going on is not copied: the copy starts its own).
+    const newIds = new Map(prepared.files.map((file) => [file.source.id, file.newId]));
+    const readings = await tx.select().from(documentExtractions).where(and(inArray(documentExtractions.documentId, [...newIds.keys()]), eq(documentExtractions.status, 'complete')));
+    if (readings.length) await tx.insert(documentExtractions).values(readings.map((reading) => ({ ...reading, documentId: newIds.get(reading.documentId)! })));
   }
   if (summaries.length) {
     await tx.insert(documentSummaries).values(

@@ -1,4 +1,6 @@
 /** AP-REBUILD-01 content review setting and module documents: request and response schemas (openapi.yaml mirrors them). */
+import { nullableDocumentReadingSchema } from './document-schemas.js';
+
 const uuid = { type: 'string', format: 'uuid' } as const;
 const dateTime = { type: 'string', format: 'date-time' } as const;
 const count = { type: 'integer', minimum: 0 } as const;
@@ -14,7 +16,7 @@ const failure = {
 
 const moduleDocument = {
   type: 'object',
-  required: ['activityId', 'title', 'fileName', 'uploadedAt', 'state', 'pendingChanges', 'failure', 'visibleToStudents', 'hiddenBecause', 'counts'],
+  required: ['activityId', 'title', 'fileName', 'uploadedAt', 'state', 'pendingChanges', 'failure', 'reading', 'visibleToStudents', 'hiddenBecause', 'counts'],
   additionalProperties: false,
   properties: {
     activityId: uuid,
@@ -24,6 +26,7 @@ const moduleDocument = {
     state: { type: 'string', enum: ['published', 'draft', 'in_review', 'failed', 'none'] },
     pendingChanges: { type: 'boolean' },
     failure: { anyOf: [failure, { type: 'null' }] },
+    reading: nullableDocumentReadingSchema,
     visibleToStudents: { type: 'boolean' },
     hiddenBecause: { type: ['string', 'null'], enum: ['section_hidden', 'document_hidden', null] },
     counts: {
@@ -35,6 +38,8 @@ const moduleDocument = {
   },
 } as const;
 
+const upload = { activityId: uuid, title: { type: 'string' }, fileName: { type: 'string' }, uploadedAt: dateTime, reading: nullableDocumentReadingSchema } as const;
+
 export const moduleDocumentListSchema = {
   type: 'object',
   required: ['items'],
@@ -44,18 +49,19 @@ export const moduleDocumentListSchema = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['sectionId', 'main', 'refusedUpload'],
+        required: ['sectionId', 'main', 'incomingUpload', 'refusedUpload'],
         additionalProperties: false,
         properties: {
           sectionId: uuid,
           main: moduleDocument,
+          incomingUpload: { anyOf: [{ type: 'object', required: ['activityId', 'title', 'fileName', 'uploadedAt', 'reading'], additionalProperties: false, properties: upload }, { type: 'null' }] },
           refusedUpload: {
             anyOf: [
               {
                 type: 'object',
-                required: ['activityId', 'title', 'fileName', 'uploadedAt', 'failure'],
+                required: ['activityId', 'title', 'fileName', 'uploadedAt', 'reading', 'failure'],
                 additionalProperties: false,
-                properties: { activityId: uuid, title: { type: 'string' }, fileName: { type: 'string' }, uploadedAt: dateTime, failure },
+                properties: { ...upload, failure },
               },
               { type: 'null' },
             ],

@@ -1,8 +1,10 @@
+import { existsSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ClamdEndpoint } from './documents/clamd.js';
+import { defaultReaderDirectory, defaultReaderPython, type PdfReaderConfig } from './documents/pdf-reader.js';
 import type { StorageMountCheck } from './documents/readiness.js';
 import type { ScanEnforcement } from './documents/scanner.js';
 import { validateSignaturePolicy, type SignaturePolicy } from './documents/signature-freshness.js';
@@ -89,6 +91,12 @@ export type AppConfig = {
      * storing; a build that does not finish is stored as a failed revision and never fails the upload.
      */
     studyPackTimeoutMs: number;
+    /**
+     * AP-REBUILD-01B: the PDF reader (docs/pdf-reader.md). `PDF_READER_DIR` is the folder with its libraries and OCR
+     * data (default: where `pdf-reader/install.sh` puts them), `PDF_READER_PYTHON` its Python. Null when it is not
+     * installed: PDFs then keep the plain text extraction. In production the API does not start without it (server.ts).
+     */
+    pdfReader: PdfReaderConfig | null;
   };
   /**
    * AP-038C2E portable course archive import (`ARCHIVE_IMPORT_ENABLED`, default false). Off unless explicitly enabled
@@ -497,6 +505,18 @@ function parseTimeZone(value: string | undefined): string {
   return zone;
 }
 
+/** Tests read PDFs with the reader only when they ask for it (PDF_READER_DIR), so results never depend on what is installed. */
+function parsePdfReader(env: NodeJS.ProcessEnv): PdfReaderConfig | null {
+  const chosen = env.PDF_READER_DIR?.trim();
+  if (!chosen && env.NODE_ENV === 'test') return null;
+  const directory = chosen || defaultReaderDirectory;
+  if (!existsSync(directory)) {
+    if (chosen) throw new Error(`PDF_READER_DIR does not exist: ${chosen}`);
+    return null;
+  }
+  return { directory, python: env.PDF_READER_PYTHON?.trim() || defaultReaderPython(), memoryMb: 512, stepMs: 10_000, killMs: 24_000 };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const isProduction = env.NODE_ENV === 'production';
 
@@ -548,6 +568,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       mountCheck: parseMountCheck(env.DOCUMENT_STORAGE_MOUNT_CHECK, isProduction),
       createStorageDir: !isProduction,
       studyPackTimeoutMs: readPositiveInt(env, 'STUDY_PACK_BUILD_TIMEOUT_SECONDS', 20, 120) * 1000,
+      pdfReader: parsePdfReader(env),
     },
     archiveImport: { enabled: parseArchiveImportEnabled(env.ARCHIVE_IMPORT_ENABLED, isProduction) },
     malwareScanning,

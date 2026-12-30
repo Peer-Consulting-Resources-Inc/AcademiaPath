@@ -1,8 +1,9 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { CourseAccess } from '../auth/authorization.js';
 import type { Database } from '../db/client.js';
-import { activities, courseDocuments, documentSummaries, quizQuestions, sectionPrerequisites, sections } from '../db/schema/index.js';
+import { activities, courseDocuments, documentExtractions, documentSummaries, quizQuestions, sectionPrerequisites, sections } from '../db/schema/index.js';
 import { readDocumentConfig } from '../documents/model.js';
+import { readStatus } from '../documents/reading.js';
 import { ApiProblem } from '../http/errors.js';
 import { CONTENT_TYPES } from '../routes/activity-schemas.js';
 import { offeredActivity } from '../scorm/switch.js';
@@ -124,8 +125,17 @@ export async function buildQualityReport(executor: Executor, access: CourseAcces
   const summaryIds = [...new Set(references.map((ref) => ref.summaryId))].filter(isUuid);
   const documents = documentIds.length
     ? await executor
-        .select({ id: courseDocuments.id, activityId: courseDocuments.activityId, extractionStatus: courseDocuments.extractionStatus, truncated: courseDocuments.truncated })
+        .select({
+          id: courseDocuments.id,
+          activityId: courseDocuments.activityId,
+          extractionStatus: courseDocuments.extractionStatus,
+          truncated: courseDocuments.truncated,
+          // AP-REBUILD-01B: what the PDF reader found counts, once it is finished.
+          hasText: sql<boolean | null>`jsonb_array_length(${documentExtractions.segments}) > 0`,
+          quality: documentExtractions.quality,
+        })
         .from(courseDocuments)
+        .leftJoin(documentExtractions, eq(documentExtractions.documentId, courseDocuments.id))
         .where(inArray(courseDocuments.id, documentIds))
     : [];
   const summaries = summaryIds.length
@@ -154,7 +164,7 @@ export async function buildQualityReport(executor: Executor, access: CourseAcces
 
   const context: ActivityContext = {
     questions,
-    documents: new Map<string, DocumentInput>(documents.map((row) => [row.id, row])),
+    documents: new Map<string, DocumentInput>(documents.map(({ hasText, quality, ...row }) => [row.id, hasText === null ? row : { ...row, ...readStatus(hasText, quality) }])),
     summaries: new Map<string, SummaryInput>(summaries.map((row) => [row.id, row])),
     courseActivityIds,
     courseId,

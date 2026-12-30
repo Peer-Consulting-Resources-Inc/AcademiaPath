@@ -106,6 +106,8 @@ export async function storeMainBuild(
     userId: string;
     stillWanted: (working: StudyPackRow | null, live: StudyPackRow | null) => boolean;
     audit?: Record<string, unknown>;
+    /** AP-REBUILD-01B: also replaces a revision left "in review" (while content review is off). */
+    replaceSubmitted?: boolean;
     /** AP-REBUILD-01: called with a successful build while content review is off (it publishes it). */
     publish?: (row: StudyPackRow, live: StudyPackRow | null) => Promise<StudyPackRow>;
   },
@@ -114,7 +116,7 @@ export async function storeMainBuild(
   if (!activity?.studyMain) return null;
   const { working, live } = await packRevisions(tx, values.activityId, true);
   if (!values.stillWanted(working, live)) return null;
-  if (working?.status === 'submitted') return null;
+  if (working?.status === 'submitted' && !values.replaceSubmitted) return null;
   const [prior] = await tx.select({ id: studyPacks.id }).from(studyPacks).where(eq(studyPacks.activityId, values.activityId)).limit(1);
   if (working) await tx.update(studyPacks).set({ status: 'superseded', updatedAt: new Date() }).where(and(eq(studyPacks.id, working.id)));
   const row = await insertRevision(tx, { activityId: values.activityId, documentId: values.documentId, outcome: values.outcome, restoredPages: values.restoredPages, userId: values.userId });

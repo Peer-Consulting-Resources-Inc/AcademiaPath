@@ -231,9 +231,9 @@ describe('AP-STUDY-05/06: English slide-deck manual (48 text-only pages)', () =>
     assert.equal(pack.modules[0]!.keyPoints[2]!.text, 'Data analysis simply means examining facts and figures to answer a clear question.');
   });
 
-  it('records generator 1.6.0 and builds byte-identical JSON (pinned hash, updated on purpose when the rules change)', () => {
-    assert.equal(rulesV1Generator.version, '1.6.0');
-    assert.equal(pack.generatorVersion, '1.6.0');
+  it('records generator 1.7.0 and builds byte-identical JSON (pinned hash, updated on purpose when the rules change)', () => {
+    assert.equal(rulesV1Generator.version, '1.7.0');
+    assert.equal(pack.generatorVersion, '1.7.0');
     assert.equal(buildStudyPack(structuredClone(input(fixture.segments))).sha256, built.sha256);
     assert.equal(built.sha256, PINNED.en);
   });
@@ -527,11 +527,11 @@ describe('AP-STUDY-06: rules', () => {
 });
 
 /**
- * Pinned pack hashes of the fixtures with rules-v1 1.6.0 (updated on purpose from 1.3.0 in AP-REBUILD-01 C1: these packs are
+ * Pinned pack hashes of the fixtures with rules-v1 1.7.0 (updated on purpose from 1.3.0 in AP-REBUILD-01: these packs are
  * identical to 1.3.0's except for the version they record; the new rules are checked in bookmarks.test.ts, headings.test.ts
- * and pages-tables.test.ts).
+ * and pages-tables.test.ts, and packs from the PDF reader in pdf-reader.test.ts).
  */
 const PINNED = {
-  en: 'bdc1859b8390fe34eac00ac0820f5b6ff57fcc18881c801cbe2ec0b28e8481e3',
-  es: '572eda1ffaa2b0f7d9af8da20f18aa9a31d7803301d50747dd96c795a5dd86af',
+  en: '3d41fd9a19588bd91ee7b572e5ec212d697ed68e85dd05c9eb5b60f22795f074',
+  es: 'cecb568a6c22d9bbfa09c83555628be4eae2a825bf3eb6de32de3e62bf0abd81',
 };

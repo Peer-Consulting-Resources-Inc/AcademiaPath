@@ -236,6 +236,12 @@ export function structureDocument(clean: CleanResult, structure: DocumentStructu
       return;
     }
     const target = ensureSection(line);
+    if (line.block) {
+      // AP-REBUILD-01B: the PDF reader's blocks are whole paragraphs, list items and tables already.
+      target.paras.push({ ...line.block, text: line.text, source: sourceOf(line.segment) });
+      lastLine = '';
+      return;
+    }
     const previous = target.paras[target.paras.length - 1];
     if (line.table) {
       const { rows, header, reliable } = line.table;

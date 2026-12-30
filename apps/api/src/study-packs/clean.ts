@@ -7,6 +7,7 @@
  */
 import type { DocumentFormat, DocumentSegment, DocumentStructure } from '../db/schema/index.js';
 import { atPageEdge, findRunningLines, repeatKey, type RunningLines } from '../documents/running-lines.js';
+import type { ExtractedDocument } from '../documents/pdf-structure.js';
 import { detectLanguage } from '../tutor/text.js';
 import { repairLigatures } from './ligatures.js';
 import { BULLET, cleanInline, endsSentence, fold, NUMBERED, pageOf, phraseKey, sourceOf, wordCount } from './text.js';
@@ -28,6 +29,8 @@ export type Line = {
   joined?: true;
   /** AP-REBUILD-01 C1: the table this line is printed in (the same object for all its lines). */
   table?: LineTable;
+  /** AP-REBUILD-01B: a whole block of the PDF reader (never joined with the next line). */
+  block?: { kind: 'text' | 'bullet' | 'numbered' | 'table'; number: number | null; rows?: string[][]; header?: boolean };
 };
 /** Its first row is the header, unless there is none; an unreliable table has one text per printed row. */
 export type LineTable = Pick<NonNullable<DocumentStructure['tables']>[number], 'rows' | 'header' | 'reliable'>;
@@ -55,21 +58,21 @@ export const VERSUS = /^(.{2,60}?)\s+(?:vs\.?|versus|frente a)\s+(.{2,60})$/i;
 
 const DOT_LEADER = /(?:\.\s?){3,}\s*\d{1,4}$|…+\s*\d{1,4}$|(?:·\s?){3,}\s*\d{1,4}$/;
 const CONTENTS_TITLE = /^(?:table of contents|contents|[ií]ndice|contenidos?|tabla de contenidos?|sumario)$/i;
-const BACK_MATTER_TITLE = /^(?:references|bibliography|works cited|further reading|index|referencias(?: bibliogr[aá]ficas)?|bibliograf[ií]a|[ií]ndice(?: alfab[eé]tico| anal[ií]tico| tem[aá]tico)?)$/i;
+export const BACK_MATTER_TITLE = /^(?:references|bibliography|works cited|further reading|index|referencias(?: bibliogr[aá]ficas)?|bibliograf[ií]a|[ií]ndice(?: alfab[eé]tico| anal[ií]tico| tem[aá]tico)?)$/i;
 /** AP-STUDY-05: resource and reference pages; back matter wherever they follow the first chapter. */
-const RESOURCES_TITLE = /^(?:additional resources|further resources|resources|references|bibliography|recursos adicionales|recursos|referencias|bibliograf[ií]a)$/i;
+export const RESOURCES_TITLE = /^(?:additional resources|further resources|resources|references|bibliography|recursos adicionales|recursos|referencias|bibliograf[ií]a)$/i;
 /** AP-STUDY-05: closing pages ("Thanks…", "Follow us…") and a list of "Person Name : talk title" lines. */
 const THANKS_PAGE = /^¡?\s*(?:thank you|many thanks|thanks(?!\s+to\b)|muchas gracias|gracias(?!\s+a\b))/i;
 const FOLLOW_PAGE = /^¡?\s*(?:follow us|s[ií]guenos)\b/i;
 const PERSON_TALK = /^\p{Lu}[\p{L}'’.-]+(?:\s+\p{Lu}[\p{L}'’.-]+){1,2}\s+:\s+\S/u;
-const PAGE_NUMBER = /^(?:(?:page|p[aá]gina|p[aá]g\.?|p\.|slide(?: number)?|(?:n[uú]mero de )?diapositiva)\s*)?\d{1,4}(?:\s*(?:of|de|\/)\s*\d{1,4})?$|^[ivxlc]{1,6}$|^[-–—]\s*\d{1,4}\s*[-–—]$/i;
+export const PAGE_NUMBER = /^(?:(?:page|p[aá]gina|p[aá]g\.?|p\.|slide(?: number)?|(?:n[uú]mero de )?diapositiva)\s*)?\d{1,4}(?:\s*(?:of|de|\/)\s*\d{1,4})?$|^[ivxlc]{1,6}$|^[-–—]\s*\d{1,4}\s*[-–—]$/i;
 /** A legal notice (AP-STUDY-05: a ® or ™ inside a sentence is not one). */
 const LEGAL = /©|\bcopyright\b|\ball rights reserved\b|\btodos los derechos reservados\b|\bderechos de autor\b|\bISBN\b|\b(?:is|are)\s+(?:a\s+)?(?:registered\s+)?trademarks?\b|\btrademarks?\s+of\b|\bmarcas? registradas?\b|\bdep[oó]sito legal\b/i;
 /** A wrapped line of a paragraph is only dropped when it starts a legal notice. */
-const LEGAL_START = /^(?:©|\(c\)\s|copyright\b|all rights reserved|todos los derechos reservados|isbn\b)/i;
+export const LEGAL_START = /^(?:©|\(c\)\s|copyright\b|all rights reserved|todos los derechos reservados|isbn\b)/i;
 const URL = /\bhttps?:\/\/|\bwww\.[a-z0-9-]+\.[a-z]/i;
 /** A line that is nothing but a web address or an email address. */
-const ONLY_CONTACT = /^(?:(?:https?:\/\/|www\.)\S+|[\w.+-]+@[\w-]+\.[\w.-]+)[.,;]?$/i;
+export const ONLY_CONTACT = /^(?:(?:https?:\/\/|www\.)\S+|[\w.+-]+@[\w-]+\.[\w.-]+)[.,;]?$/i;
 /** A line ending with a word that needs the next line (EN/ES articles, prepositions and conjunctions). */
 const CONNECTOR_END = /(?:^|\s)(?:of|the|and|or|to|in|a|an|for|with|on|at|by|from|as|de|la|el|los|las|y|o|en|con|para|por|del|un|una|al)$/i;
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/;
@@ -95,7 +98,7 @@ const SECOND_PERSON = /\b(?:you|your|yours|you're|tu|tus|t[uú]|usted|ustedes|te
 const MAX_REMOVAL_ENTRIES = 400;
 
 const isEdge = (line: Line) => atPageEdge(line.position, line.total);
-const sample = (text: string) => (text.length > 120 ? `${text.slice(0, 117)}…` : text);
+export const sample = (text: string) => (text.length > 120 ? `${text.slice(0, 117)}…` : text);
 
 function isPhone(text: string): boolean {
   const match = PHONE.exec(text);
@@ -113,11 +116,11 @@ export function lineNoise(text: string): RemovalReason | null {
   return null;
 }
 
-const shortTitle = (text: string, maxWords = 12) =>
+export const shortTitle = (text: string, maxWords = 12) =>
   wordCount(text) <= maxWords && text.length <= maxWords * 10 && !/[.;,:]$/.test(text) && /\p{L}/u.test(text) && !BULLET.test(text) && !VERSUS.test(text);
 
 /** Short Title Case line ("Safety And Emergency Response", "Introduction"): the text-only heading fallback. */
-function titleCase(text: string): boolean {
+export function titleCase(text: string): boolean {
   if (!shortTitle(text) || wordCount(text) > 8 || !/^\p{Lu}/u.test(text) || NUMBERED.test(text)) return false;
   const long = text.split(/\s+/).filter((word) => word.replace(/\P{L}/gu, '').length >= 4);
   if (!long.length) return wordCount(text) <= 2;
@@ -144,7 +147,7 @@ function wraps(previous: string, next: string): boolean {
  * sentence (no full stop, no sentence break inside), not the continuation of the previous line and not continued by
  * the next one.
  */
-function headingAllowed(text: string, previous: string | undefined, next: string | undefined, maxWords = 10): boolean {
+export function headingAllowed(text: string, previous: string | undefined, next: string | undefined, maxWords = 10): boolean {
   // "Issue No. 3: …" is not a sentence break.
   const plain = text.replace(/\b(?:No|Nos|Nr|Vol|Fig|Ch|Sec|Art|N[uú]m|Nro)\.\s*(?=\d)/g, 'No ');
   if (wordCount(text) > maxWords || /[,.]$/.test(text) || CONNECTOR_END.test(text) || /[.!?…]["')\]]?\s+\S/.test(plain)) return false;
@@ -390,9 +393,10 @@ const CHAPTER_LABEL = /^(?:(?:module|m[oó]dulo|chapter|cap[ií]tulo|unit|unidad
  * each other on the page in the same large size, and the first is left open: it ends with a word that needs another one,
  * the next one starts in lowercase or is a lone word, it is only a chapter's label, or it is as long as that size's
  * lines get. A run too long for a title, or lines that fill a page's block of large text, are body text in a large size:
- * none of them is a heading. Returns those lines.
+ * none of them is a heading. Returns those lines. `blocks`: the PDF reader has joined the lines that fill their column
+ * (AP-REBUILD-01B); only a title that is plainly left open goes on.
  */
-function joinWrappedHeadings(lines: Line[], body: number): Set<Line> {
+function joinWrappedHeadings(lines: Line[], body: number, blocks: boolean): Set<Line> {
   const plain = new Set<Line>();
   const large = lines.filter((line) => line.size >= body * 1.12 && !line.table);
   const longest = new Map<number, number>();
@@ -408,8 +412,8 @@ function joinWrappedHeadings(lines: Line[], body: number): Set<Line> {
     const { text } = line;
     if (CHAPTER_LABEL.test(text)) return BULLET.test(next.text) ? null : 'title';
     if ([BULLET, NUMBERED, SUBNUMBERED, MODULE_HEADING].some((pattern) => pattern.test(next.text)) || ENDS_CLAUSE.test(text)) return null;
-    if (OPEN_END.test(text) || /^\p{Ll}/u.test(next.text) || (!/\s/.test(next.text) && wordCount(text) >= 3)) return 'title';
-    if (text.length < 24) return null;
+    if (OPEN_END.test(text) || /^\p{Ll}/u.test(next.text) || (!blocks && !/\s/.test(next.text) && wordCount(text) >= 3)) return 'title';
+    if (blocks || text.length < 24) return null;
     if (text.length >= (longest.get(line.size) ?? 0) * 0.75) return 'title';
     const page = onPage.get(pageKey(line))!;
     return page.count >= 3 && text.length >= page.longest * 0.75 ? 'text' : null;
@@ -445,8 +449,11 @@ function joinWrappedHeadings(lines: Line[], body: number): Set<Line> {
   return plain;
 }
 
-/** Heading levels from DOCX styles, PPTX slide titles, numbering patterns, font sizes and emphasis, or Title Case. */
-export function classifyHeadings(lines: Line[], format: DocumentFormat, structure: DocumentStructure | null): void {
+/**
+ * Heading levels from DOCX styles, PPTX slide titles, numbering patterns, font sizes and emphasis, or Title Case. `known`:
+ * the size and font of running text, from the PDF reader (it measures them by characters, and its lines are whole blocks).
+ */
+export function classifyHeadings(lines: Line[], format: DocumentFormat, structure: DocumentStructure | null, known?: { size: number; font: number }): void {
   if (format === 'docx') {
     const levels = new Map((structure?.headings ?? []).map((entry) => [entry.segmentIndex, entry.level]));
     const distinct = [...new Set(levels.values())].sort((a, b) => a - b);
@@ -474,14 +481,14 @@ export function classifyHeadings(lines: Line[], format: DocumentFormat, structur
     classifyTextOnly(lines);
     return;
   }
-  const body = mostCommon(hinted.map((line) => line.size));
-  const bodyFont = mostCommon(hinted.filter((line) => line.size === body).map((line) => line.font));
-  const plain = joinWrappedHeadings(lines, body);
+  const body = known?.size ?? mostCommon(hinted.map((line) => line.size));
+  const bodyFont = known?.font ?? mostCommon(hinted.filter((line) => line.size === body).map((line) => line.font));
+  const plain = joinWrappedHeadings(lines, body, !!known);
   const previousOf = new Map(lines.map((line, index) => [line, lines[index - 1]] as const));
   /** A lone word under a line left open is the rest of it ("General", "Learning"), not a title. */
   const loose = (line: Line) => {
     const previous = previousOf.get(line);
-    return !/\s/.test(line.text) && previous?.segment === line.segment && previous.size === line.size && !ENDS_CLAUSE.test(previous.text) && wordCount(previous.text) >= 3;
+    return !known && !/\s/.test(line.text) && previous?.segment === line.segment && previous.size === line.size && !ENDS_CLAUSE.test(previous.text) && wordCount(previous.text) >= 3;
   };
   const candidate = (line: Line) =>
     !line.table &&
@@ -516,6 +523,122 @@ export function classifyHeadings(lines: Line[], format: DocumentFormat, structur
   for (const line of lines) if (!line.heading && !line.table && shortTitle(line.text) && !isTitleFragment(line.text) && SUBNUMBERED.test(line.text) && !DOT_LEADER.test(line.text)) line.heading = SUBNUMBERED.exec(line.text)![1] ? 3 : 2;
 }
 
+/**
+ * Pages students never read, by segment index: contents pages, front matter before the first chapter, and back matter.
+ * `contentOf` gives a page's lines without page numbers, running headers and footers.
+ */
+export function pageReasons(
+  segments: DocumentSegment[],
+  lines: Line[],
+  outlineChapterPages: number[],
+  contentOf: (index: number) => Line[],
+): { pageReason: Map<number, RemovalReason>; firstChapter: number | null } {
+  const bySegment = bySegmentOf(lines);
+  const pageReason = new Map<number, RemovalReason>();
+  // Table-of-contents pages.
+  const isToc = (segment: DocumentSegment) => {
+    const own = bySegment.get(segment.index) ?? [];
+    if (!own.length) return false;
+    const leaders = own.filter((line) => DOT_LEADER.test(line.text)).length;
+    const numbered = own.filter((line) => /\s\d{1,4}$/.test(line.text) && wordCount(line.text) <= 14 && !endsSentence(line.text)).length;
+    const titled = own.slice(0, 3).some((line) => CONTENTS_TITLE.test(line.text));
+    return leaders >= 3 || leaders >= own.length * 0.3 || (titled && numbered >= Math.max(2, own.length * 0.3));
+  };
+  for (const segment of segments) if (isToc(segment)) pageReason.set(segment.index, 'toc');
+
+  // The first chapter: the outline's first chapter page, else the first chapter heading outside the contents.
+  let firstChapter: number | null = null;
+  const outlineFirst = outlineChapterPages.length ? Math.min(...outlineChapterPages) : null;
+  if (outlineFirst !== null) firstChapter = segments.find((segment) => (pageOf(segment) ?? 0) >= outlineFirst)?.index ?? null;
+  // AP-STUDY-05: text-only chapter title pages, when found, define where chapter 1 starts.
+  if (firstChapter === null) firstChapter = lines.find((line) => line.chapterPage && !pageReason.has(line.segment.index))?.segment.index ?? null;
+  if (firstChapter === null) {
+    const heading = lines.find((line) => line.heading === 1 && !pageReason.has(line.segment.index) && MODULE_HEADING.test(line.text));
+    firstChapter = heading?.segment.index ?? lines.find((line) => line.heading === 1 && !pageReason.has(line.segment.index))?.segment.index ?? null;
+  }
+  // Front matter: only when the first chapter starts early enough to be a real book opening.
+  if (firstChapter !== null && firstChapter > 0 && firstChapter <= Math.max(12, Math.ceil(segments.length * 0.3))) {
+    for (const segment of segments) if (segment.index < firstChapter && !pageReason.has(segment.index)) pageReason.set(segment.index, 'front_matter');
+  }
+  // Back matter: from a "References" or "Index" page after the middle of the main text, or (AP-STUDY-05) a
+  // "Resources/References/Bibliography" page after the first chapter, to the next chapter heading; and single
+  // closing pages: "Thanks…", "Follow us…", and lists of "Person Name : talk title" lines.
+  let inBack = false;
+  const middle = Math.max(firstChapter ?? 0, Math.floor(segments.length * 0.5));
+  const afterMain = (index: number) => (firstChapter !== null ? index > firstChapter : index >= middle);
+  const bare = (text: string) => text.replace(/[\s:.!]+$/, '');
+  for (const segment of segments) {
+    const own = bySegment.get(segment.index) ?? [];
+    const top = own.slice(0, 3).filter((line) => !PAGE_NUMBER.test(line.text));
+    const content = contentOf(segment.index);
+    const headed = (pattern: RegExp) => [...top, ...content.slice(-2)].some((line) => pattern.test(bare(line.text)));
+    if ((segment.index >= middle && headed(BACK_MATTER_TITLE)) || (afterMain(segment.index) && headed(RESOURCES_TITLE))) inBack = true;
+    else if (inBack && own.some((line) => line.heading === 1 && !BACK_MATTER_TITLE.test(line.text))) inBack = false;
+    const opening = content.slice(0, 2).map((line) => line.text);
+    const talks = content.filter((line) => PERSON_TALK.test(line.text)).length;
+    const short = content.length <= 4;
+    const closing = afterMain(segment.index) && ((short && opening.some((text) => THANKS_PAGE.test(text) || FOLLOW_PAGE.test(text))) || (talks >= 3 && talks >= content.length * 0.6));
+    if ((inBack || closing) && !pageReason.has(segment.index)) pageReason.set(segment.index, 'back_matter');
+  }
+  return { pageReason, firstChapter };
+}
+
+/** A block of the PDF reader longer than one printed line (a legal notice or a web address inside it does not drop it). */
+const MANY_WORDS = 14;
+
+/**
+ * AP-REBUILD-01B: the same result from a PDF the reader structured. Headings, page roles and running headers are decided
+ * there (documents/pdf-structure.ts); pages staff restored come back, and lines with contact details, legal notices or
+ * marketing are dropped here as for every other document.
+ */
+export function cleanExtraction(document: ExtractedDocument, segments: DocumentSegment[], restoredPages: number[]): CleanResult {
+  const restored = new Set(restoredPages);
+  const segmentOf = new Map(segments.map((segment) => [pageOf(segment), segment]));
+  const lines: Line[] = [];
+  const removed: Removal[] = [...document.removed.map((entry) => ({ ...entry, source: { ...entry.source, segmentIndex: segmentOf.get(entry.source.page)?.index ?? 0 } }))];
+  const removedPages = new Set<number>();
+  let linesRemoved = document.removed.reduce((sum, entry) => sum + entry.count, 0);
+  const record = (entry: Removal) => {
+    if (removed.length < MAX_REMOVAL_ENTRIES) removed.push(entry);
+  };
+  for (const page of document.pages) {
+    const segment = segmentOf.get(page.page);
+    if (!segment) continue;
+    const texts = page.blocks.map((block) => cleanInline(block.type === 'table' ? (block.rows ?? []).map((row) => row.join(' | ')).join(' ') : block.text));
+    if (page.role !== 'content' && !restored.has(page.page)) {
+      removedPages.add(segment.index);
+      record({ scope: 'page', reason: page.role, source: sourceOf(segment), sample: sample(texts.slice(0, 3).join(' · ')), count: texts.length });
+      continue;
+    }
+    page.blocks.forEach((block, position) => {
+      const text = texts[position]!;
+      // The name of a picture says nothing without the picture.
+      if (!text || block.type === 'caption') return;
+      const reason = block.type === 'table' ? null : ONLY_CONTACT.test(text) ? 'contact' : wordCount(text) > MANY_WORDS ? (LEGAL_START.test(text) ? 'legal' : null) : lineNoise(text);
+      if (reason) {
+        linesRemoved += 1;
+        record({ scope: 'line', reason, source: sourceOf(segment), sample: sample(text), count: 1 });
+        return;
+      }
+      const base = { text, segment, position, total: page.blocks.length, size: 0, font: -1, heading: block.type === 'heading' ? block.level! : (0 as const) };
+      if (block.type === 'heading') lines.push(base);
+      else if (block.type === 'table') lines.push({ ...base, block: { kind: 'table', number: null, rows: (block.rows ?? []).map((row) => row.map(cleanInline)), header: block.header ?? false } });
+      else if (block.type === 'list_item') lines.push({ ...base, block: { kind: block.ordered && block.number ? 'numbered' : 'bullet', number: block.ordered ? (block.number ?? null) : null } });
+      else lines.push({ ...base, block: { kind: 'text', number: null } });
+    });
+  }
+  return {
+    lines,
+    removed,
+    removedPages,
+    pagesKept: new Set(lines.map((line) => line.segment.index)).size,
+    pagesRemoved: removedPages.size,
+    linesRemoved,
+    language: document.language,
+    firstChapter: null,
+  };
+}
+
 /** Steps B: removes noise and records why. */
 export function cleanDocument(input: StudyPackInput, lines: Line[], outlineChapterPages: number[]): CleanResult {
   const restored = new Set(input.restoredPages);
@@ -535,58 +658,11 @@ export function cleanDocument(input: StudyPackInput, lines: Line[], outlineChapt
   const contentOf = (index: number) => (bySegment.get(index) ?? []).filter((line) => !atPosition(line));
   const removed: Removal[] = [];
   const removedPages = new Set<number>();
-  const pageReason = new Map<number, RemovalReason>();
   const record = (entry: Removal) => {
     if (removed.length < MAX_REMOVAL_ENTRIES) removed.push(entry);
   };
 
-  // Table-of-contents pages.
-  const isToc = (segment: DocumentSegment) => {
-    const own = bySegment.get(segment.index) ?? [];
-    if (!own.length) return false;
-    const leaders = own.filter((line) => DOT_LEADER.test(line.text)).length;
-    const numbered = own.filter((line) => /\s\d{1,4}$/.test(line.text) && wordCount(line.text) <= 14 && !endsSentence(line.text)).length;
-    const titled = own.slice(0, 3).some((line) => CONTENTS_TITLE.test(line.text));
-    return leaders >= 3 || leaders >= own.length * 0.3 || (titled && numbered >= Math.max(2, own.length * 0.3));
-  };
-  if (paged) for (const segment of segments) if (isToc(segment)) pageReason.set(segment.index, 'toc');
-
-  // The first chapter: the outline's first chapter page, else the first chapter heading outside the contents.
-  let firstChapter: number | null = null;
-  if (paged) {
-    const outlineFirst = outlineChapterPages.length ? Math.min(...outlineChapterPages) : null;
-    if (outlineFirst !== null) firstChapter = segments.find((segment) => (pageOf(segment) ?? 0) >= outlineFirst)?.index ?? null;
-    // AP-STUDY-05: text-only chapter title pages, when found, define where chapter 1 starts.
-    if (firstChapter === null) firstChapter = lines.find((line) => line.chapterPage && !pageReason.has(line.segment.index))?.segment.index ?? null;
-    if (firstChapter === null) {
-      const heading = lines.find((line) => line.heading === 1 && !pageReason.has(line.segment.index) && MODULE_HEADING.test(line.text));
-      firstChapter = heading?.segment.index ?? lines.find((line) => line.heading === 1 && !pageReason.has(line.segment.index))?.segment.index ?? null;
-    }
-    // Front matter: only when the first chapter starts early enough to be a real book opening.
-    if (firstChapter !== null && firstChapter > 0 && firstChapter <= Math.max(12, Math.ceil(segments.length * 0.3))) {
-      for (const segment of segments) if (segment.index < firstChapter && !pageReason.has(segment.index)) pageReason.set(segment.index, 'front_matter');
-    }
-    // Back matter: from a "References" or "Index" page after the middle of the main text, or (AP-STUDY-05) a
-    // "Resources/References/Bibliography" page after the first chapter, to the next chapter heading; and single
-    // closing pages: "Thanks…", "Follow us…", and lists of "Person Name : talk title" lines.
-    let inBack = false;
-    const middle = Math.max(firstChapter ?? 0, Math.floor(segments.length * 0.5));
-    const afterMain = (index: number) => (firstChapter !== null ? index > firstChapter : index >= middle);
-    const bare = (text: string) => text.replace(/[\s:.!]+$/, '');
-    for (const segment of segments) {
-      const own = bySegment.get(segment.index) ?? [];
-      const top = own.slice(0, 3).filter((line) => !PAGE_NUMBER.test(line.text));
-      const content = contentOf(segment.index);
-      const headed = (pattern: RegExp) => [...top, ...content.slice(-2)].some((line) => pattern.test(bare(line.text)));
-      if ((segment.index >= middle && headed(BACK_MATTER_TITLE)) || (afterMain(segment.index) && headed(RESOURCES_TITLE))) inBack = true;
-      else if (inBack && own.some((line) => line.heading === 1 && !BACK_MATTER_TITLE.test(line.text))) inBack = false;
-      const opening = content.slice(0, 2).map((line) => line.text);
-      const talks = content.filter((line) => PERSON_TALK.test(line.text)).length;
-      const short = content.length <= 4;
-      const closing = afterMain(segment.index) && ((short && opening.some((text) => THANKS_PAGE.test(text) || FOLLOW_PAGE.test(text))) || (talks >= 3 && talks >= content.length * 0.6));
-      if ((inBack || closing) && !pageReason.has(segment.index)) pageReason.set(segment.index, 'back_matter');
-    }
-  }
+  const { pageReason, firstChapter } = paged ? pageReasons(segments, lines, outlineChapterPages, contentOf) : { pageReason: new Map<number, RemovalReason>(), firstChapter: null };
   for (const segment of segments) {
     const reason = pageReason.get(segment.index);
     const page = pageOf(segment);

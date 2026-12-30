@@ -99,14 +99,18 @@ function readRows(rows: readonly Row[], columns: readonly Span[]): string[][] | 
   return out.length >= MIN_ROWS - 1 && complete >= out.length * 0.7 && complete >= 2 ? out : null;
 }
 
-/** Whether the first row names the columns: printed in another font, or words above figures. */
+/** Whether the first row reads as the names of the columns: words above figures, or a few words in every cell. */
+export function namesColumns(cells: readonly string[][]): boolean {
+  if (cells.length < 2 || cells[0]!.length < 2 || !cells[0]!.every(Boolean) || cells[0]!.slice(1).some(isFigure)) return false;
+  return cells.slice(1).some((row) => row.slice(1).some(isFigure)) || cells[0]!.length >= 3 || cells[0]!.every((cell) => wordsOf(cell) <= 4);
+}
+
+/** Whether the first row names the columns: printed in another font, or by its words. */
 function hasHeader(rows: readonly Row[], cells: readonly string[][]): boolean {
   const [first, ...rest] = rows;
   const other = rest.filter((row) => row.pieces.length > 1);
   if (other.length && first!.pieces.every((piece) => other.every((row) => row.pieces[row.pieces.length - 1]!.font !== piece.font))) return true;
-  const figures = cells.slice(1).some((row) => row.slice(1).some(isFigure));
-  const own = cells[0]!.slice(1).some(isFigure);
-  return cells[0]!.every(Boolean) && !own && (figures || cells[0]!.length >= 3 || cells[0]!.every((cell) => wordsOf(cell) <= 4));
+  return namesColumns(cells);
 }
 
 /** The tables of one page, in the order they are printed. */

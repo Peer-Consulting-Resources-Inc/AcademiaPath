@@ -49,6 +49,7 @@ export const AUDIT_ACTIONS = [
   'course_risk_thresholds.updated',
   'course_template.created',
   'course_template.version_created',
+  'document.read',
   'document.summary_generated',
   'document.upload_abandoned',
   'document.upload_rejected',

@@ -16,6 +16,7 @@ import { publishActivity } from '../content/publish.js';
 import { contentReviewRequired, reviewRequired } from '../content/review-setting.js';
 import { activities, contentReviewSettings, courseDocuments, sections, studyPacks, type StudyPackStatus } from '../db/schema/index.js';
 import { readDocumentConfig } from '../documents/model.js';
+import { findReadings, presentReading } from '../documents/reading.js';
 import { ApiProblem } from '../http/errors.js';
 import type { StudyPack } from '../study-packs/types.js';
 import { WORKING_STATUSES } from '../study-packs/store.js';
@@ -119,6 +120,7 @@ export const contentPublishingRoutes: FastifyPluginAsync = async (app) => {
         : [];
       const working = new Map(revisions.filter((row) => row.status !== 'approved').map((row) => [row.activityId, row]));
       const live = new Map(revisions.filter((row) => row.status === 'approved').map((row) => [row.activityId, row]));
+      const readings = await findReadings(db, rows.map((row) => row.documentId));
       const failureOf = (row: Revision | undefined) => (row?.status === 'failed' && row.failureCode ? { code: row.failureCode, message: row.failureMessage ?? '' } : null);
 
       const mainOf = (row: (typeof rows)[number]) => {
@@ -147,6 +149,7 @@ export const contentPublishingRoutes: FastifyPluginAsync = async (app) => {
           /** A newer revision than the one students see waits to be published. */
           pendingChanges: published && (Boolean(draft && draft.status !== 'failed') || activity.reviewStatus !== 'approved'),
           failure: failureOf(draft),
+          reading: presentReading(readings.get(row.documentId)),
           visibleToStudents: published && activity.isVisible && row.sectionVisible,
           hiddenBecause: published ? (!row.sectionVisible ? ('section_hidden' as const) : !activity.isVisible ? ('document_hidden' as const) : null) : null,
           counts: stats ? { sections: stats.sections, terms: stats.terms, flashcards: stats.flashcards, questions: stats.questions } : null,
@@ -157,15 +160,22 @@ export const contentPublishingRoutes: FastifyPluginAsync = async (app) => {
       return {
         items: [...bySection].flatMap(([sectionId, documents]) => {
           const main = documents.find((row) => row.activity.studyMain);
+          // AP-REBUILD-01B: an upload that takes the module over once it is read; the module keeps its document until then.
+          const incoming = documents.find((row) => {
+            const reading = readings.get(row.documentId);
+            return !row.activity.studyMain && reading?.status === 'reading' && reading.plan.makeMain;
+          });
           // The newest upload that was meant for the module but has no usable study content, while the module kept its document.
           const newest = documents.find((row) => !row.activity.studyMain && failureOf(working.get(row.activity.id)));
-          const refused = newest && main && newest.uploadedAt > main.uploadedAt ? newest : undefined;
+          const refused = newest && main && !incoming && newest.uploadedAt > main.uploadedAt ? newest : undefined;
           if (!main) return [];
+          const upload = (row: (typeof rows)[number]) => ({ activityId: row.activity.id, title: row.activity.title, fileName: row.fileName, uploadedAt: row.uploadedAt, reading: presentReading(readings.get(row.documentId)) });
           return [
             {
               sectionId,
               main: mainOf(main),
-              refusedUpload: refused ? { activityId: refused.activity.id, title: refused.activity.title, fileName: refused.fileName, uploadedAt: refused.uploadedAt, failure: failureOf(working.get(refused.activity.id))! } : null,
+              incomingUpload: incoming ? upload(incoming) : null,
+              refusedUpload: refused ? { ...upload(refused), failure: failureOf(working.get(refused.activity.id))! } : null,
             },
           ];
         }),

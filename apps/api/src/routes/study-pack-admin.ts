@@ -12,11 +12,13 @@ import { readDocumentConfig } from '../documents/model.js';
 import { ApiProblem } from '../http/errors.js';
 import { clientAddress } from '../http/client-address.js';
 import { getAuth } from '../auth/hooks.js';
-import { canInCourse, getCourseAccess } from '../auth/authorization.js';
+import { findReadings, pagesToRead, type Reading } from '../documents/reading.js';
+import { canInCourse, getCourseAccess, type CourseAccess } from '../auth/authorization.js';
 import { BUILD_MARGIN_MS, storedPackBuilder, type PackBuildOptions } from '../study-packs/build-stored.js';
 import { courseTermsFor } from '../study-packs/course-terms.js';
+import { readFirst } from '../study-packs/reading.js';
 import { batchCandidate, CURRENT_GENERATOR_VERSION, isOutdated, overviewStatus, storeMainBuild, type BatchMode, type OverviewStatus } from '../study-packs/main-document.js';
-import { WORKING_STATUSES, type StudyPackRow } from '../study-packs/store.js';
+import { packRevisions, WORKING_STATUSES, type StudyPackRow } from '../study-packs/store.js';
 import { publishPack } from '../content/publish.js';
 import { contentReviewRequired } from '../content/review-setting.js';
 import { courseIdParamsSchema } from './course-schemas.js';
@@ -56,6 +58,7 @@ type MainDocument = {
   section: { id: string; title: string };
   working: RevisionInfo | null;
   live: RevisionInfo | null;
+  reading: Reading | null;
 };
 
 function presentRow(entry: MainDocument) {
@@ -75,13 +78,14 @@ function presentRow(entry: MainDocument) {
     outdated: isOutdated(entry.working, entry.live),
     live: entry.live ? { revision: entry.live.revision, generatorVersion: entry.live.generatorVersion } : null,
     failure: entry.working?.status === 'failed' && entry.working.failureCode ? { code: entry.working.failureCode, message: entry.working.failureMessage ?? '' } : null,
+    reading: entry.reading?.status === 'reading' ? { pagesRead: entry.reading.pagesRead, pageCount: pagesToRead(entry.reading.pageCount) } : null,
     updatedAt: shown ? shown.updatedAt.toISOString() : null,
   };
 }
 
 export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async (app, options) => {
   const { db, config } = app;
-  const buildStored = storedPackBuilder(options, config.documents);
+  const buildStored = storedPackBuilder(options, db, config.documents);
   const adminRead = { preValidation: [app.requireAuth, app.requireAdministrator] };
   const adminWrite = { preValidation: [app.requireAuth, app.requireCsrf, app.requireAdministrator] };
   const perPerson = {
@@ -96,6 +100,12 @@ export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async 
     reply.header('cache-control', 'no-store');
     return payload;
   });
+
+  async function courseAccess(request: FastifyRequest, courseId: string): Promise<CourseAccess> {
+    const access = await getCourseAccess(db, getAuth(request).user, courseId);
+    if (!access) throw new ApiProblem(404, 'NOT_FOUND', 'Course not found.');
+    return access;
+  }
 
   /** Every main study document (optionally of one course, or one document), in course and section order. */
   async function mainDocuments(filter: { courseId?: string; activityId?: string } = {}): Promise<MainDocument[]> {
@@ -140,6 +150,8 @@ export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async 
     const working = new Map<string, RevisionInfo>();
     const live = new Map<string, RevisionInfo>();
     for (const revision of revisions) (revision.status === 'approved' ? live : working).set(revision.activityId, revision);
+    const documentIds = new Map(rows.map((row) => [row.activityId, readDocumentConfig(row.config)?.documentId]));
+    const readings = await findReadings(db, [...documentIds.values()].filter((id): id is string => Boolean(id)));
     return rows.map((row) => ({
       activityId: row.activityId,
       title: row.title,
@@ -148,6 +160,7 @@ export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async 
       section: { id: row.sectionId, title: row.sectionTitle },
       working: working.get(row.activityId) ?? null,
       live: live.get(row.activityId) ?? null,
+      reading: readings.get(documentIds.get(row.activityId) ?? '') ?? null,
     }));
   }
 
@@ -178,8 +191,11 @@ export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async 
     },
   );
 
-  /** Builds one main document's pack outside any transaction, then stores it if it is still wanted. */
-  async function buildOne(request: FastifyRequest, entry: MainDocument, stillWanted: (working: RevisionInfo | null, live: RevisionInfo | null) => boolean, audit: Record<string, unknown>, budgetMs?: number) {
+  /**
+   * Builds one main document's pack outside any transaction, then stores it if it is still wanted. AP-REBUILD-01B: a PDF
+   * the PDF reader has not read yet is read first, in steps: `reading` while there are pages to come.
+   */
+  async function buildOne(request: FastifyRequest, entry: MainDocument, stillWanted: (working: RevisionInfo | null, live: RevisionInfo | null) => boolean, audit: Record<string, unknown>, budgetMs: number): Promise<StudyPackRow | 'reading' | null> {
     const pointer = readDocumentConfig(entry.config);
     const [document] = pointer
       ? await db
@@ -189,7 +205,14 @@ export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async 
       : [];
     if (!document) return null;
     const restoredPages = (entry.working ?? entry.live)?.restoredPages ?? [];
-    const outcome = await buildStored(document, restoredPages, await courseTermsFor(db, entry.course.id, entry.section.id), request.log, budgetMs);
+    const access = await courseAccess(request, entry.course.id);
+    const read = await readFirst(options.reading ?? null, request, access, document, { makeMain: false, publish: 'content', restoredPages }, { again: audit.via === 'retry', budgetMs });
+    if (read) {
+      if (read.status === 'reading') return 'reading';
+      const { working, live } = await packRevisions(db, entry.activityId);
+      return working ?? live;
+    }
+    const outcome = await buildStored(document, { restoredPages, courseTerms: await courseTermsFor(db, entry.course.id, entry.section.id) }, request.log, budgetMs);
     const userId = getAuth(request).user.id;
     return db.transaction(async (tx) => {
       // AP-REBUILD-01: while content review is off, a successful build is published. The document itself is not: one that
@@ -199,7 +222,7 @@ export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async 
     });
   }
 
-  type Processed = { activityId: string; courseId: string; title: string; outcome: 'published' | 'draft' | 'failed' | 'skipped'; revision: number | null; failure: { code: string; message: string } | null };
+  type Processed = { activityId: string; courseId: string; title: string; outcome: 'published' | 'draft' | 'failed' | 'skipped' | 'reading'; revision: number | null; failure: { code: string; message: string } | null };
   /**
    * Builds the first few of `entries`. A request answers within the upload time budget (below the web proxy's timeout):
    * another build starts only while a whole build (its usual time limit) still fits.
@@ -210,15 +233,18 @@ export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async 
     for (const entry of entries) {
       if (processed.length >= STUDY_PACK_BATCH_MAX) break;
       if (processed.length && Date.now() - started + config.documents.studyPackTimeoutMs + BUILD_MARGIN_MS > config.documents.uploadTimeoutMs) break;
-      const row = await buildOne(request, entry, stillWanted, audit, config.documents.uploadTimeoutMs - BUILD_MARGIN_MS - (Date.now() - started));
+      const result = await buildOne(request, entry, stillWanted, audit, config.documents.uploadTimeoutMs - BUILD_MARGIN_MS - (Date.now() - started));
+      const row = result === 'reading' ? null : result;
       processed.push({
         activityId: entry.activityId,
         courseId: entry.course.id,
         title: entry.title,
-        outcome: row ? (row.status === 'failed' ? 'failed' : row.status === 'approved' ? 'published' : 'draft') : 'skipped',
+        outcome: result === 'reading' ? result : row ? (row.status === 'failed' ? 'failed' : row.status === 'approved' ? 'published' : 'draft') : 'skipped',
         revision: row?.revision ?? null,
         failure: row?.failureCode ? { code: row.failureCode, message: row.failureMessage ?? '' } : null,
       });
+      // The next request goes on with it.
+      if (result === 'reading') break;
     }
     return processed;
   }
@@ -246,16 +272,17 @@ export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async 
       schema: { params: courseIdParamsSchema, body: studyPackCourseRebuildSchema, response: { 200: studyPackCourseRebuildResultSchema } },
     },
     async (request) => {
-      const access = await getCourseAccess(db, getAuth(request).user, request.params.id);
-      if (!access) throw new ApiProblem(404, 'NOT_FOUND', 'Course not found.');
+      const access = await courseAccess(request, request.params.id);
       if (!canInCourse(access, 'content.edit')) throw new ApiProblem(403, 'FORBIDDEN', 'You do not have permission to perform this action.');
       const all = await mainDocuments({ courseId: access.course.id });
       const after = request.body?.after;
       const from = after ? all.findIndex((entry) => entry.activityId === after) + 1 : 0;
       if (after && !from) throw new ApiProblem(404, 'NOT_FOUND', 'Main study document not found.');
       const processed = await buildSome(request, all.slice(from), (working) => working?.status !== 'submitted', { via: 'course' });
-      const remaining = all.length - from - processed.length;
-      return { processed, total: all.length, remaining, next: remaining ? processed.at(-1)!.activityId : null };
+      // AP-REBUILD-01B: a PDF that is still being read is not done: the next request goes on with it.
+      const done = processed.filter((entry) => entry.outcome !== 'reading').length;
+      const remaining = all.length - from - done;
+      return { processed, total: all.length, remaining, next: remaining ? (done ? all[from + done - 1]!.activityId : (after ?? null)) : null };
     },
   );
 
@@ -267,7 +294,7 @@ export const studyPackAdminRoutes: FastifyPluginAsync<PackBuildOptions> = async 
       if (!entry) throw new ApiProblem(404, 'NOT_FOUND', 'Main study document not found.');
       const waiting = () => new ApiProblem(409, 'INVALID_REVIEW_STATE', 'A study pack waiting for review cannot be rebuilt. Approve or return it first.');
       if (entry.working?.status === 'submitted') throw waiting();
-      const row = await buildOne(request, entry, (working) => working?.status !== 'submitted', { via: 'retry' });
+      const row = await buildOne(request, entry, (working) => working?.status !== 'submitted', { via: 'retry' }, config.documents.uploadTimeoutMs - BUILD_MARGIN_MS);
       if (!row) {
         const [now] = await mainDocuments({ activityId: entry.activityId });
         if (!now) throw new ApiProblem(404, 'NOT_FOUND', 'Main study document not found.');

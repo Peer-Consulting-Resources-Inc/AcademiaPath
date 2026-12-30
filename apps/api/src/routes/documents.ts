@@ -5,10 +5,9 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
-import { publishActivity } from '../content/publish.js';
 import { assertNotUnderReview, contentReviewRequired } from '../content/review-setting.js';
 import type { Database } from '../db/client.js';
-import { activities, courseDocuments, documentSummaries, sections, studyPacks } from '../db/schema/index.js';
+import { activities, courseDocuments, documentSummaries, sections, studyPacks, type ReadingPlan } from '../db/schema/index.js';
 import { ExtractionAborted, extractInWorker } from '../documents/extraction.js';
 import {
   DOCUMENT_MEDIA_TYPES,
@@ -21,19 +20,21 @@ import { buildStudyBrief } from '../documents/brief.js';
 import { readDocumentConfig, type DocumentConfig } from '../documents/model.js';
 import { acceptsUploads } from '../documents/readiness.js';
 import { decideScan, scanWithin, type MalwareScanner } from '../documents/scanner.js';
+import { findReading, presentReading, withText, type Reading } from '../documents/reading.js';
 import type { DocumentStorage } from '../documents/storage.js';
 import { errorCode, readStoredDocument, sha256, storageUnavailable } from '../documents/stored-file.js';
 import { openStorageJournal, StorageJournalError } from '../documents/storage-journal.js';
 import { UploadBudget } from '../documents/upload-budget.js';
-import { buildInWorker, studyPackInput } from '../study-packs/build.js';
+import { buildFrom, buildInWorker } from '../study-packs/build.js';
 import { courseTermsFor } from '../study-packs/course-terms.js';
+import { publishUnlessBlocked, readUpload, startReading, storeFinishedReading, type ReadingDeps, type UploadReading } from '../study-packs/reading.js';
 import { buildAudit, insertRevision, packRevisions } from '../study-packs/store.js';
 import type { DocumentSummaryProvider } from '../documents/summary.js';
 import { ApiProblem } from '../http/errors.js';
 import { readUploadedFile } from '../http/uploads.js';
 import { registerSyllabusRoutes } from './syllabus.js';
 import { courseActivityParamsSchema, courseSectionParamsSchema } from './activity-schemas.js';
-import { findActivity, type ContentTransaction } from './activities.js';
+import { findActivity } from './activities.js';
 import { documentDetailSchema, studyBriefSchema } from './document-schemas.js';
 
 type SectionParams = { id: string; sectionId: string };
@@ -50,6 +51,8 @@ export type DocumentRouteOptions = {
   extract?: typeof extractInWorker;
   /** AP-STUDY-01 study pack build (default: the isolated worker). Tests wrap it to control its outcome and timing. */
   buildPack?: typeof buildInWorker;
+  /** AP-REBUILD-01B: how a module's PDF is read. Without it, PDFs keep the plain text extraction. */
+  reading?: ReadingDeps | null;
 };
 
 /** AP-STUDY-01: time kept free after the study pack build, before storing starts (on top of the upload's reserve). */
@@ -57,7 +60,7 @@ const STUDY_PACK_MARGIN_MS = 1500;
 
 /** A repeated upload matched a document committed meanwhile (inside the upload's transaction). */
 class UploadReplay extends Error {
-  constructor(readonly found: { activity: typeof activities.$inferSelect; document: DocumentRow; summary: SummaryRow | null }) {
+  constructor(readonly found: { activity: typeof activities.$inferSelect; document: DocumentRow; summary: SummaryRow | null; reading: Reading | null }) {
     super('The same upload was committed meanwhile');
   }
 }
@@ -87,12 +90,14 @@ function toDetail(
   summary: SummaryRow | null,
   liveSummary: SummaryRow | null,
   studyPack: { revision: number } | null = null,
+  reading: Reading | null = null,
 ) {
   return {
     activityId: activity.id,
     courseId,
     mainStudyDocument: activity.studyMain,
     studyPack,
+    reading: presentReading(reading),
     document: {
       id: document.id,
       fileName: document.fileName,
@@ -146,7 +151,7 @@ function titleFrom(field: unknown, fileName: string): string {
  * upload asks for it (`publish=true`). A file no study content can be built from never replaces what students have: it is
  * kept as a draft next to the module's current main document, with the reason.
  */
-export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (app, { storage, scanner, provider, extract = extractInWorker, buildPack = buildInWorker }) => {
+export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (app, { storage, scanner, provider, extract = extractInWorker, buildPack = buildInWorker, reading: reader = null }) => {
   const { db, config } = app;
   const authenticated = { preValidation: [app.requireAuth] };
   // Guards run before the body is read, so unauthenticated or forged uploads are rejected first.
@@ -219,7 +224,12 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
     if (!match) return null;
     const pointer = readDocumentConfig(match.activity.config);
     if (!pointer || pointer.documentId !== match.document.id) return null;
-    return { activity: match.activity, document: match.document, summary: await loadSummary(executor, match.document.id, pointer.summaryId) };
+    return {
+      activity: match.activity,
+      document: await withText(executor, match.document),
+      summary: await loadSummary(executor, match.document.id, pointer.summaryId),
+      reading: await findReading(executor, match.document.id),
+    };
   }
 
   /**
@@ -258,17 +268,6 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
     return Boolean(working?.pack ?? live);
   }
 
-  /** AP-REBUILD-01: publishes what was just uploaded; with a blocking quality finding it stays a draft, never a failed upload. */
-  async function publishUnlessBlocked(tx: ContentTransaction, request: FastifyRequest, access: CourseAccess, activity: typeof activities.$inferSelect): Promise<boolean> {
-    try {
-      await publishActivity(tx, request, access, activity, app.now());
-      return true;
-    } catch (error) {
-      if (!(error instanceof ApiProblem && error.code === 'QUALITY_CHECK_BLOCKED')) throw error;
-      return false;
-    }
-  }
-
   /**
    * The version a caller may read. Staff get the working copy (plus the approved summary as
    * `liveSummary`); students get only the approved copy of approved, visible documents (else 404).
@@ -276,7 +275,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
   async function readableDocument(request: FastifyRequest, params: ActivityParams) {
     const { access, activity, staffView, pointer } = await readablePointer(request, params);
     const live = staffView ? readDocumentConfig(activity.approvedConfig) : null;
-    const document = await loadDocument(db, activity.id, pointer.documentId);
+    const document = await withText(db, await loadDocument(db, activity.id, pointer.documentId));
     const summary = await loadSummary(db, document.id, pointer.summaryId);
     const liveSummary = live ? await loadSummary(db, live.documentId, live.summaryId) : null;
     return { access, activity, document, summary, liveSummary };
@@ -351,7 +350,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
           before: null,
           after: { courseId: access.course.id, sectionId: section.id, activityId: found.activity.id, fileName, byteSize: bytes.length, sha256: digest, stage },
         });
-        return reply.code(200).send(toDetail(access.course.id, found.activity, found.document, found.summary, null));
+        return reply.code(200).send(toDetail(access.course.id, found.activity, found.document, found.summary, null, null, found.reading));
       };
       /** Before storing: a client that went away, or an exhausted budget, ends the upload with nothing stored. */
       const checkpoint = async (stage: string) => {
@@ -417,19 +416,30 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
       // An extraction cut short by the budget is reported as the budget's timeout, not as a problem with the file.
       await checkpoint('extraction');
       if (!extraction.ok) throw await reject(extraction.code, extraction.message, bytes.length);
-      const summary = await provider.summarize({ segments: extraction.segments, revision: 1 });
       // AP-STUDY-07A: only a section's main study document gets a study pack. Without the field, the upload becomes the
       // main document when its section has none (checked again under the section lock before storing).
       const [existingMain] = requestedMain === undefined ? await db.select({ id: activities.id }).from(activities).where(and(eq(activities.sectionId, section.id), eq(activities.studyMain, true))).limit(1) : [];
       const likelyMain = requestedMain ?? !existingMain;
       // AP-STUDY-01: the study pack (a draft for staff review), built in a worker within what the budget leaves before
       // storing. It never fails the upload: a build that fails or runs out of time is stored as a failed revision.
+      // AP-REBUILD-01B: a PDF is read by the PDF reader first. One that needs more time than the upload has is stored
+      // with the pages read so far, and the next requests of the page go on with it (`POST …/document/reading`).
       let pack: Awaited<ReturnType<typeof buildPack>> | null = null;
+      let reading: UploadReading | null = null;
       if (likelyMain) {
-        const packTimeout = Math.min(config.documents.studyPackTimeoutMs, budget.stageTimeout(config.documents.studyPackTimeoutMs) - STUDY_PACK_MARGIN_MS);
-        const packInput = studyPackInput({ fileName, format: extraction.format, segments: extraction.segments, structure: extraction.structure ?? null, sha256: digest }, [], await courseTermsFor(db, access.course.id, section.id));
-        pack = await buildPack(packInput, packTimeout, budget.signal);
+        if (reader && extraction.format === 'pdf') reading = await readUpload(reader, bytes, extraction.structure?.outline ?? [], budget.processingDeadline, budget.signal);
+        if (!reading || reading.read) {
+          const packTimeout = Math.min(config.documents.studyPackTimeoutMs, budget.stageTimeout(config.documents.studyPackTimeoutMs) - STUDY_PACK_MARGIN_MS);
+          const stored = { fileName, format: extraction.format, segments: extraction.segments, structure: extraction.structure ?? null, sha256: digest };
+          pack = await buildFrom(buildPack, stored, reading?.read ?? null, { restoredPages: [], courseTerms: await courseTermsFor(db, access.course.id, section.id) }, packTimeout, budget.signal);
+          if (reading?.pages.length && !pack.ok && pack.code === 'timeout') {
+            pack = null;
+            reading.read = null;
+          }
+        }
       }
+      const readSegments = reading?.read?.segments ?? [];
+      const summary = await provider.summarize({ segments: readSegments.length ? readSegments : extraction.segments, revision: 1 });
 
       // The point of no return: storing starts only now, and then completes even if the client disconnects.
       await checkpoint('before_storage');
@@ -501,7 +511,8 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
           const direct = !(await contentReviewRequired(tx));
           // AP-REBUILD-01: a file without usable study content never takes the place of one that has it.
           const keepsCurrent = direct && currentMain && !pack?.ok ? await hasStudyContent(tx, currentMain.id) : false;
-          const studyMain = (requestedMain ?? !currentMain) && !keepsCurrent;
+          const wantsMain = requestedMain ?? !currentMain;
+          const studyMain = wantsMain && !keepsCurrent;
           if (studyMain && currentMain) await tx.update(activities).set({ studyMain: false }).where(eq(activities.id, currentMain.id));
           const [activity] = await tx
             .insert(activities)
@@ -541,7 +552,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
               strategy: summary.strategy,
               status: summary.status,
               points: summary.points,
-              sourceCharacterCount: extraction.characterCount,
+              sourceCharacterCount: readSegments.length ? readSegments.reduce((sum, segment) => sum + segment.text.length, 0) : extraction.characterCount,
               createdByUserId: user.id,
             })
             .returning();
@@ -589,6 +600,11 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
             before: null,
             after: { activityId: activity.id, summaryId, revision: 1, provider: provider.id, status: summary.status, pointCount: summary.points.length },
           });
+          if (reader && document.format === 'pdf' && wantsMain) {
+            const plan: ReadingPlan = { makeMain: true, publish: requestedPublish === false ? 'none' : 'document', restoredPages: [] };
+            if (reading?.read && pack) await storeFinishedReading(tx, request, { activityId: activity.id, documentId, read: reading.read, plan, now: app.now() });
+            else await startReading(tx, { documentId, plan, userId: user.id, now: app.now(), ...(reading ? { pages: reading.pages, pageCount: reading.pageCount } : {}) });
+          }
           // Materials get no study pack (a pack built for a default that changed meanwhile is dropped); a file that could
           // not become the main document keeps its failure, so staff see why.
           if (pack && (studyMain || (keepsCurrent && requestedMain && !pack.ok))) {
@@ -596,8 +612,8 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
             await recordAudit(tx, request, { action: 'study_pack.built', entityType: 'activity', entityId: activity.id, before: null, after: buildAudit(packRow) });
           }
           const publish = direct && (studyMain ? pack?.ok === true && requestedPublish !== false : requestedPublish === true && !(keepsCurrent && requestedMain));
-          const published = publish && (await publishUnlessBlocked(tx, request, access, activity));
-          return toDetail(access.course.id, activity, document, summaryRow, published ? summaryRow : null, studyMain ? await livePackRevision(tx, activity.id) : null);
+          const published = publish && (await publishUnlessBlocked(tx, request, access, activity, app.now()));
+          return toDetail(access.course.id, activity, await withText(tx, document), summaryRow, published ? summaryRow : null, studyMain ? await livePackRevision(tx, activity.id) : null, await findReading(tx, documentId));
         });
         if (budget.clientGone) {
           request.log.warn({ courseId: access.course.id, sectionId: section.id, documentId: detail.document.id }, 'Upload stored, but the client disconnected before the response: a retry of the same file returns this document');
@@ -617,11 +633,11 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
     async (request) => {
       const { access, activity, document, summary, liveSummary } = await readableDocument(request, request.params);
       const studyPack = await livePackRevision(db, activity.id);
-      const detail = toDetail(access.course.id, activity, document, summary, liveSummary, studyPack);
+      const detail = toDetail(access.course.id, activity, document, summary, liveSummary, studyPack, await findReading(db, document.id));
       // AP-STUDY-07A: students never receive the extracted text or the old summary on the document page: they open or
       // download the original file, and read a main document's approved study pack in the reader. Staff still get both
       // (to check the pack against the source text).
-      if (!canInCourse(access, 'content.viewUnapproved')) return { ...detail, document: { ...detail.document, segments: [] }, summary: null, liveSummary: null };
+      if (!canInCourse(access, 'content.viewUnapproved')) return { ...detail, reading: null, document: { ...detail.document, segments: [] }, summary: null, liveSummary: null };
       return detail;
     },
   );
@@ -639,7 +655,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
         await assertNotUnderReview(tx, current, 'Content that is waiting for review cannot be changed.');
         const working = readDocumentConfig(current.config);
         if (!working) throw notFound('Document');
-        const document = await loadDocument(tx, current.id, working.documentId);
+        const document = await withText(tx, await loadDocument(tx, current.id, working.documentId));
         const [{ last } = { last: null }] = await tx
           .select({ last: max(documentSummaries.revision) })
           .from(documentSummaries)
@@ -684,7 +700,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
         });
         const live = readDocumentConfig(updated.approvedConfig);
         const liveSummary = live ? await loadSummary(tx, live.documentId, live.summaryId) : null;
-        return toDetail(access.course.id, updated, document, summaryRow, liveSummary, await livePackRevision(tx, updated.id));
+        return toDetail(access.course.id, updated, document, summaryRow, liveSummary, await livePackRevision(tx, updated.id), await findReading(tx, document.id));
       });
       return reply.code(201).send(detail);
     },
@@ -699,7 +715,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
     { ...authenticated, schema: { params: courseActivityParamsSchema, response: { 200: studyBriefSchema } } },
     async (request) => {
       const { access, activity, staffView, pointer } = await readablePointer(request, request.params);
-      const [document] = await db
+      const [stored] = await db
         .select({
           id: courseDocuments.id,
           fileName: courseDocuments.fileName,
@@ -712,7 +728,8 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
         })
         .from(courseDocuments)
         .where(and(eq(courseDocuments.id, pointer.documentId), eq(courseDocuments.activityId, activity.id)));
-      if (!document) throw notFound('Document');
+      if (!stored) throw notFound('Document');
+      const document = await withText(db, stored);
       // Students see the approved title; staff the working copy's, matching the document they read.
       const title = (staffView ? activity.title : activity.approvedTitle) ?? activity.title;
       const brief = buildStudyBrief({
@@ -747,9 +764,7 @@ export const documentRoutes: FastifyPluginAsync<DocumentRouteOptions> = async (a
     async (request, reply) => {
       // Access is decided first (unchanged); storage is only touched for callers who may read this document.
       const { access, activity, document } = await readableDocument(request, request.params);
-      // Diagnostics name the records only: never the storage key, a path or the file's contents.
-      const where = { courseId: access.course.id, activityId: activity.id, documentId: document.id };
-      const bytes = await readStoredDocument(storage, document, request.log, where);
+      const bytes = await readStoredDocument(storage, document, request.log, { courseId: access.course.id, activityId: activity.id, documentId: document.id });
       return reply
         .header('content-type', DOCUMENT_MEDIA_TYPES[document.format])
         .header('content-disposition', contentDisposition(document.fileName))

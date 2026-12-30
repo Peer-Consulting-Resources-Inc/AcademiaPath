@@ -49,7 +49,7 @@ describe('AP-MEET-06 upgrade from 0059 (PostgreSQL)', { skip: testServerUrl ? fa
   });
 
   it('adds the defaults and changes nothing else', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 63);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 64);
     assert.deepEqual(await existing(), earlier);
     assert.deepEqual(await meetingOptions(database.db), { lobbyBypass: 'everyone', presenters: 'organizer', recordAutomatically: true });
   });
