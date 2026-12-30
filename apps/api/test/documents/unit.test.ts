@@ -94,7 +94,7 @@ describe('text extraction (PDF, DOCX, PPTX)', () => {
     assert.ok(scanned.ok);
     assert.equal(scanned.status, 'no_text');
     assert.deepEqual(scanned.segments, []);
-    assert.match(scanned.detail ?? '', /OCR is not available/);
+    assert.match(scanned.detail ?? '', /scanned pages or images\. Scanned pages are read when the PDF is the module's main study document/);
     const partial = await extractDocument(makePdf([[SVS[0]!], []]), 'pdf');
     assert.ok(partial.ok);
     assert.equal(partial.status, 'extracted');

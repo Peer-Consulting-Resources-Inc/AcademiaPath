@@ -74,6 +74,7 @@ import type {
   CourseUpdate,
   CsrfTokenResponse,
   DocumentDetail,
+  DocumentReading,
   DocumentStudyBrief,
   Enrollment,
   EnrollmentCreate,
@@ -876,6 +877,8 @@ export const api = {
   /** AP-STUDY-07A: make a document its section's main study document (the one with a study pack). */
   setMainStudyDocument: (courseId: string, activityId: string, csrfToken: string) =>
     apiRequest<StudyPackStaffView>('POST', `${activity(courseId, activityId)}/document/main`, { csrfToken }),
+  /** AP-REBUILD-01B: reads the next pages of a module PDF; repeated until the reading is finished. */
+  readDocumentPages: (courseId: string, activityId: string, csrfToken: string) => apiRequest<DocumentReading>('POST', `${activity(courseId, activityId)}/document/reading`, { csrfToken }),
   /** AP-STUDY-07A Administration › Study packs (administrators only). */
   listStudyPackOverview: (filters: { status?: StudyPackOverviewStatus; courseId?: string; page?: number; pageSize?: number }) => {
     const query = new URLSearchParams();

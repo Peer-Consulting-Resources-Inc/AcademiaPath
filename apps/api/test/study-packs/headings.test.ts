@@ -3,13 +3,12 @@
  * chapter labels and words that lost a letter. Made-up PDFs only.
  */
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
-import { extractDocument } from '../../src/documents/extract.js';
+import { it } from 'node:test';
 import { isTitleFragment } from '../../src/study-packs/clean.js';
-import { buildStudyPack } from '../../src/study-packs/generator.js';
 import { repairLigatures } from '../../src/study-packs/ligatures.js';
 import { isLabelOnly } from '../../src/study-packs/structure.js';
 import type { StudyPack } from '../../src/study-packs/types.js';
+import { describeBothPaths, type BuildPack } from '../helpers/pdf-reader.js';
 import { makeStructuredPdf, type OutlineEntry, type StyledLine } from '../helpers/study-pack-fixtures.js';
 
 const H1 = (text: string): StyledLine => ({ text, size: 28, bold: true });
@@ -21,15 +20,13 @@ const BODY = [
   'Clear routines reduce the chance that a light goes dark during the busiest hours of coastal traffic.',
 ];
 
-async function packOf(pages: StyledLine[][], outline?: OutlineEntry[]): Promise<StudyPack> {
-  const extracted = await extractDocument(makeStructuredPdf(pages, outline ? { outline } : {}), 'pdf');
-  assert.ok(extracted.ok);
-  return buildStudyPack({ title: 'module-file', segments: extracted.segments, format: 'pdf', structure: extracted.structure ?? null, restoredPages: [], seed: 'headings' }).pack;
-}
+const packsWith = (build: BuildPack) => (pages: StyledLine[][], outline?: OutlineEntry[]) => build(makeStructuredPdf(pages, outline ? { outline } : {}), 'headings');
 const titles = (pack: StudyPack) => pack.modules.flatMap((module) => [module.title, ...module.sections.map((section) => section.title)]);
 const textOf = (pack: StudyPack) => JSON.stringify(pack.modules.map((module) => module.sections.map((section) => section.cards)));
 
-describe('AP-REBUILD-01 C1: headings wrapped over several lines', () => {
+describeBothPaths('AP-REBUILD-01 C1: headings wrapped over several lines', (build) => {
+  const packOf = packsWith(build);
+
   it('joins them into one title, on chapter pages and on slides', async () => {
     const pack = await packOf([
       [H1('1. Discover the Fundamentals of'), H1('Harbour Lighting')],
@@ -83,7 +80,9 @@ describe('AP-REBUILD-01 C1: headings wrapped over several lines', () => {
   });
 });
 
-describe('AP-REBUILD-01 C1: chapter labels', () => {
+describeBothPaths('AP-REBUILD-01 C1: chapter labels', (build) => {
+  const packOf = packsWith(build);
+
   it('drops a section that only holds a chapter number or a piece of a heading', async () => {
     const pack = await packOf([
       [H2('Harbour Lighting'), ...BODY],
@@ -112,7 +111,9 @@ describe('AP-REBUILD-01 C1: chapter labels', () => {
   });
 });
 
-describe('AP-REBUILD-01 C1: lost ligatures', () => {
+describeBothPaths('AP-REBUILD-01 C1: lost ligatures', (build) => {
+  const packOf = packsWith(build);
+
   it('repairs what is certain and nothing else', () => {
     assert.equal(repairLigatures('The Oficer is eficient in trafic control.', 'en'), 'The Officer is efficient in traffic control.');
     assert.equal(repairLigatures('ARTIFCIAL arti cial classi cation, defne, workfow', 'en'), 'ARTIFICIAL artificial classification, define, workflow');

@@ -19,7 +19,7 @@ export type ExtractionFailure = { ok: false; code: RejectionCode; message: strin
 export type ExtractionOutcome = ExtractionSuccess | ExtractionFailure;
 
 const NO_TEXT_DETAIL: Record<DocumentFormat, string> = {
-  pdf: 'No selectable text was found. The PDF may contain only scanned pages or images; OCR is not available, so no text was extracted.',
+  pdf: 'No selectable text was found. The PDF may contain only scanned pages or images. Scanned pages are read when the PDF is the module\'s main study document.',
   docx: 'The document contains no text paragraphs (images and embedded objects are not extracted).',
   pptx: 'The slides contain no text (images, charts and embedded objects are not extracted).',
 };

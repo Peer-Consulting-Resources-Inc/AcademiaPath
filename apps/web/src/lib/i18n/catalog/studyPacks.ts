@@ -12,11 +12,13 @@ const en = {
   build: 'Build study pack',
   failedTitle: 'Study pack could not be built',
   failureReasons: {
-    no_text: 'The document has no selectable text (scanned pages cannot be read).',
+    no_text: 'The document has no text that can be read.',
     no_content: 'Nothing readable was left after removing headers, contents pages and other noise.',
     too_large: 'The study pack would be larger than 2 MB.',
     timeout: 'Building took too long. Retry, or try again when the server is less busy.',
     error: 'Something went wrong while building it.',
+    not_usable: 'The file could not be read well enough.',
+    reading_failed: 'The file could not be read to the end.',
   },
   retry: 'Retry',
   working: (revision: number) => `Revision ${revision}`,
@@ -82,7 +84,7 @@ const en = {
   sourceText: {
     show: 'Check against the source text',
     intro: 'The text extracted from the document, to check the study pack against. Students do not see it.',
-    empty: 'No text could be extracted from this file. OCR for scanned pages is not available.',
+    empty: 'No text could be read in this file.',
   },
   /** AP-STUDY-07A Administration › Study packs. */
   admin: {
@@ -132,6 +134,7 @@ const en = {
     finished: (published: number, drafts: number, failed: number) =>
       ['Finished', published ? `${published} published` : '', drafts ? `${drafts} waiting for review` : '', failed ? `${failed} could not be built` : ''].filter(Boolean).join(' · '),
     nothing: 'There is nothing to rebuild.',
+    reading: (title: string) => `Reading “${title}”. Long and scanned PDFs take a few minutes.`,
     failedItem: (title: string) => `${title}: open the module to see why.`,
   },
   quality: {
@@ -465,11 +468,13 @@ const es: StudyPackMessages = {
   build: 'Crear paquete de estudio',
   failedTitle: 'No se pudo crear el paquete de estudio',
   failureReasons: {
-    no_text: 'El documento no tiene texto seleccionable (las páginas escaneadas no se pueden leer).',
+    no_text: 'El documento no tiene texto que se pueda leer.',
     no_content: 'No quedó contenido legible después de quitar encabezados, índices y otros elementos.',
     too_large: 'El paquete de estudio superaría los 2 MB.',
     timeout: 'La creación tardó demasiado. Reintenta, o vuelve a intentarlo cuando el servidor esté menos ocupado.',
     error: 'Algo salió mal al crearlo.',
+    not_usable: 'El archivo no se pudo leer lo bastante bien.',
+    reading_failed: 'El archivo no se pudo leer hasta el final.',
   },
   retry: 'Reintentar',
   working: (revision: number) => `Revisión ${revision}`,
@@ -531,7 +536,7 @@ const es: StudyPackMessages = {
   sourceText: {
     show: 'Contrastar con el texto original',
     intro: 'El texto extraído del documento, para contrastar el paquete de estudio. Los estudiantes no lo ven.',
-    empty: 'No se pudo extraer texto de este archivo. No hay OCR para páginas escaneadas.',
+    empty: 'No se pudo leer texto en este archivo.',
   },
   admin: {
     heading: 'Paquetes de estudio',
@@ -579,6 +584,7 @@ const es: StudyPackMessages = {
     finished: (published: number, drafts: number, failed: number) =>
       ['Terminado', published ? `${published} publicados` : '', drafts ? `${drafts} esperan revisión` : '', failed ? `${failed} no se pudieron crear` : ''].filter(Boolean).join(' · '),
     nothing: 'No hay nada que volver a crear.',
+    reading: (title: string) => `Leyendo «${title}». Los PDF largos o escaneados tardan unos minutos.`,
     failedItem: (title: string) => `${title}: abre el módulo para ver el motivo.`,
   },
   quality: {

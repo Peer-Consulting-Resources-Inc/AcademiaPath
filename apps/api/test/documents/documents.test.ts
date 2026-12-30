@@ -305,7 +305,7 @@ describe('course documents and mock summaries (PostgreSQL)', { skip: testServerU
   it('documents without selectable text are stored honestly as no_text with an insufficient-text summary', async () => {
     const detail = expectStatus(await upload('instructor', ids.courseA!, ids.introA!, { filename: 'scan.pdf', data: makePdf([[], []]) }), 201);
     assert.equal(detail.document.extraction.status, 'no_text');
-    assert.match(detail.document.extraction.detail, /OCR is not available/);
+    assert.match(detail.document.extraction.detail, /Scanned pages are read when the PDF is the module's main study document/);
     assert.deepEqual(detail.document.segments, []);
     assert.equal(detail.summary.status, 'insufficient_text');
     assert.deepEqual(detail.summary.points, []);
@@ -468,7 +468,8 @@ describe('course documents and mock summaries (PostgreSQL)', { skip: testServerU
   it('18. enrolled students read approved documents and download the original; no review data', async () => {
     assert.deepEqual(await listTitles('student', ids.courseA!, ids.introA!), ['Sistema de valor del servicio']);
     const detail = expectStatus(await call('student', 'GET', docUrl(ids.courseA!, ids.pdf!)), 200);
-    assert.deepEqual(Object.keys(detail).sort(), ['activityId', 'courseId', 'document', 'liveSummary', 'mainStudyDocument', 'studyPack', 'summary']);
+    assert.deepEqual(Object.keys(detail).sort(), ['activityId', 'courseId', 'document', 'liveSummary', 'mainStudyDocument', 'reading', 'studyPack', 'summary']);
+    assert.equal(detail.reading, null);
     // AP-STUDY-07A: students never receive the extracted text or the summary on the document page (with or without a
     // study pack); they open or download the original file.
     assert.equal(detail.studyPack, null);

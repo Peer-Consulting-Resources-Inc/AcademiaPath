@@ -5,6 +5,8 @@ import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { lessonHref } from '@/components/content/contentDisplay';
 import { useContentReview } from '@/components/content/useContentReview';
 import { ACCEPTED_DOCUMENTS, DOCUMENT_ACCEPT } from '@/components/documents/documentDisplay';
+import { ReadingProgress, ReadingQuality, WorkBar } from '@/components/documents/DocumentReading';
+import { useDocumentReading } from '@/components/documents/useDocumentReading';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useLocalizedState } from '@/components/i18n/useLocalizedState';
 import { useCsrfAction } from '@/components/session/useCsrfAction';
@@ -28,6 +30,8 @@ const TONES: Record<ModuleDocument['state'], BadgeTone> = { published: 'success'
  * AP-REBUILD-01: a module's one PDF, on the module's card. Editors choose or drop the file here; the page shows the upload,
  * then waits while the API reads it and builds the study content, then says whether students see it. A new file replaces
  * the module's PDF after a confirmation; the API keeps the current one when nothing can be built from the new file.
+ * AP-REBUILD-01B: a long or scanned PDF is read a few pages per request while this page is open, and staff see how well
+ * the file could be read.
  */
 export function ModuleDocumentPanel({
   courseId,
@@ -59,6 +63,10 @@ export function ModuleDocumentPanel({
   const { run, pending, result, clearResult } = useCsrfAction();
   const busy = pending || step.kind === 'sending';
   const main = item?.main ?? null;
+  // One reading at a time: the upload that takes the module over, else the module's own document.
+  const incoming = item?.incomingUpload ?? null;
+  const beingRead = incoming ?? (main?.reading?.status === 'reading' ? main : null);
+  const progress = useDocumentReading(courseId, beingRead?.activityId ?? null, beingRead?.reading ?? null, canEdit, onChanged);
 
   const send = async (file: File) => {
     setRefusal(null);
@@ -110,6 +118,7 @@ export function ModuleDocumentPanel({
   const live = main?.state === 'published' && !main.pendingChanges;
   const outcome = !main || !(mine || published) ? null : live && !main.hiddenBecause ? 'done' : mine && main.state === 'draft' ? (reviewOn ? 'doneDraft' : 'builtNotPublished') : null;
   const refusedNow = refused !== null && uploaded === refused.activityId;
+  const quality = beingRead ? null : ((refused ?? main)?.reading?.quality ?? null);
 
   return (
     <section
@@ -122,7 +131,7 @@ export function ModuleDocumentPanel({
           {m.heading}
           <span className="sr-only">: {sectionTitle}</span>
         </h4>
-        {main ? <StateBadge main={main} reviewOn={reviewOn === true} /> : null}
+        {main ? <StateBadge main={main} reviewOn={reviewOn === true} beingRead={beingRead === main} /> : null}
       </div>
 
       {main ? (
@@ -136,7 +145,7 @@ export function ModuleDocumentPanel({
             </p>
           ) : null}
           <p className="text-xs text-slate-500">{m.label}</p>
-          <ModuleNote main={main} reviewOn={reviewOn === true} reason={reason} />
+          <ModuleNote main={main} reviewOn={reviewOn === true} beingRead={beingRead === main} reason={reason} />
         </div>
       ) : step.kind === 'idle' ? (
         <div className="space-y-1">
@@ -145,9 +154,15 @@ export function ModuleDocumentPanel({
         </div>
       ) : null}
 
+      {beingRead?.reading && step.kind !== 'sending' ? (
+        <div className="space-y-2">
+          {incoming ? <p className="text-sm break-words text-slate-700">{t.publishing.reading.incoming(incoming.fileName)}</p> : null}
+          <ReadingProgress reading={progress.reading ?? beingRead.reading} error={progress.error} drive={canEdit} onResume={progress.resume} />
+        </div>
+      ) : null}
       {step.kind === 'sending' ? (
         <div className="space-y-2" data-module-upload={step.percent < 100 ? 'uploading' : 'building'}>
-          <progress className="h-2 w-full accent-brand-600" max={100} value={step.percent < 100 ? step.percent : undefined} aria-label={m.uploadProgress} />
+          <WorkBar label={m.uploadProgress} percent={step.percent < 100 ? step.percent : null} />
           {/* The percentage is not announced at every step: the progress bar carries it. */}
           <p className="text-sm break-words text-slate-700" role={step.percent < 100 ? undefined : 'status'}>
             {step.percent < 100 ? m.uploading(step.name, step.percent) : m.building}
@@ -171,6 +186,7 @@ export function ModuleDocumentPanel({
       {outcome ? <Alert tone={outcome === 'builtNotPublished' ? 'info' : 'success'}>{m[outcome]}</Alert> : null}
       {refused && refusedNow ? <Alert tone="error">{m.refused(refused.fileName, reason(refused.failure.code))}</Alert> : null}
       {refused && !refusedNow && canEdit ? <p className="text-xs break-words text-slate-600">{m.refused(refused.fileName, reason(refused.failure.code))}</p> : null}
+      {quality && step.kind !== 'sending' ? <ReadingQuality quality={quality} /> : null}
       {refusal ? <Alert tone="error">{refusal}</Alert> : null}
       {result?.tone === 'error' ? <Alert tone="error">{result.message}</Alert> : null}
 
@@ -193,9 +209,9 @@ export function ModuleDocumentPanel({
             <span className="sr-only">: {sectionTitle}</span>
           </Button>
         ) : null}
-        {canEdit && main?.state === 'none' ? (
+        {canEdit && !beingRead && (main?.state === 'none' || main?.failure?.code === 'reading_failed') ? (
           <Button size="sm" disabled={busy} onClick={() => void build()}>
-            {m.build}
+            {main.state === 'none' ? m.build : m.tryAgain}
             <span className="sr-only">: {sectionTitle}</span>
           </Button>
         ) : null}
@@ -232,17 +248,20 @@ export function ModuleDocumentPanel({
   );
 }
 
-function StateBadge({ main, reviewOn }: { main: ModuleDocument; reviewOn: boolean }) {
+function StateBadge({ main, reviewOn, beingRead }: { main: ModuleDocument; reviewOn: boolean; beingRead: boolean }) {
   const { t } = useLocale();
   const s = t.publishing.module.states;
+  if (beingRead && main.state !== 'published') return <Badge tone="brand">{t.publishing.module.reading}</Badge>;
   if (main.hiddenBecause) return <Badge tone="warning">{s.hidden}</Badge>;
   return <Badge tone={TONES[main.state]}>{main.state === 'in_review' && !reviewOn ? s.in_review_off : s[main.state]}</Badge>;
 }
 
 /** Why students do not see the module (or its newest version) yet. */
-function ModuleNote({ main, reviewOn, reason }: { main: ModuleDocument; reviewOn: boolean; reason: (code: string) => string }) {
+function ModuleNote({ main, reviewOn, beingRead, reason }: { main: ModuleDocument; reviewOn: boolean; beingRead: boolean; reason: (code: string) => string }) {
   const { t } = useLocale();
   const m = t.publishing.module;
+  // The progress of the reading says it all while nothing is published.
+  if (beingRead && main.state !== 'published') return null;
   const notes = [
     main.state === 'draft' ? (reviewOn ? m.draftReview : m.draft) : null,
     main.state === 'in_review' ? (reviewOn ? m.inReview : m.draft) : null,

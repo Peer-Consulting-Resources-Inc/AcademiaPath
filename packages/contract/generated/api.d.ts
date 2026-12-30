@@ -308,7 +308,8 @@ export interface paths {
          *     until `remaining` is 0; stopping between calls and calling again later resumes. A failed build is stored as a
          *     `failed` revision and is not tried again by a batch (see `POST /study-packs/{activityId}/retry`). Approval
          *     stays per pack, as for any study pack. Audited per document as `study_pack.built` or `study_pack.regenerated`.
-         *     Rate limited per person (`429`).
+         *     Rate limited per person (`429`). AP-REBUILD-01B: a PDF that was not read by the PDF reader yet is read first; one
+         *     that takes longer than this request ends it with the outcome `reading`, and the next request goes on with it.
          */
         post: operations["runStudyPackBatch"];
         delete?: never;
@@ -332,9 +333,10 @@ export interface paths {
          *     course again with the current rules, in course order, from the stored text. A pack waiting for review is
          *     `skipped`. The course team's own terms and questions are kept; other edits of a pack are replaced. While content
          *     review is off each new pack is published at once, else it becomes a draft. Each request builds a few documents
-         *     within the upload time budget: call it again with `after` set to `next` until `next` is null. A failed build
+         *     within the upload time budget: call it again with `after` set to `next` until `remaining` is 0. A failed build
          *     leaves the live pack as it is. Audited per document as `study_pack.regenerated` (or `study_pack.built`). Rate
-         *     limited per person (`429`).
+         *     limited per person (`429`). AP-REBUILD-01B: a PDF that was not read by the PDF reader yet is read first; one that
+         *     takes longer than this request ends it with the outcome `reading`, and the next request goes on with it.
          */
         post: operations["rebuildCourseStudyPacks"];
         delete?: never;
@@ -356,7 +358,8 @@ export interface paths {
          * Build one main document's study pack again (Retry)
          * @description AP-STUDY-07A. Administrators only. Builds a new draft for this main study document (usually after a failed
          *     build), replacing its `draft` or `failed` working revision; a pack waiting for review answers
-         *     `409 INVALID_REVIEW_STATE`, and a document that is not a section's main study document `404`. Send no request
+         *     `409 INVALID_REVIEW_STATE`, and a document that is not a section's main study document `404`. AP-REBUILD-01B: a
+         *     PDF whose reading takes longer than this request answers with `reading` set; send it again to go on. Send no request
          *     body. Audited as `study_pack.built` or `study_pack.regenerated`. Rate limited per person like batches (`429`).
          */
         post: operations["retryStudyPackBuild"];
@@ -1622,7 +1625,8 @@ export interface paths {
          * @description AP-REBUILD-01. Requires `content.viewUnapproved` (every staff role of the course) or the administrator role. In
          *     section order, only sections with a main study document. Students see a module when its document is published and
          *     the study content built from it is too (and neither the section nor the document is hidden): `state` says what is
-         *     missing.
+         *     missing. AP-REBUILD-01B: `reading` says how far the PDF reader is with a document and, when it is finished, how well
+         *     the file could be read.
          */
         get: operations["listModuleDocuments"];
         put?: never;
@@ -1779,9 +1783,9 @@ export interface paths {
          *     (audited as `document.upload_rejected`). The size limit is configurable (10 MB by default).
          *
          *     Accepted files are stored privately under a server-generated name. The response contains the
-         *     extracted text (PDF pages, PPTX slides or DOCX paragraphs) and summary revision 1. A file
+         *     extracted text (PDF pages, PPTX slides or DOCX paragraphs) and summary revision 1. A material
          *     without selectable text (for example scanned pages) is stored with extraction status
-         *     `no_text`; no OCR is performed. The new `file` activity is a `draft`. Audited as
+         *     `no_text`; only main study documents are read with text recognition (OCR). The new `file` activity is a `draft`. Audited as
          *     `activity.created`, `document.uploaded` and `document.summary_generated`.
          *
          *     Main study document (AP-STUDY-07A): a section has at most one main study document, the only document that gets
@@ -1798,6 +1802,14 @@ export interface paths {
          *     has it: it is kept as a draft next to it, with the failed build and its reason (`listModuleDocuments` shows it as
          *     `refusedUpload`), and `mainStudyDocument` is `false` in the answer. While content review is on, `publish` is
          *     ignored: everything starts as a draft.
+         *
+         *     Reading a main PDF (AP-REBUILD-01B): the PDF reader finds titles, lists, tables, columns and running headers, and
+         *     recognises the text of scanned pages; the study content is built from what it read, never from pages it could not
+         *     read well (`reading.quality` lists them). A short file is finished within the upload. A longer one is answered with
+         *     `reading.status` `reading` and no study content yet: `POST .../document/reading` goes on with it, and when the last
+         *     page is read the document is published, or takes the module over, exactly as described above. Until then the module
+         *     keeps its earlier document (`listModuleDocuments` shows the new one as `incomingUpload`). A file that is
+         *     `not_usable` publishes nothing.
          *
          *     When the storage directory is missing (or, with `DOCUMENT_STORAGE_MOUNT_CHECK=enforce`, storage is not ready;
          *     see `GET /api/v1/system/storage`), or the file cannot be stored, the upload is refused with
@@ -1984,6 +1996,34 @@ export interface paths {
         patch: operations["editStudyPack"];
         trace?: never;
     };
+    "/api/v1/courses/{id}/activities/{activityId}/document/reading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go on reading a module PDF
+         * @description AP-REBUILD-01B. Requires `content.edit` or the administrator role. Reads the next pages of a PDF that is being read
+         *     (`reading.status` `reading`), within the upload time budget, and answers how far it is. Repeat it until the status is
+         *     no longer `reading`: with the last page the study content is built and the document is published as its upload
+         *     described. Nothing is read outside a request, pages already read are kept, and only one request at a time reads a
+         *     document (another one answers with the progress so far). A reading that makes no progress three times in a row is
+         *     given up (`failed`); building the study pack starts it again. For a reading that is finished or given up, nothing
+         *     changes. A document that is not read by the PDF reader answers `404`. Send no request body. Audited as
+         *     `document.read` when it is finished (and `activity.published`, `study_pack.built`, `study_pack.published`,
+         *     `study_pack.main_document_set` as for an upload). Rate limited per person (`429`).
+         */
+        post: operations["readDocumentPages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{id}/activities/{activityId}/document/main": {
         parameters: {
             query?: never;
@@ -2003,7 +2043,8 @@ export interface paths {
          *     person like building (`429`). Audited as `study_pack.main_document_set` (and `study_pack.built` for a build).
          *     AP-REBUILD-01, while content review is off: the document and its study content are published in the same step, and
          *     a document without usable study content never replaces one that has it (`422 STUDY_PACK_NOT_USABLE`, nothing
-         *     changes).
+         *     changes). AP-REBUILD-01B: a PDF is read by the PDF reader first; one that takes longer than this request answers
+         *     with `reading.status` `reading` and takes the module over once `POST .../document/reading` has read its last page.
          */
         post: operations["setMainStudyDocument"];
         delete?: never;
@@ -2034,7 +2075,9 @@ export interface paths {
          *     team added to the latest revision: each goes to the module with the same number, else the same title, else to
          *     `unplaced`; the mock-exam bank stays as it was. AP-REBUILD-01: while content review is off, a build that succeeds
          *     is published at once (`study_pack.published`), also over a `submitted` revision; a document that was never
-         *     published stays a draft.
+         *     published stays a draft. AP-REBUILD-01B: a PDF that was not read by the PDF reader yet (or by an older version of
+         *     it) is read from the original file first; one that takes longer than this request answers with `reading.status`
+         *     `reading` and is built once `POST .../document/reading` has read its last page.
          */
         post: operations["buildStudyPack"];
         delete?: never;
@@ -8049,6 +8092,54 @@ export interface components {
             message: string;
         };
         /**
+         * @description AP-REBUILD-01B how the PDF reader reads a main study document, for staff. `reading`: pages are still to come;
+         *     `complete`: `quality` is set; `failed`: the reader gave up.
+         */
+        DocumentReading: {
+            /** @enum {string} */
+            status: "reading" | "complete" | "failed";
+            pagesRead: number;
+            /** @description Null until the first pages are read. */
+            pageCount: number | null;
+            quality: components["schemas"]["DocumentReadingQuality"] | null;
+        };
+        /**
+         * @description AP-REBUILD-01B how well a PDF could be read. `good`; `needs_attention`: published without the pages that could not
+         *     be read; `not_usable`: nothing is published from it.
+         */
+        DocumentReadingQuality: {
+            /** @enum {string} */
+            verdict: "good" | "needs_attention" | "not_usable";
+            /** @description Why the verdict is not `good`, most important first. */
+            reasons: ("unreadable_file" | "no_readable_text" | "few_readable_pages" | "too_little_text" | "pages_left_out" | "picture_pages" | "low_ocr_confidence" | "garbled_text" | "no_headings" | "truncated")[];
+            pages: {
+                total: number;
+                read: number;
+                blank: number;
+                /** @description Of the pages with something on them. */
+                readablePercent: number;
+            };
+            /** @description Scanned pages read by text recognition, and the mean confidence of their words (0 to 100). */
+            ocr: {
+                pages: number[];
+                confidence: number | null;
+            };
+            /** @description Unreadable characters in the typed text. */
+            garbledPercent: number;
+            words: number;
+            headings: number;
+            tables: number;
+            /** @description Pages the study content was built without. `picture` is a page without text. */
+            leftOut: {
+                page: number;
+                /** @enum {string} */
+                reason: "low_confidence" | "timeout" | "error" | "picture";
+                confidence: number | null;
+            }[];
+        };
+        /** @description AP-REBUILD-01B null for a document the PDF reader does not read (materials, Word and PowerPoint files), and for students. */
+        NullableDocumentReading: components["schemas"]["DocumentReading"] | null;
+        /**
          * @description AP-REBUILD-01. A section's main study document. `published`: students can open the module (unless it is hidden);
          *     `in_review`, `draft`: the document or its study content waits; `failed`: no study content could be built;
          *     `none`: none was built yet.
@@ -8065,6 +8156,7 @@ export interface components {
             /** @description Published, with newer changes students do not see yet. */
             pendingChanges: boolean;
             failure: components["schemas"]["ModuleBuildFailure"] | null;
+            reading: components["schemas"]["NullableDocumentReading"];
             visibleToStudents: boolean;
             /**
              * @description Why a published module is not visible.
@@ -8085,6 +8177,19 @@ export interface components {
                 sectionId: string;
                 main: components["schemas"]["ModuleDocument"];
                 /**
+                 * @description AP-REBUILD-01B. The upload that takes the module over once it is read; the module keeps its document until
+                 *     then.
+                 */
+                incomingUpload: {
+                    /** Format: uuid */
+                    activityId: string;
+                    title: string;
+                    fileName: string;
+                    /** Format: date-time */
+                    uploadedAt: string;
+                    reading: components["schemas"]["NullableDocumentReading"];
+                } | null;
+                /**
                  * @description The newest upload meant for the module that no study content could be built from, while the module kept
                  *     its earlier document.
                  */
@@ -8095,6 +8200,7 @@ export interface components {
                     fileName: string;
                     /** Format: date-time */
                     uploadedAt: string;
+                    reading: components["schemas"]["NullableDocumentReading"];
                     failure: components["schemas"]["ModuleBuildFailure"];
                 } | null;
             }[];
@@ -8612,6 +8718,7 @@ export interface components {
             studyPack: {
                 revision: number;
             } | null;
+            reading: components["schemas"]["NullableDocumentReading"];
             document: components["schemas"]["DocumentInfo"];
             summary: components["schemas"]["DocumentSummary"] | null;
             liveSummary: components["schemas"]["DocumentSummary"] | null;
@@ -8880,8 +8987,12 @@ export interface components {
         };
         /** @enum {string} */
         StudyPackStatus: "draft" | "submitted" | "approved" | "superseded" | "failed";
-        /** @enum {string} */
-        StudyPackFailureCode: "no_text" | "no_content" | "too_large" | "timeout" | "error";
+        /**
+         * @description AP-REBUILD-01B `not_usable`: the PDF could not be read well enough (see the reading's `quality`); `reading_failed`:
+         *     the PDF reader gave up on the file.
+         * @enum {string}
+         */
+        StudyPackFailureCode: "no_text" | "no_content" | "too_large" | "timeout" | "error" | "not_usable" | "reading_failed";
         StudyPackRevision: {
             /** Format: uuid */
             id: string;
@@ -8930,6 +9041,7 @@ export interface components {
              *     students only see a main document's pack; the revisions of a former main document stay listed here.
              */
             mainStudyDocument: boolean;
+            reading: components["schemas"]["NullableDocumentReading"];
             working: components["schemas"]["StudyPackRevision"] | null;
             live: components["schemas"]["StudyPackRevision"] | null;
             permissions: {
@@ -9264,6 +9376,11 @@ export interface components {
                 code: string;
                 message: string;
             } | null;
+            /** @description AP-REBUILD-01B set while the document's PDF is being read, before its study pack is built. */
+            reading: {
+                pagesRead: number;
+                pageCount: number | null;
+            } | null;
             /**
              * Format: date-time
              * @description When that revision last changed (null for `none`).
@@ -9311,10 +9428,10 @@ export interface components {
             courseId: string;
             title: string;
             /**
-             * @description `published` (AP-REBUILD-01): built and published, while content review is off. `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt).
+             * @description `published` (AP-REBUILD-01): built and published, while content review is off. `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt). `reading` (AP-REBUILD-01B): its PDF is still being read; the next request goes on with it.
              * @enum {string}
              */
-            outcome: "published" | "draft" | "failed" | "skipped";
+            outcome: "published" | "draft" | "failed" | "skipped" | "reading";
             revision: number | null;
             failure: {
                 code: string;
@@ -9342,7 +9459,8 @@ export interface components {
             remaining: number;
             /**
              * Format: uuid
-             * @description What to send as `after` in the next request; null when every module was handled.
+             * @description What to send as `after` in the next request. Null when every module was handled (`remaining` is 0), or when the
+             *     first module is still being read (leave `after` out again).
              */
             next: string | null;
         };
@@ -11466,7 +11584,7 @@ export interface components {
          * @description An action the API writes to the audit log (AP-AUDIT-01).
          * @enum {string}
          */
-        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.published" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "content_review.changed" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_exam_facts.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.meeting_options_applied" | "google_meet.meeting_options_changed" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "live_class.recordings_visibility_changed" | "meeting_account.connected" | "meeting_account.disconnected" | "meeting_account.revoked" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "microsoft_teams.meeting_options_applied" | "microsoft_teams.meeting_options_changed" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.hidden" | "recording.imported" | "recording.published" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "scorm.attempt_reset" | "scorm.disabled" | "scorm.enabled" | "scorm.package_rejected" | "scorm.package_uploaded" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.draft_opened" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.published" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
+        AuditAction: "account.activated" | "activity.approved" | "activity.completion_marked" | "activity.completion_unmarked" | "activity.created" | "activity.organized" | "activity.published" | "activity.reordered" | "activity.returned" | "activity.submitted" | "activity.updated" | "announcement.archived" | "announcement.created" | "announcement.published" | "announcement.scheduled" | "announcement.unscheduled" | "announcement.updated" | "assignment.graded" | "assignment.submitted" | "audit_log.exported" | "auth.login" | "auth.logout" | "calendar_event.cancelled" | "calendar_event.created" | "calendar_event.deleted" | "calendar_event.updated" | "certificate.issued" | "certificate.revoked" | "certificate_policy.updated" | "content_review.changed" | "conversation.locked" | "conversation.unlocked" | "course.archive_exported" | "course.content_copied" | "course.created" | "course.email_recipients_listed" | "course.exported" | "course.imported" | "course.published" | "course.unpublished" | "course.updated" | "course_exam_facts.updated" | "course_risk.exported" | "course_risk_thresholds.updated" | "course_template.created" | "course_template.version_created" | "document.read" | "document.summary_generated" | "document.upload_abandoned" | "document.upload_rejected" | "document.upload_replayed" | "document.uploaded" | "email.disabled" | "email.enabled" | "email.sender_changed" | "email.test_sent" | "enrollment.created" | "enrollment.deleted" | "enrollment.updated" | "enrollments.imported" | "forum.post.hidden" | "forum.post.restored" | "forum.topic.hidden" | "forum.topic.locked" | "forum.topic.pinned" | "forum.topic.restored" | "forum.topic.unlocked" | "forum.topic.unpinned" | "google_meet.connected" | "google_meet.disconnected" | "google_meet.meeting_options_applied" | "google_meet.meeting_options_changed" | "google_meet.space_created" | "grade.recorded" | "grade.released" | "gradebook.exported" | "grades.released" | "grades.released_selection" | "grading_policy.updated" | "group.archived" | "group.created" | "group.member_added" | "group.member_removed" | "group.restored" | "group.updated" | "live_class.platform_changed" | "live_class.recordings_visibility_changed" | "meeting_account.connected" | "meeting_account.disconnected" | "meeting_account.revoked" | "message.hidden" | "microsoft_teams.connected" | "microsoft_teams.disconnected" | "microsoft_teams.meeting_created" | "microsoft_teams.meeting_options_applied" | "microsoft_teams.meeting_options_changed" | "program.created" | "program.updated" | "program_manager.granted" | "program_manager.revoked" | "quiz.attempt_graded" | "quiz.attempt_started" | "quiz.attempt_submitted" | "quiz.question_added" | "quiz.question_removed" | "quiz.question_updated" | "quiz.questions_imported" | "recording.added" | "recording.hidden" | "recording.imported" | "recording.published" | "recording.removed" | "recording.updated" | "resource_folder.created" | "resource_folder.deleted" | "resource_folder.renamed" | "resource_folder.reordered" | "rubric_template.created" | "rubric_template.deleted" | "rubric_template.updated" | "scorm.attempt_reset" | "scorm.disabled" | "scorm.enabled" | "scorm.package_rejected" | "scorm.package_uploaded" | "section.created" | "section.prerequisites_updated" | "section.updated" | "sections.reordered" | "storage.write_recovered" | "storage.write_recovery_failed" | "study_pack.approved" | "study_pack.built" | "study_pack.draft_opened" | "study_pack.edited" | "study_pack.main_document_set" | "study_pack.published" | "study_pack.regenerated" | "study_pack.returned" | "study_pack.submitted" | "syllabus.applied" | "term.created" | "term.updated" | "user.created" | "user.deactivated" | "user.invitation_issued" | "user.reactivated" | "user.updated";
         AuditLogEntry: {
             /** Format: uuid */
             id: string;
@@ -16016,6 +16134,34 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableContent"];
+        };
+    };
+    readDocumentPages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CourseId"];
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How far the reading is. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentReading"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     setMainStudyDocument: {

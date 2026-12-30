@@ -7,12 +7,14 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../audit.js';
 import { canInCourse, getCourseAccess, type CourseAccess, type CoursePermission } from '../auth/authorization.js';
 import { getAuth } from '../auth/hooks.js';
-import { activities, courseDocuments, enrollments, sections, studyPackAttempts, studyPackCardStates, studyPackNotes, studyPackProgress, studyPacks } from '../db/schema/index.js';
+import { activities, courseDocuments, documentExtractions, enrollments, sections, studyPackAttempts, studyPackCardStates, studyPackNotes, studyPackProgress, studyPacks } from '../db/schema/index.js';
 import { readDocumentConfig } from '../documents/model.js';
 import { ApiProblem } from '../http/errors.js';
 import { clientAddress } from '../http/client-address.js';
+import { findReading, presentReading } from '../documents/reading.js';
 import type { BuildOutcome } from '../study-packs/build.js';
 import { storedPackBuilder, type PackBuildOptions } from '../study-packs/build-stored.js';
+import { advanceReading, readFirst } from '../study-packs/reading.js';
 import { applyEdits, StudyPackEditError, type StudyPackEdit } from '../study-packs/edits.js';
 import { buildAudit, draftFromLive, insertRevision, packRevisions, type StudyPackRow } from '../study-packs/store.js';
 import { publishActivity, publishPack, publishStudyContent } from '../content/publish.js';
@@ -29,6 +31,7 @@ import { packSummaries, readableCoursePacks } from '../study-packs/course-packs.
 import { moduleInsights, practiceMistakeCards } from '../study-packs/insights.js';
 import { lockedSectionsFor } from '../progress/model.js';
 import { courseActivityParamsSchema } from './activity-schemas.js';
+import { documentReadingSchema } from './document-schemas.js';
 import { courseIdParamsSchema } from './course-schemas.js';
 import { findActivity } from './activities.js';
 import {
@@ -82,6 +85,8 @@ type Version = { version?: 'approved' | 'working' };
 
 /** Rebuilding is CPU work: a few per person per ten minutes. */
 export const STUDY_PACK_BUILD_RATE_LIMIT = { max: 10, timeWindow: 10 * 60_000 };
+/** AP-REBUILD-01B: the page asks for the next pages of a PDF being read until it is finished. */
+export const DOCUMENT_READING_RATE_LIMIT = { max: 120, timeWindow: 60_000 };
 /** Checking answers: the same per-person limit as the guided tutor's practice check. */
 export const STUDY_PACK_CHECK_RATE_LIMIT = { max: 120, timeWindow: 60_000 };
 /** AP-STUDY-02: Mark read, resume position and note autosave, per person (the same limit as the practice check). */
@@ -132,7 +137,8 @@ function presentRevision(row: StudyPackRow | null, includePack: boolean) {
 
 export const studyPackRoutes: FastifyPluginAsync<PackBuildOptions> = async (app, options) => {
   const { db, config } = app;
-  const buildStored = storedPackBuilder(options, config.documents);
+  const buildStored = storedPackBuilder(options, db, config.documents);
+  const reader = options.reading ?? null;
   const authenticated = { preValidation: [app.requireAuth] };
   const authenticatedWrite = { preValidation: [app.requireAuth, app.requireCsrf] };
   const perPerson = (limit: { max: number; timeWindow: number }, name: string) => ({
@@ -162,6 +168,15 @@ export const studyPackRoutes: FastifyPluginAsync<PackBuildOptions> = async (app,
     return { access, activity, pointer };
   }
 
+  async function storedDocument(activityId: string, documentId: string) {
+    const [document] = await db
+      .select()
+      .from(courseDocuments)
+      .where(and(eq(courseDocuments.id, documentId), eq(courseDocuments.activityId, activityId)));
+    if (!document) throw notFound('Document');
+    return document;
+  }
+
   async function staffView(request: FastifyRequest, access: CourseAccess, activityId: string, documentId: string) {
     const { working, live } = await packRevisions(db, activityId);
     const [main] = await db.select({ studyMain: activities.studyMain }).from(activities).where(eq(activities.id, activityId));
@@ -170,6 +185,7 @@ export const studyPackRoutes: FastifyPluginAsync<PackBuildOptions> = async (app,
       activityId,
       documentId,
       mainStudyDocument: main?.studyMain ?? false,
+      reading: presentReading(await findReading(db, documentId)),
       working: presentRevision(working, true),
       live: presentRevision(live, false),
       permissions: {
@@ -231,14 +247,15 @@ export const studyPackRoutes: FastifyPluginAsync<PackBuildOptions> = async (app,
       if (!activity.studyMain) throw notMainDocument();
       const { working: before } = await packRevisions(db, activity.id);
       if (before?.status === 'submitted' && (await contentReviewRequired(db))) throw waitingForReview();
-      const [document] = await db
-        .select()
-        .from(courseDocuments)
-        .where(and(eq(courseDocuments.id, pointer.documentId), eq(courseDocuments.activityId, activity.id)));
-      if (!document) throw notFound('Document');
+      const document = await storedDocument(activity.id, pointer.documentId);
       const restoredPages = request.body?.restoredPages ?? before?.restoredPages ?? [];
+      // AP-REBUILD-01B: a PDF that was never read by the PDF reader (or not completely) is read first. A long one takes
+      // more than this request: `reading` says how far it is, and `POST …/document/reading` goes on.
+      if (await readFirst(reader, request, access, document, { makeMain: false, publish: 'content', restoredPages }, { again: request.body?.restoredPages === undefined })) {
+        return reply.code(201).send(await staffView(request, access, activity.id, document.id));
+      }
       // Built outside the transaction (CPU work in a worker); stored only if nothing was submitted meanwhile.
-      const outcome = await buildStored(document, restoredPages, await courseTermsFor(db, access.course.id, activity.sectionId), request.log);
+      const outcome = await buildStored(document, { restoredPages, courseTerms: await courseTermsFor(db, access.course.id, activity.sectionId) }, request.log);
       await db.transaction(async (tx) => {
         const locked = await findActivity(tx, access, activity.id, true);
         if (!locked.studyMain) throw notMainDocument();
@@ -272,13 +289,16 @@ export const studyPackRoutes: FastifyPluginAsync<PackBuildOptions> = async (app,
       // that was main before keeps its revisions: its approved pack is live again.
       const before = await packRevisions(db, activity.id);
       let outcome: BuildOutcome | null = null;
-      if (!activity.studyMain && !before.working && !before.live) {
-        const [document] = await db
-          .select()
-          .from(courseDocuments)
-          .where(and(eq(courseDocuments.id, pointer.documentId), eq(courseDocuments.activityId, activity.id)));
-        if (!document) throw notFound('Document');
-        outcome = await buildStored(document, [], await courseTermsFor(db, access.course.id, activity.sectionId), request.log);
+      if (!activity.studyMain && !before.working?.pack && !before.live) {
+        const document = await storedDocument(activity.id, pointer.documentId);
+        // AP-REBUILD-01B: a PDF is read first, and becomes the main document when that is finished.
+        const read = await readFirst(reader, request, access, document, { makeMain: true, publish: 'document', restoredPages: [] });
+        if (read) {
+          const view = await staffView(request, access, activity.id, document.id);
+          if (read.status !== 'reading' && !view.mainStudyDocument) throw notUsable(view.working?.failure?.message ?? '');
+          return view;
+        }
+        if (!before.working) outcome = await buildStored(document, { restoredPages: [], courseTerms: await courseTermsFor(db, access.course.id, activity.sectionId) }, request.log);
       }
       await db.transaction(async (tx) => {
         // The section lock serializes changes of the section's main document (and uploads to the section).
@@ -324,6 +344,25 @@ export const studyPackRoutes: FastifyPluginAsync<PackBuildOptions> = async (app,
         }
       });
       return staffView(request, access, activity.id, pointer.documentId);
+    },
+  );
+
+  /**
+   * AP-REBUILD-01B: goes on reading a PDF (the next pages, or the study content once every page is read) and returns how
+   * far it is. The page repeats it until the reading is finished; repeating it afterwards changes nothing.
+   */
+  app.post<{ Params: Params }>(
+    '/courses/:id/activities/:activityId/document/reading',
+    {
+      ...authenticatedWrite,
+      config: perPerson(DOCUMENT_READING_RATE_LIMIT, 'document-reading'),
+      schema: { params: courseActivityParamsSchema, response: { 200: documentReadingSchema } },
+    },
+    async (request) => {
+      const { access, pointer } = await staffDocument(request, request.params, 'content.edit');
+      const reading = reader ? await advanceReading(reader, request, access, pointer.documentId, config.documents.uploadTimeoutMs) : await findReading(db, pointer.documentId);
+      if (!reading) throw new ApiProblem(404, 'NOT_FOUND', 'This document is not being read.');
+      return presentReading(reading);
     },
   );
 
@@ -435,7 +474,7 @@ export const studyPackRoutes: FastifyPluginAsync<PackBuildOptions> = async (app,
     if (page === undefined) return null;
     const labels = [`Page ${page}`, `Slide ${page}`];
     const result = await db.execute<{ index: number; label: string }>(
-      sql`SELECT (segment->>'index')::int AS index, segment->>'label' AS label FROM ${courseDocuments}, jsonb_array_elements(${courseDocuments.segments}) AS segment WHERE ${courseDocuments.id} = ${documentId} AND segment->>'label' IN (${labels[0]}, ${labels[1]}) LIMIT 1`,
+      sql`SELECT (segment->>'index')::int AS index, segment->>'label' AS label FROM ${courseDocuments} LEFT JOIN ${documentExtractions} ON ${documentExtractions.documentId} = ${courseDocuments.id}, jsonb_array_elements(coalesce(${documentExtractions.segments}, ${courseDocuments.segments})) AS segment WHERE ${courseDocuments.id} = ${documentId} AND segment->>'label' IN (${labels[0]}, ${labels[1]}) LIMIT 1`,
     );
     const [row] = result.rows;
     if (!row) throw new ApiProblem(422, 'STUDY_PACK_EDIT_INVALID', `The document has no page ${page}.`);

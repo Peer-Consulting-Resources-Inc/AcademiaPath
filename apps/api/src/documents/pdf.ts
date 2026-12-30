@@ -161,7 +161,7 @@ export async function extractPdfText(bytes: Uint8Array): Promise<ExtractedText> 
       pagesWithText === 0
         ? null
         : pagesWithText < document.numPages
-          ? `${pagesWithText} of ${document.numPages} pages contain selectable text; the others may be scanned images (OCR is not available).`
+          ? `${pagesWithText} of ${document.numPages} pages contain selectable text; the others may be scanned images.`
           : null;
     // A header or footer printed close to a table is no row of it; it shows only in the whole document.
     const running = runningLinesOf(segments);

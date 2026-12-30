@@ -120,7 +120,7 @@ describe('AP-REBUILD-01 C1: generic slide and page bookmarks', () => {
     for (let index = 1; index <= 60; index += 1) assert.ok(text.includes(`plan number ${index} is`), `page ${index}`);
   });
 
-  it('records rules version 1.6.0, so packs built before can be rebuilt', () => {
-    assert.equal(rulesV1Generator.version, '1.6.0');
+  it('records rules version 1.7.0, so packs built before can be rebuilt', () => {
+    assert.equal(rulesV1Generator.version, '1.7.0');
   });
 });

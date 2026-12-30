@@ -50,7 +50,13 @@ export function studentPack(pack: StudyPack, title: string): StudyPack {
   const sections = chapters.flatMap((chapter) =>
     chapter.sections
       .filter((section) => !section.excluded && readable(section))
-      .map((section, index) => (several ? { ...section, title: section.title ?? (index === 0 ? chapter.title : null), chapter: chapter.title } : section)),
+      .map((section, index) => ({
+        ...section,
+        // The text before a chapter's first section title has the chapter's title (packs built before 1.7.0 left it
+        // empty), or the module's own name when the document has no titles of its own.
+        ...(index === 0 && (!section.title || section.title === chapter.title) ? { title: pack.structureSource === 'single' ? title.trim() || chapter.title : chapter.title } : {}),
+        ...(several ? { chapter: chapter.title } : {}),
+      })),
   );
   // Nothing to read: no module at all, rather than an empty one.
   if (!sections.length) return { ...pack, modules: [] };

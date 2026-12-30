@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { DocumentStructure } from '../db/schema/index.js';
-import { classifyHeadings, cleanDocument, languageOf, linesOf } from './clean.js';
+import { classifyHeadings, cleanDocument, cleanExtraction, languageOf, linesOf, type CleanResult } from './clean.js';
 import {
   buildBlocks,
   buildFlashcards,
@@ -89,12 +89,21 @@ function courseTermsOf(input: StudyPackInput, language: PackLanguage, own: reado
     .map(({ term, definition, quote }, index) => ({ id: `${COURSE_TERM}${index + 1}`, term, definition, quote, source: null, sectionId: '', example: null, glossary: false, excluded: false, edited: false }));
 }
 
-function build(input: StudyPackInput): StudyPack {
+/** The lines of the text extracted at upload, with the outline's titles repaired like the text. */
+function cleanText(input: StudyPackInput): { clean: CleanResult; structure: DocumentStructure | null } {
   const lines = linesOf(input.segments, input.structure);
   const structure = input.structure && { ...input.structure, outline: repairedOutline(input.structure.outline, languageOf(lines.map((line) => line.text))) };
   classifyHeadings(lines, input.format, structure);
-  const chapterPages = outlineChapters(structure).map((entry) => entry.page);
-  const clean = cleanDocument(input, lines, chapterPages);
+  return { clean: cleanDocument(input, lines, outlineChapters(structure).map((entry) => entry.page)), structure };
+}
+
+/** The blocks the PDF reader found (AP-REBUILD-01B); its outline is repaired already. */
+function cleanRead(input: StudyPackInput, extracted: NonNullable<StudyPackInput['extracted']>): { clean: CleanResult; structure: DocumentStructure } {
+  return { clean: cleanExtraction(extracted, input.segments, input.restoredPages), structure: { version: 1, lineHints: [], headings: [], slideTitles: [], ...input.structure, outline: extracted.outline } };
+}
+
+function build(input: StudyPackInput): StudyPack {
+  const { clean, structure } = input.extracted ? cleanRead(input, input.extracted) : cleanText(input);
   const structured = structureDocument(clean, structure, input.title);
   const rejected = emptyRejections();
   // AP-STUDY-05: words the document writes in lowercase tell person names apart from concepts.
@@ -257,8 +266,11 @@ function build(input: StudyPackInput): StudyPack {
  * other modules give wrong answers when a document has few terms; at most a third of a practice test is about acronyms.
  * 1.6.0 (AP-REBUILD-01 C1, after a live student test): headers and footers that change with the page number, or belong to
  * a document of a few pages, are found too; the tables of a PDF are tables, or one line per printed row.
+ * 1.7.0 (AP-REBUILD-01B): a PDF is read by the PDF reader (columns in order, tables, scanned pages), and its paragraphs,
+ * lists and tables are used as they are. A module's first section always has a title, and "Name: definition" lists of any
+ * length give key terms.
  */
-export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.6.0', build };
+export const rulesV1Generator: StudyPackGenerator = { id: 'rules-v1', version: '1.7.0', build };
 
 export type StudyPackFailureCode = 'no_text' | 'no_content' | 'too_large';
 export class StudyPackBuildError extends Error {

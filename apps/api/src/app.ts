@@ -30,7 +30,10 @@ import { noMalwareScanner, type MalwareScanner } from './documents/scanner.js';
 import { describeSignatures, type SignatureFreshness } from './documents/signature-freshness.js';
 import { isMountPoint as detectMountPoint } from './documents/mounts.js';
 import { checkStorageReadiness } from './documents/readiness.js';
+import { createPdfReader, type ReadPages } from './documents/pdf-reader.js';
 import { LocalDocumentStorage } from './documents/storage.js';
+import { buildInWorker } from './study-packs/build.js';
+import type { ReadingDeps } from './study-packs/reading.js';
 import { systemRoutes } from './routes/system.js';
 import { scormRoutes } from './routes/scorm.js';
 import { scormActivityRoutes } from './routes/scorm-activities.js';
@@ -79,8 +82,11 @@ export type BuildAppOptions = {
   config: AppConfig;
   database: Database;
   logger?: false | { level: string; stream?: { write(message: string): void } };
-  /** Defaults: private local storage from config, the configured malware scanner (none by default), mock summary provider. */
-  documents?: Partial<DocumentRouteOptions>;
+  /**
+   * Defaults: private local storage from config, the configured malware scanner (none by default), mock summary provider,
+   * the configured PDF reader (null: PDFs keep the plain text extraction).
+   */
+  documents?: Partial<Omit<DocumentRouteOptions, 'reading'>> & { readPages?: ReadPages | null };
   /** The API server clock (default: the system clock). Tests inject a controlled clock for timer boundaries. */
   clock?: () => Date;
   /** AP-040B: mount detection used by the storage readiness check (tests replace it; default: the mount table). */
@@ -333,16 +339,24 @@ export function buildApp({ config, database, logger = false, documents = {}, clo
     scanner: malwareScanner,
     provider: documents.provider ?? mockSummaryProvider,
   });
+  // AP-REBUILD-01B: one PDF reader for the whole instance (it reads one document at a time).
+  const buildPack = documents.buildPack ?? buildInWorker;
+  const readPages = documents.readPages !== undefined ? documents.readPages : config.documents.pdfReader ? createPdfReader(config.documents.pdfReader) : null;
+  const reading: ReadingDeps | null = readPages ? { db: database, config, storage: documentStorage, readPages, buildPack, now: clock } : null;
+  app.addHook('onReady', async () => {
+    if (!reading) app.log.warn({ pdfReader: { configured: false } }, 'The PDF reader is not installed (apps/api/pdf-reader/install.sh): scanned pages, tables and columns of PDFs are not read');
+  });
   app.register(documentRoutes, {
     prefix: API_PREFIX,
     storage: documentStorage,
     scanner: malwareScanner,
     provider: documents.provider ?? mockSummaryProvider,
     ...(documents.extract ? { extract: documents.extract } : {}),
-    ...(documents.buildPack ? { buildPack: documents.buildPack } : {}),
+    buildPack,
+    reading,
   });
   app.register(courseHomeRoutes, { prefix: API_PREFIX });
-  const packBuilds = { storage: documentStorage, ...(documents.extract ? { extract: documents.extract } : {}), ...(documents.buildPack ? { buildPack: documents.buildPack } : {}) };
+  const packBuilds = { storage: documentStorage, ...(documents.extract ? { extract: documents.extract } : {}), buildPack, reading };
   app.register(studyPackRoutes, { prefix: API_PREFIX, ...packBuilds });
   app.register(studyPackAdminRoutes, { prefix: API_PREFIX, ...packBuilds });
 

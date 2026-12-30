@@ -2,6 +2,8 @@
 // strict (`additionalProperties: false` everywhere), so the correct option and the explanations can never be serialized
 // to a student even if a handler passed them along.
 
+import { nullableDocumentReadingSchema } from './document-schemas.js';
+
 const uuid = { type: 'string', format: 'uuid' } as const;
 const dateTime = { type: 'string', format: 'date-time' } as const;
 const nullable = <T extends object>(schema: T) => ({ anyOf: [schema, { type: 'null' }] }) as const;
@@ -96,7 +98,7 @@ const revision = strict(
     generatorVersion: { type: 'string' },
     buildMs: { type: ['integer', 'null'] },
     packBytes: { type: ['integer', 'null'] },
-    failure: nullable(strict(['code', 'message'], { code: { type: 'string', enum: ['no_text', 'no_content', 'too_large', 'timeout', 'error'] }, message: { type: 'string' } })),
+    failure: nullable(strict(['code', 'message'], { code: { type: 'string', enum: ['no_text', 'no_content', 'too_large', 'timeout', 'error', 'not_usable', 'reading_failed'] }, message: { type: 'string' } })),
     restoredPages: { type: 'array', items: { type: 'integer' } },
     createdAt: dateTime,
     updatedAt: dateTime,
@@ -114,10 +116,11 @@ const revision = strict(
   },
 );
 
-export const studyPackStaffViewSchema = strict(['activityId', 'documentId', 'mainStudyDocument', 'working', 'live', 'permissions'], {
+export const studyPackStaffViewSchema = strict(['activityId', 'documentId', 'mainStudyDocument', 'reading', 'working', 'live', 'permissions'], {
   activityId: uuid,
   documentId: uuid,
   mainStudyDocument: { type: 'boolean' },
+  reading: nullableDocumentReadingSchema,
   working: nullable(revision),
   live: nullable(revision),
   permissions: strict(['edit', 'submit', 'review', 'insights'], { edit: { type: 'boolean' }, submit: { type: 'boolean' }, review: { type: 'boolean' }, insights: { type: 'boolean' } }),
@@ -482,7 +485,7 @@ export const studyPackOverviewQuerySchema = {
 } as const;
 
 export const studyPackOverviewRowSchema = strict(
-  ['activityId', 'documentId', 'course', 'section', 'title', 'fileName', 'status', 'revision', 'generatorVersion', 'outdated', 'live', 'failure', 'updatedAt'],
+  ['activityId', 'documentId', 'course', 'section', 'title', 'fileName', 'status', 'revision', 'generatorVersion', 'outdated', 'live', 'failure', 'reading', 'updatedAt'],
   {
     activityId: uuid,
     documentId: uuid,
@@ -496,6 +499,7 @@ export const studyPackOverviewRowSchema = strict(
     outdated: { type: 'boolean' },
     live: nullable(strict(['revision', 'generatorVersion'], { revision: { type: 'integer' }, generatorVersion: { type: 'string' } })),
     failure,
+    reading: nullable(strict(['pagesRead', 'pageCount'], { pagesRead: { type: 'integer', minimum: 0 }, pageCount: { type: ['integer', 'null'], minimum: 0 } })),
     updatedAt: { type: ['string', 'null'], format: 'date-time' },
   },
 );
@@ -519,7 +523,7 @@ const processed = {
     activityId: uuid,
     courseId: uuid,
     title: { type: 'string' },
-    outcome: { type: 'string', enum: ['published', 'draft', 'failed', 'skipped'] },
+    outcome: { type: 'string', enum: ['published', 'draft', 'failed', 'skipped', 'reading'] },
     revision: { type: ['integer', 'null'] },
     failure,
   }),

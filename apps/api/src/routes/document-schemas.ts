@@ -42,9 +42,66 @@ const summarySchema = {
 
 const nullableSummary = { anyOf: [summarySchema, { type: 'null' }] } as const;
 
+// ---- AP-REBUILD-01B how a PDF was read ----
+
+const pageNumbers = { type: 'array', items: { type: 'integer', minimum: 1 } } as const;
+const amount = { type: 'integer', minimum: 0 } as const;
+const percent = { type: 'number', minimum: 0, maximum: 100 } as const;
+const readingQuality = {
+  type: 'object',
+  required: ['verdict', 'reasons', 'pages', 'ocr', 'garbledPercent', 'words', 'headings', 'tables', 'leftOut'],
+  additionalProperties: false,
+  properties: {
+    verdict: { type: 'string', enum: ['good', 'needs_attention', 'not_usable'] },
+    reasons: {
+      type: 'array',
+      items: {
+        type: 'string',
+        enum: ['unreadable_file', 'no_readable_text', 'few_readable_pages', 'too_little_text', 'pages_left_out', 'picture_pages', 'low_ocr_confidence', 'garbled_text', 'no_headings', 'truncated'],
+      },
+    },
+    pages: {
+      type: 'object',
+      required: ['total', 'read', 'blank', 'readablePercent'],
+      additionalProperties: false,
+      properties: { total: amount, read: amount, blank: amount, readablePercent: percent },
+    },
+    ocr: { type: 'object', required: ['pages', 'confidence'], additionalProperties: false, properties: { pages: pageNumbers, confidence: { type: ['number', 'null'], minimum: 0, maximum: 100 } } },
+    garbledPercent: percent,
+    words: amount,
+    headings: amount,
+    tables: amount,
+    leftOut: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['page', 'reason', 'confidence'],
+        additionalProperties: false,
+        properties: {
+          page: { type: 'integer', minimum: 1 },
+          reason: { type: 'string', enum: ['low_confidence', 'timeout', 'error', 'picture'] },
+          confidence: { type: ['number', 'null'], minimum: 0, maximum: 100 },
+        },
+      },
+    },
+  },
+} as const;
+export const documentReadingSchema = {
+  type: 'object',
+  required: ['status', 'pagesRead', 'pageCount', 'quality'],
+  additionalProperties: false,
+  properties: {
+    status: { type: 'string', enum: ['reading', 'complete', 'failed'] },
+    pagesRead: amount,
+    pageCount: { type: ['integer', 'null'], minimum: 0 },
+    quality: { anyOf: [readingQuality, { type: 'null' }] },
+  },
+} as const;
+export const nullableDocumentReadingSchema = { anyOf: [documentReadingSchema, { type: 'null' }] } as const;
+
 export const documentDetailSchema = {
   type: 'object',
-  required: ['activityId', 'courseId', 'mainStudyDocument', 'studyPack', 'document', 'summary', 'liveSummary'],
+  required: ['activityId', 'courseId', 'mainStudyDocument', 'studyPack', 'reading', 'document', 'summary', 'liveSummary'],
   additionalProperties: false,
   properties: {
     activityId: uuid,
@@ -53,6 +110,7 @@ export const documentDetailSchema = {
     studyPack: {
       anyOf: [{ type: 'object', required: ['revision'], additionalProperties: false, properties: { revision: { type: 'integer' } } }, { type: 'null' }],
     },
+    reading: nullableDocumentReadingSchema,
     document: {
       type: 'object',
       required: ['id', 'fileName', 'format', 'byteSize', 'uploadedAt', 'extraction', 'malwareScan', 'segments'],

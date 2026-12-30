@@ -1,8 +1,11 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, customType, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, customType, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { primaryId } from './columns.js';
 import { activities } from './content.js';
 import { documentExtractionStatusEnum, documentFormatEnum, documentSummaryStatusEnum, malwareScanStatusEnum } from './enums.js';
+import type { RawPage } from '../../documents/pdf-reader.js';
+import type { QualityReport } from '../../documents/pdf-quality.js';
+import type { ExtractedDocument } from '../../documents/pdf-structure.js';
 import { users } from './users.js';
 
 /** One block of extracted text: a PDF page, a PPTX slide or a DOCX paragraph. */
@@ -139,6 +142,74 @@ export const documentStorageIntents = pgTable(
   ],
 );
 
+/** What becomes of a document once its reading is finished (AP-REBUILD-01B). */
+export type ReadingPlan = {
+  /** Make it its section's main study document, in place of the current one (when study content can be built from it). */
+  makeMain: boolean;
+  /** While content review is off, publish the document with its study content, only the study content, or nothing. */
+  publish: 'document' | 'content' | 'none';
+  /** Pages the rules leave out that staff want kept. */
+  restoredPages: number[];
+};
+
+/**
+ * AP-REBUILD-01B: a PDF read by the PDF reader (documents/pdf-reader.ts), page by page over several requests when it is
+ * long or scanned. `reading`: pages still to come (kept in document_extraction_pages; whoever holds the lease reads the
+ * next ones); `complete`: `content`, `segments` and `quality` are set; `failed`: the reader gave up, and can be started
+ * again. The original document row never changes: where a reading has `segments`, they are the document's text (search,
+ * study content, study brief), otherwise course_documents.segments. While a document is read again, its last complete
+ * reading stays in use.
+ */
+export const documentExtractions = pgTable(
+  'document_extractions',
+  {
+    documentId: uuid('document_id')
+      .primaryKey()
+      .references(() => courseDocuments.id, { onDelete: 'cascade' }),
+    status: text('status').$type<'reading' | 'complete' | 'failed'>().notNull(),
+    /** EXTRACTION_VERSION of the reading in progress, or of the finished one. */
+    version: integer('version').notNull(),
+    pageCount: integer('page_count'),
+    pagesRead: integer('pages_read').notNull().default(0),
+    /** The structured document study content is built from. */
+    content: jsonb('content').$type<ExtractedDocument>(),
+    /** Its text, one segment per page with content. */
+    segments: jsonb('segments').$type<DocumentSegment[]>(),
+    quality: jsonb('quality').$type<QualityReport>(),
+    plan: jsonb('plan').$type<ReadingPlan>().notNull(),
+    /** Runs in a row that read no page. */
+    attempts: integer('attempts').notNull().default(0),
+    leaseToken: uuid('lease_token'),
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
+    startedByUserId: uuid('started_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (t) => [
+    check('document_extractions_status_check', sql`${t.status} IN ('reading', 'complete', 'failed')`),
+    check('document_extractions_pages_check', sql`${t.pagesRead} >= 0 AND (${t.pageCount} IS NULL OR ${t.pageCount} >= 0)`),
+    check('document_extractions_attempts_check', sql`${t.attempts} >= 0`),
+    check('document_extractions_result_check', sql`(${t.content} IS NULL) = (${t.segments} IS NULL) AND (${t.content} IS NULL) = (${t.quality} IS NULL) AND (${t.status} <> 'complete' OR ${t.content} IS NOT NULL)`),
+    check('document_extractions_segments_check', sql`${t.segments} IS NULL OR jsonb_typeof(${t.segments}) = 'array'`),
+  ],
+);
+
+/** AP-REBUILD-01B: the pages read so far of a document that is being read; removed when the reading is finished. */
+export const documentExtractionPages = pgTable(
+  'document_extraction_pages',
+  {
+    documentId: uuid('document_id').notNull(),
+    page: integer('page').notNull(),
+    content: jsonb('content').$type<RawPage>().notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'document_extraction_pages_pkey', columns: [t.documentId, t.page] }),
+    foreignKey({ name: 'document_extraction_pages_document_fk', columns: [t.documentId], foreignColumns: [documentExtractions.documentId] }).onDelete('cascade'),
+    check('document_extraction_pages_page_check', sql`${t.page} >= 1`),
+  ],
+);
+
 /** PostgreSQL full-text search vector (read-only here: always generated by the database). */
 const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
 
@@ -149,8 +220,8 @@ export const SEARCH_UNACCENTED = 'aaaaeeeeiiiioooouuuuncaaaaeeeeiiiioooouuuunc';
 /**
  * AP-TUTOR-02: the pages (slides, paragraphs) of the document each file activity's APPROVED version points at, for the
  * guided tutor's search across whole documents. Maintained by the database (migration 0046): a trigger on
- * activities.approved_config replaces an activity's rows whenever its approved document changes, and the rows go with
- * the activity or document. Drafts, returned and replaced versions are never here. `search` is the accent-folded
+ * activities.approved_config replaces an activity's rows whenever its approved document changes, another (migration
+ * 0063) when that document's reading is finished, and the rows go with the activity or document. Drafts, returned and replaced versions are never here. `search` is the accent-folded
  * 'simple' text-search vector of the page text (generated, GIN-indexed).
  */
 export const documentSearchPages = pgTable(
@@ -162,7 +233,7 @@ export const documentSearchPages = pgTable(
     documentId: uuid('document_id')
       .notNull()
       .references(() => courseDocuments.id, { onDelete: 'cascade' }),
-    /** The segment's index in course_documents.segments (also the document view's #segment-N anchor). */
+    /** The segment's index in the document's text (also the document view's #segment-N anchor). */
     segmentIndex: integer('segment_index').notNull(),
     kind: text('kind').notNull(),
     /** The extraction's own label ("Page 150", "Slide 3", "Paragraph 12"). */

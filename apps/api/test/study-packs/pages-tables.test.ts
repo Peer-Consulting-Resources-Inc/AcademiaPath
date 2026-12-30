@@ -5,16 +5,17 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { describe, it } from 'node:test';
+import { it } from 'node:test';
 import type { DocumentSegment } from '../../src/db/schema/index.js';
 import { buildStudyBrief } from '../../src/documents/brief.js';
 import { extractDocument } from '../../src/documents/extract.js';
 import { runningLinesOf, withoutRunningLines } from '../../src/documents/running-lines.js';
 import { withTables, type StoredPdfReader } from '../../src/documents/stored-tables.js';
 import { mockSummaryProvider } from '../../src/documents/summary.js';
-import { buildStudyPack, rulesV1Generator } from '../../src/study-packs/generator.js';
+import { rulesV1Generator } from '../../src/study-packs/generator.js';
 import { sectionVisuals } from '../../src/study-packs/visuals.js';
 import type { Block, StudyPack } from '../../src/study-packs/types.js';
+import { describeBothPaths, type BuildPack } from '../helpers/pdf-reader.js';
 import { makeStructuredPdf, type StyledLine } from '../helpers/study-pack-fixtures.js';
 
 const H2 = (text: string): StyledLine => ({ text, size: 20, bold: true });
@@ -25,16 +26,14 @@ async function read(pages: StyledLine[][]) {
   assert.ok(extracted.ok);
   return extracted;
 }
-async function packOf(pages: StyledLine[][]): Promise<StudyPack> {
-  const extracted = await read(pages);
-  return buildStudyPack({ title: 'module-file', segments: extracted.segments, format: 'pdf', structure: extracted.structure ?? null, restoredPages: [], seed: 'pages' }).pack;
-}
+const packsWith = (build: BuildPack) => (pages: StyledLine[][]) => build(makeStructuredPdf(pages), 'pages');
 const sectionsOf = (pack: StudyPack) => pack.modules.flatMap((module) => module.sections);
 const blocksOf = (pack: StudyPack): Block[] => sectionsOf(pack).flatMap((section) => section.cards.flatMap((card) => card.blocks));
 const tablesOf = (pack: StudyPack) => blocksOf(pack).flatMap((block) => (block.kind === 'table' ? [{ header: block.header, rows: block.rows }] : []));
 const slides = (texts: string[]): DocumentSegment[] => texts.map((text, index) => ({ index, kind: 'slide', label: `Slide ${index + 1}`, text }));
 
-describe('AP-REBUILD-01 C1: headers and footers that repeat with the page number', () => {
+describeBothPaths('AP-REBUILD-01 C1: headers and footers that repeat with the page number', (build) => {
+  const packOf = packsWith(build);
   const RUNNING = 'Introduction to Harbour Lights';
   /** Four pages, as short module files are: the header changes only by its page number; page 3 holds nothing else. */
   const pages: StyledLine[][] = [
@@ -97,7 +96,8 @@ describe('AP-REBUILD-01 C1: headers and footers that repeat with the page number
   });
 });
 
-describe('AP-REBUILD-01 C1: tables of a PDF', () => {
+describeBothPaths('AP-REBUILD-01 C1: tables of a PDF', (build) => {
+  const packOf = packsWith(build);
   const X = [72, 220, 420];
   const INTRO = 'The station keeps three lamp types and records how long each one burns before it needs care.';
   const AFTER = 'The arc lamp is the brightest of the three and needs the most care during a long winter night.';
@@ -206,5 +206,5 @@ describe('AP-REBUILD-01 C1: tables of a PDF', () => {
 });
 
 it('records the rules version, so packs built before can be rebuilt', () => {
-  assert.equal(rulesV1Generator.version, '1.6.0');
+  assert.equal(rulesV1Generator.version, '1.7.0');
 });

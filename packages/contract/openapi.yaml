@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademiaPath API
-  version: 0.71.0
+  version: 0.72.0
   description: |
     Backend API contract for the AcademiaPath learning management system.
 
@@ -712,7 +712,8 @@ paths:
         until `remaining` is 0; stopping between calls and calling again later resumes. A failed build is stored as a
         `failed` revision and is not tried again by a batch (see `POST /study-packs/{activityId}/retry`). Approval
         stays per pack, as for any study pack. Audited per document as `study_pack.built` or `study_pack.regenerated`.
-        Rate limited per person (`429`).
+        Rate limited per person (`429`). AP-REBUILD-01B: a PDF that was not read by the PDF reader yet is read first; one
+        that takes longer than this request ends it with the outcome `reading`, and the next request goes on with it.
       tags:
         - Study packs
       security:
@@ -751,9 +752,10 @@ paths:
         course again with the current rules, in course order, from the stored text. A pack waiting for review is
         `skipped`. The course team's own terms and questions are kept; other edits of a pack are replaced. While content
         review is off each new pack is published at once, else it becomes a draft. Each request builds a few documents
-        within the upload time budget: call it again with `after` set to `next` until `next` is null. A failed build
+        within the upload time budget: call it again with `after` set to `next` until `remaining` is 0. A failed build
         leaves the live pack as it is. Audited per document as `study_pack.regenerated` (or `study_pack.built`). Rate
-        limited per person (`429`).
+        limited per person (`429`). AP-REBUILD-01B: a PDF that was not read by the PDF reader yet is read first; one that
+        takes longer than this request ends it with the outcome `reading`, and the next request goes on with it.
       tags:
         - Study packs
       security:
@@ -794,7 +796,8 @@ paths:
       description: |
         AP-STUDY-07A. Administrators only. Builds a new draft for this main study document (usually after a failed
         build), replacing its `draft` or `failed` working revision; a pack waiting for review answers
-        `409 INVALID_REVIEW_STATE`, and a document that is not a section's main study document `404`. Send no request
+        `409 INVALID_REVIEW_STATE`, and a document that is not a section's main study document `404`. AP-REBUILD-01B: a
+        PDF whose reading takes longer than this request answers with `reading` set; send it again to go on. Send no request
         body. Audited as `study_pack.built` or `study_pack.regenerated`. Rate limited per person like batches (`429`).
       tags:
         - Study packs
@@ -3364,7 +3367,8 @@ paths:
         AP-REBUILD-01. Requires `content.viewUnapproved` (every staff role of the course) or the administrator role. In
         section order, only sections with a main study document. Students see a module when its document is published and
         the study content built from it is too (and neither the section nor the document is hidden): `state` says what is
-        missing.
+        missing. AP-REBUILD-01B: `reading` says how far the PDF reader is with a document and, when it is finished, how well
+        the file could be read.
       tags: [Content]
       security:
         - sessionCookie: []
@@ -3586,9 +3590,9 @@ paths:
         (audited as `document.upload_rejected`). The size limit is configurable (10 MB by default).
 
         Accepted files are stored privately under a server-generated name. The response contains the
-        extracted text (PDF pages, PPTX slides or DOCX paragraphs) and summary revision 1. A file
+        extracted text (PDF pages, PPTX slides or DOCX paragraphs) and summary revision 1. A material
         without selectable text (for example scanned pages) is stored with extraction status
-        `no_text`; no OCR is performed. The new `file` activity is a `draft`. Audited as
+        `no_text`; only main study documents are read with text recognition (OCR). The new `file` activity is a `draft`. Audited as
         `activity.created`, `document.uploaded` and `document.summary_generated`.
 
         Main study document (AP-STUDY-07A): a section has at most one main study document, the only document that gets
@@ -3605,6 +3609,14 @@ paths:
         has it: it is kept as a draft next to it, with the failed build and its reason (`listModuleDocuments` shows it as
         `refusedUpload`), and `mainStudyDocument` is `false` in the answer. While content review is on, `publish` is
         ignored: everything starts as a draft.
+
+        Reading a main PDF (AP-REBUILD-01B): the PDF reader finds titles, lists, tables, columns and running headers, and
+        recognises the text of scanned pages; the study content is built from what it read, never from pages it could not
+        read well (`reading.quality` lists them). A short file is finished within the upload. A longer one is answered with
+        `reading.status` `reading` and no study content yet: `POST .../document/reading` goes on with it, and when the last
+        page is read the document is published, or takes the module over, exactly as described above. Until then the module
+        keeps its earlier document (`listModuleDocuments` shows the new one as `incomingUpload`). A file that is
+        `not_usable` publishes nothing.
 
         When the storage directory is missing (or, with `DOCUMENT_STORAGE_MOUNT_CHECK=enforce`, storage is not ready;
         see `GET /api/v1/system/storage`), or the file cannot be stored, the upload is refused with
@@ -3959,6 +3971,46 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+  /api/v1/courses/{id}/activities/{activityId}/document/reading:
+    post:
+      operationId: readDocumentPages
+      summary: Go on reading a module PDF
+      description: |
+        AP-REBUILD-01B. Requires `content.edit` or the administrator role. Reads the next pages of a PDF that is being read
+        (`reading.status` `reading`), within the upload time budget, and answers how far it is. Repeat it until the status is
+        no longer `reading`: with the last page the study content is built and the document is published as its upload
+        described. Nothing is read outside a request, pages already read are kept, and only one request at a time reads a
+        document (another one answers with the progress so far). A reading that makes no progress three times in a row is
+        given up (`failed`); building the study pack starts it again. For a reading that is finished or given up, nothing
+        changes. A document that is not read by the PDF reader answers `404`. Send no request body. Audited as
+        `document.read` when it is finished (and `activity.published`, `study_pack.built`, `study_pack.published`,
+        `study_pack.main_document_set` as for an upload). Rate limited per person (`429`).
+      tags:
+        - Documents
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200":
+          description: How far the reading is.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentReading"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/courses/{id}/activities/{activityId}/document/main:
     post:
       operationId: setMainStudyDocument
@@ -3972,7 +4024,8 @@ paths:
         person like building (`429`). Audited as `study_pack.main_document_set` (and `study_pack.built` for a build).
         AP-REBUILD-01, while content review is off: the document and its study content are published in the same step, and
         a document without usable study content never replaces one that has it (`422 STUDY_PACK_NOT_USABLE`, nothing
-        changes).
+        changes). AP-REBUILD-01B: a PDF is read by the PDF reader first; one that takes longer than this request answers
+        with `reading.status` `reading` and takes the module over once `POST .../document/reading` has read its last page.
       tags:
         - Study packs
       security:
@@ -4017,7 +4070,9 @@ paths:
         team added to the latest revision: each goes to the module with the same number, else the same title, else to
         `unplaced`; the mock-exam bank stays as it was. AP-REBUILD-01: while content review is off, a build that succeeds
         is published at once (`study_pack.published`), also over a `submitted` revision; a document that was never
-        published stays a draft.
+        published stays a draft. AP-REBUILD-01B: a PDF that was not read by the PDF reader yet (or by an older version of
+        it) is read from the original file first; one that takes longer than this request answers with `reading.status`
+        `reading` and is built once `POST .../document/reading` has read its last page.
       tags:
         - Study packs
       security:
@@ -15061,13 +15116,123 @@ components:
           type: string
         message:
           type: string
+    DocumentReading:
+      type: object
+      description: |
+        AP-REBUILD-01B how the PDF reader reads a main study document, for staff. `reading`: pages are still to come;
+        `complete`: `quality` is set; `failed`: the reader gave up.
+      required: [status, pagesRead, pageCount, quality]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [reading, complete, failed]
+        pagesRead:
+          type: integer
+          minimum: 0
+        pageCount:
+          type: [integer, "null"]
+          minimum: 0
+          description: Null until the first pages are read.
+        quality:
+          oneOf:
+            - $ref: "#/components/schemas/DocumentReadingQuality"
+            - type: "null"
+    DocumentReadingQuality:
+      type: object
+      description: |
+        AP-REBUILD-01B how well a PDF could be read. `good`; `needs_attention`: published without the pages that could not
+        be read; `not_usable`: nothing is published from it.
+      required: [verdict, reasons, pages, ocr, garbledPercent, words, headings, tables, leftOut]
+      additionalProperties: false
+      properties:
+        verdict:
+          type: string
+          enum: [good, needs_attention, not_usable]
+        reasons:
+          type: array
+          description: Why the verdict is not `good`, most important first.
+          items:
+            type: string
+            enum: [unreadable_file, no_readable_text, few_readable_pages, too_little_text, pages_left_out, picture_pages, low_ocr_confidence, garbled_text, no_headings, truncated]
+        pages:
+          type: object
+          required: [total, read, blank, readablePercent]
+          additionalProperties: false
+          properties:
+            total:
+              type: integer
+              minimum: 0
+            read:
+              type: integer
+              minimum: 0
+            blank:
+              type: integer
+              minimum: 0
+            readablePercent:
+              type: number
+              minimum: 0
+              maximum: 100
+              description: Of the pages with something on them.
+        ocr:
+          type: object
+          description: Scanned pages read by text recognition, and the mean confidence of their words (0 to 100).
+          required: [pages, confidence]
+          additionalProperties: false
+          properties:
+            pages:
+              type: array
+              items:
+                type: integer
+                minimum: 1
+            confidence:
+              type: [number, "null"]
+              minimum: 0
+              maximum: 100
+        garbledPercent:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Unreadable characters in the typed text.
+        words:
+          type: integer
+          minimum: 0
+        headings:
+          type: integer
+          minimum: 0
+        tables:
+          type: integer
+          minimum: 0
+        leftOut:
+          type: array
+          description: Pages the study content was built without. `picture` is a page without text.
+          items:
+            type: object
+            required: [page, reason, confidence]
+            additionalProperties: false
+            properties:
+              page:
+                type: integer
+                minimum: 1
+              reason:
+                type: string
+                enum: [low_confidence, timeout, error, picture]
+              confidence:
+                type: [number, "null"]
+                minimum: 0
+                maximum: 100
+    NullableDocumentReading:
+      description: AP-REBUILD-01B null for a document the PDF reader does not read (materials, Word and PowerPoint files), and for students.
+      oneOf:
+        - $ref: "#/components/schemas/DocumentReading"
+        - type: "null"
     ModuleDocument:
       type: object
       description: |
         AP-REBUILD-01. A section's main study document. `published`: students can open the module (unless it is hidden);
         `in_review`, `draft`: the document or its study content waits; `failed`: no study content could be built;
         `none`: none was built yet.
-      required: [activityId, title, fileName, uploadedAt, state, pendingChanges, failure, visibleToStudents, hiddenBecause, counts]
+      required: [activityId, title, fileName, uploadedAt, state, pendingChanges, failure, reading, visibleToStudents, hiddenBecause, counts]
       additionalProperties: false
       properties:
         activityId:
@@ -15090,6 +15255,8 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ModuleBuildFailure"
             - type: "null"
+        reading:
+          $ref: "#/components/schemas/NullableDocumentReading"
         visibleToStudents:
           type: boolean
         hiddenBecause:
@@ -15125,7 +15292,7 @@ components:
           type: array
           items:
             type: object
-            required: [sectionId, main, refusedUpload]
+            required: [sectionId, main, incomingUpload, refusedUpload]
             additionalProperties: false
             properties:
               sectionId:
@@ -15133,13 +15300,13 @@ components:
                 format: uuid
               main:
                 $ref: "#/components/schemas/ModuleDocument"
-              refusedUpload:
+              incomingUpload:
                 description: |
-                  The newest upload meant for the module that no study content could be built from, while the module kept
-                  its earlier document.
+                  AP-REBUILD-01B. The upload that takes the module over once it is read; the module keeps its document until
+                  then.
                 oneOf:
                   - type: object
-                    required: [activityId, title, fileName, uploadedAt, failure]
+                    required: [activityId, title, fileName, uploadedAt, reading]
                     additionalProperties: false
                     properties:
                       activityId:
@@ -15152,6 +15319,30 @@ components:
                       uploadedAt:
                         type: string
                         format: date-time
+                      reading:
+                        $ref: "#/components/schemas/NullableDocumentReading"
+                  - type: "null"
+              refusedUpload:
+                description: |
+                  The newest upload meant for the module that no study content could be built from, while the module kept
+                  its earlier document.
+                oneOf:
+                  - type: object
+                    required: [activityId, title, fileName, uploadedAt, reading, failure]
+                    additionalProperties: false
+                    properties:
+                      activityId:
+                        type: string
+                        format: uuid
+                      title:
+                        type: string
+                      fileName:
+                        type: string
+                      uploadedAt:
+                        type: string
+                        format: date-time
+                      reading:
+                        $ref: "#/components/schemas/NullableDocumentReading"
                       failure:
                         $ref: "#/components/schemas/ModuleBuildFailure"
                   - type: "null"
@@ -16247,7 +16438,7 @@ components:
         other documents are plain materials (`studyPack` is null). Students never receive the extracted text or the
         summary here (`document.segments` is empty, `summary` and `liveSummary` are null); they open or download the
         original file. Staff always get the text and summaries.
-      required: [activityId, courseId, mainStudyDocument, studyPack, document, summary, liveSummary]
+      required: [activityId, courseId, mainStudyDocument, studyPack, reading, document, summary, liveSummary]
       additionalProperties: false
       properties:
         activityId:
@@ -16268,6 +16459,8 @@ components:
                 revision:
                   type: integer
             - type: "null"
+        reading:
+          $ref: "#/components/schemas/NullableDocumentReading"
         document:
           $ref: "#/components/schemas/DocumentInfo"
         summary:
@@ -16839,7 +17032,10 @@ components:
       enum: [draft, submitted, approved, superseded, failed]
     StudyPackFailureCode:
       type: string
-      enum: [no_text, no_content, too_large, timeout, error]
+      description: |
+        AP-REBUILD-01B `not_usable`: the PDF could not be read well enough (see the reading's `quality`); `reading_failed`:
+        the PDF reader gave up on the file.
+      enum: [no_text, no_content, too_large, timeout, error, not_usable, reading_failed]
     StudyPackRevision:
       type: object
       required: [id, revision, status, generator, generatorVersion, buildMs, packBytes, failure, restoredPages, createdAt, updatedAt, createdByUserId, submittedAt, submittedByUserId, reviewedAt, reviewedByUserId, reviewComment, stats, weakTermIds, pack]
@@ -16916,7 +17112,7 @@ components:
             - type: "null"
     StudyPackStaffView:
       type: object
-      required: [activityId, documentId, mainStudyDocument, working, live, permissions]
+      required: [activityId, documentId, mainStudyDocument, reading, working, live, permissions]
       additionalProperties: false
       properties:
         activityId:
@@ -16930,6 +17126,8 @@ components:
           description: |
             AP-STUDY-07A whether this is its section's main study document. Only a main document gets a study pack and
             students only see a main document's pack; the revisions of a former main document stay listed here.
+        reading:
+          $ref: "#/components/schemas/NullableDocumentReading"
         working:
           oneOf:
             - $ref: "#/components/schemas/StudyPackRevision"
@@ -17633,7 +17831,7 @@ components:
         `approved` or `failed` (the working revision's status, else `approved` when only an approved revision exists).
     StudyPackOverviewRow:
       type: object
-      required: [activityId, documentId, course, section, title, fileName, status, revision, generatorVersion, outdated, live, failure, updatedAt]
+      required: [activityId, documentId, course, section, title, fileName, status, revision, generatorVersion, outdated, live, failure, reading, updatedAt]
       additionalProperties: false
       properties:
         activityId:
@@ -17702,6 +17900,20 @@ components:
                   type: string
                 message:
                   type: string
+            - type: "null"
+        reading:
+          description: AP-REBUILD-01B set while the document's PDF is being read, before its study pack is built.
+          oneOf:
+            - type: object
+              required: [pagesRead, pageCount]
+              additionalProperties: false
+              properties:
+                pagesRead:
+                  type: integer
+                  minimum: 0
+                pageCount:
+                  type: [integer, "null"]
+                  minimum: 0
             - type: "null"
         updatedAt:
           type: [string, "null"]
@@ -17783,8 +17995,8 @@ components:
           type: string
         outcome:
           type: string
-          enum: [published, draft, failed, skipped]
-          description: "`published` (AP-REBUILD-01): built and published, while content review is off. `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt)."
+          enum: [published, draft, failed, skipped, reading]
+          description: "`published` (AP-REBUILD-01): built and published, while content review is off. `skipped`: the document changed meanwhile (no longer main, submitted for review or already rebuilt). `reading` (AP-REBUILD-01B): its PDF is still being read; the next request goes on with it."
         revision:
           type: [integer, "null"]
         failure:
@@ -17841,7 +18053,9 @@ components:
         next:
           type: [string, "null"]
           format: uuid
-          description: What to send as `after` in the next request; null when every module was handled.
+          description: |
+            What to send as `after` in the next request. Null when every module was handled (`remaining` is 0), or when the
+            first module is still being read (leave `after` out again).
     StudyPackTeamTarget:
       type: string
       description: A module id (`m1`, `m2`, …) or `exam` (the mock-exam bank; questions only).
@@ -22134,6 +22348,7 @@ components:
         - course_risk_thresholds.updated
         - course_template.created
         - course_template.version_created
+        - document.read
         - document.summary_generated
         - document.upload_abandoned
         - document.upload_rejected

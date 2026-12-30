@@ -6,6 +6,7 @@
  * renders the frame ("Which term matches this definition?") in the reader's language.
  */
 import type { DocumentFormat, DocumentSegment, DocumentStructure } from '../db/schema/index.js';
+import type { ExtractedDocument } from '../documents/pdf-structure.js';
 
 export const STUDY_PACK_SCHEMA_VERSION = 1;
 export type PackLanguage = 'en' | 'es';
@@ -196,6 +197,8 @@ export type StudyPackInput = {
    * its own ("a module with few terms can still get questions").
    */
   courseTerms?: CourseTerm[];
+  /** AP-REBUILD-01B: a PDF read by the PDF reader. Its structure is used as it is; `segments` is then its own text. */
+  extracted?: ExtractedDocument | null;
 };
 
 /**

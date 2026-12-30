@@ -9,11 +9,14 @@ import { api } from '@/lib/api/endpoints';
 import type { StudyPackCourseRebuildResult } from '@/lib/api/types';
 
 type Item = StudyPackCourseRebuildResult['processed'][number];
-type Run = { status: 'running' | 'stopped' | 'finished'; done: number; total: number; next: string | null; items: Item[] };
+type Run = { status: 'running' | 'stopped' | 'finished'; done: number; total: number; next: string | null; items: Item[]; reading: string | null };
+/** Before the next request about a PDF that is still being read (another page may be reading it). */
+const READING_PAUSE_MS = 2_000;
 
 /**
  * AP-REBUILD-01 C1: builds the study content of every module of the course again with the current rules, in one click.
- * The API handles a few modules per request; this page asks for the next ones until none is left.
+ * The API handles a few modules per request; this page asks for the next ones until none is left. A PDF that was not read
+ * by the PDF reader yet is read first, over several requests when it is long (AP-REBUILD-01B).
  */
 export function CourseStudyRebuild({ courseId, onRebuilt }: { courseId: string; onRebuilt: () => Promise<void> }) {
   const { t } = useLocale();
@@ -23,17 +26,19 @@ export function CourseStudyRebuild({ courseId, onRebuilt }: { courseId: string; 
 
   const rebuild = async (previous: Run | null) => {
     let { next, items } = previous ?? { next: null as string | null, items: [] as Item[] };
-    setState({ status: 'running', done: items.length, total: previous?.total ?? 0, next, items });
+    setState({ status: 'running', done: items.length, total: previous?.total ?? 0, next, items, reading: null });
     for (;;) {
       const batch = await run((csrf) => api.rebuildCourseStudyPacks(courseId, next, csrf));
       if (!batch) {
         setState((current) => current && { ...current, status: 'stopped' });
         return;
       }
-      items = [...items, ...batch.processed];
+      items = [...items, ...batch.processed.filter((item) => item.outcome !== 'reading')];
       next = batch.next;
-      setState({ status: next ? 'running' : 'finished', done: items.length, total: batch.total, next, items });
-      if (!next) break;
+      const reading = batch.processed.find((item) => item.outcome === 'reading')?.title ?? null;
+      setState({ status: batch.remaining ? 'running' : 'finished', done: items.length, total: batch.total, next, items, reading });
+      if (!batch.remaining) break;
+      if (reading) await new Promise((resolve) => setTimeout(resolve, READING_PAUSE_MS));
     }
     await onRebuilt();
   };
@@ -62,6 +67,7 @@ export function CourseStudyRebuild({ courseId, onRebuilt }: { courseId: string; 
                 <div className="h-full rounded-full bg-brand-600" style={{ width: `${state.total ? Math.round((state.done / state.total) * 100) : 0}%` }} />
               </div>
               {state.total ? <p className="text-sm text-slate-600">{r.progress(state.done, state.total)}</p> : null}
+              {state.reading ? <p className="text-sm break-words text-slate-600">{r.reading(state.reading)}</p> : null}
             </>
           ) : null}
           {result?.tone === 'error' ? <Alert tone="error">{result.message}</Alert> : null}

@@ -49,6 +49,21 @@ describe('the pack students read', () => {
     assert.deepEqual(studentPack(pack, 'M').modules, []);
   });
 
+  it('the first section always has a title: its chapter’s, or the module’s own in a document without titles', () => {
+    const pack = structuredClone(deck()) as StudyPack;
+    pack.modules = pack.modules.slice(0, 1);
+    const [chapter] = pack.modules as [StudyPack['modules'][number]];
+    const first = (value: StudyPack) => studentOutline(studentPack(value, 'Service basics')).modules[0]!.sections[0]!.title;
+    assert.equal(first(pack), chapter.sections[0]!.title);
+    // Packs built before 1.7.0 have none there.
+    chapter.sections[0]!.title = null;
+    assert.equal(first(pack), chapter.title);
+    const text = (value: string) => ({ index: 0, kind: 'page' as const, label: 'Page 1', text: value });
+    const plain = buildStudyPack({ ...input([text('A tide gauge is an instrument that records the height of the water at a fixed place during the day.')]), title: 'scan-0042' }).pack;
+    assert.deepEqual(plain.modules.map((module) => [module.title, module.sections.map((section) => section.title)]), [['scan-0042', ['scan-0042']]]);
+    assert.equal(first(plain), 'Service basics');
+  });
+
   it('a document of one chapter names no chapters', () => {
     const pack = structuredClone(deck()) as StudyPack;
     pack.modules = pack.modules.slice(0, 1);

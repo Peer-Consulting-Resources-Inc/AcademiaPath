@@ -5,7 +5,7 @@ Cloud Run. The pull request checks below exist to catch broken code **before** i
 
 ## What runs on every pull request into `main`
 
-`.github/workflows/pr-checks.yml`, one job named **Quality gates** (about 8–12 minutes), on the pull request's merge
+`.github/workflows/pr-checks.yml`, one job named **Quality gates** (about 30 minutes), on the pull request's merge
 result:
 
 | Step | Local command | Fails when |
@@ -17,6 +17,9 @@ result:
 | Production build | `pnpm build` | The API or the web app does not build |
 | API suite | `TEST_DATABASE_URL=… pnpm test` | Any API, authorization, CSRF/Origin or migration test fails |
 | Browser suite | `E2E_PG_ADMIN_URL=… pnpm test:e2e` | Any Playwright test (EN/ES, five roles, features) fails |
+
+Both suites read real (synthetic) PDFs with the PDF reader, which the job installs like the API image does
+(`docs/pdf-reader.md`) and keeps between runs while its pinned versions do not change.
 
 The database is a throwaway PostgreSQL 16 container on the runner, and every test credential is synthetic and generated
 per run. The workflow has a read-only token, uses no secrets and has no Google Cloud access, so it cannot deploy,

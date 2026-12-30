@@ -16,7 +16,7 @@ import { apiGet, apiWrite, BASE, context, isolatedCourse, launch, leaks, MESSAGE
 const TAG = Date.now().toString(36).toUpperCase();
 const HANDBOOK = { name: `lighthouse-handbook-${TAG}.pdf`, data: syntheticHandbook({ pageCount: 30 }).pdf };
 const OTHER = { name: `harbour-handbook-${TAG}.pdf`, data: syntheticHandbook({ pageCount: 30, seed: 7 }).pdf };
-/** A picture-only PDF as far as the API can tell: no text to build from. */
+/** Empty pages: no text to build from. */
 const SCAN = { name: `scan-${TAG}.pdf`, data: makePdf([[], []]) };
 let browser: Browser;
 let course: Awaited<ReturnType<typeof isolatedCourse>>;
@@ -169,7 +169,7 @@ describe('module PDF, published at once (AP-REBUILD-01 A)', () => {
     assert.equal(await card.locator('[data-module-confirm] button').first().evaluate((el) => el === document.activeElement), true, 'the question takes the keyboard');
     assert.ok(await fits(page));
     await page.keyboard.press('Enter');
-    await card.getByText(m.refused(SCAN.name, MESSAGES.es.studyPacks.failureReasons.no_text)).first().waitFor({ timeout: 30_000 });
+    await card.getByText(m.refused(SCAN.name, MESSAGES.es.studyPacks.failureReasons.not_usable)).first().waitFor({ timeout: 30_000 });
     assert.equal((await mainOf(1))!.activityId, first.activityId, 'students keep the current one');
 
     // Cancel keeps it too; confirming replaces it.

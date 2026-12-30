@@ -62,7 +62,7 @@ describe('AP-REBUILD-01A upgrade from 0060 (PostgreSQL)', { skip: testServerUrl 
   });
 
   it('adds the defaults and changes nothing else', async () => {
-    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 63);
+    assert.equal((await raw<{ n: number }>('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations'))[0]!.n, 64);
     assert.deepEqual(await existing(), earlier);
     assert.deepEqual(await raw('SELECT visible_to_students FROM session_recordings'), [{ visible_to_students: true }]);
     assert.equal(await contentReviewRequired(database.db), false);
