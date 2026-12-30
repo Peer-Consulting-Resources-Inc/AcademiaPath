@@ -88,6 +88,13 @@ describe('AP-REBUILD-01B reading a module PDF in steps (PostgreSQL)', { skip: te
   };
   const at = (activityId: string, rest = '') => `/courses/${ids.course}/activities/${activityId}${rest}`;
   const readOn = async (activityId: string) => expectStatus(await call('instructor', 'POST', at(activityId, '/document/reading')), 200);
+  /** Goes on as the open page does, on a computer too slow to read every page during the upload. */
+  const readToTheEnd = async (detail: { activityId: string; reading: { status: string } }) => {
+    let { reading } = detail as { reading: Awaited<ReturnType<typeof readOn>> };
+    for (let step = 0; reading.status === 'reading' && step < 10; step += 1) reading = await readOn(detail.activityId);
+    assert.equal(reading.status, 'complete');
+    return reading;
+  };
   const card = async (unit: number) => expectStatus(await call('instructor', 'GET', `/courses/${ids.course}/module-documents`), 200).items.find((item: { sectionId: string }) => item.sectionId === units[unit]);
   const staffPack = async (activityId: string) => expectStatus(await call('instructor', 'GET', at(activityId, '/study-pack')), 200);
   const studentsRead = async (unit: number) => {
@@ -285,7 +292,7 @@ describe('AP-REBUILD-01B reading a module PDF in steps (PostgreSQL)', { skip: te
   it('a PDF with some unreadable pages is published without them, and staff see which', async () => {
     const pages = [0, 1, 2, 3].map((index) => flowPage(lesson(topics[index]!)));
     const detail = expectStatus(await upload(5, 'One bad page.pdf', scanned(layoutPdf(pages), { only: 3, blur: 2.2, noise: 10, dpi: 100 })), 201);
-    const { quality } = detail.reading;
+    const { quality } = await readToTheEnd(detail);
     assert.deepEqual([quality.verdict, quality.reasons, quality.pages.readablePercent, quality.leftOut.map((entry: { page: number }) => entry.page)], ['needs_attention', ['pages_left_out'], 75, [3]]);
     assert.deepEqual((await card(5)).main.state, 'published');
     assert.deepEqual(await studentsRead(5), [detail.activityId]);
