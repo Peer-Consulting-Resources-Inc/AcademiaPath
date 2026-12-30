@@ -22,6 +22,8 @@ import type { StudyPackOverviewPage, StudyPackOverviewRow, StudyPackOverviewStat
 const PAGE_SIZE = 50;
 /** The API builds at most this many documents per batch request; the next ones in the table show "Building…". */
 const BATCH_SIZE = 5;
+/** Before the next request about a PDF that is still being read (another page may be reading it). */
+const pause = () => new Promise((resolve) => setTimeout(resolve, 2_000));
 const STATUSES: readonly StudyPackOverviewStatus[] = ['none', 'draft', 'submitted', 'approved', 'failed'];
 const TONES: Record<StudyPackOverviewStatus | 'building', BadgeTone> = { none: 'neutral', building: 'brand', draft: 'neutral', submitted: 'gold', approved: 'success', failed: 'danger' };
 
@@ -92,7 +94,9 @@ function Content() {
         setBatch({ status: 'error', mode, done, total, built, failed });
         return;
       }
-      done += result.processed.length;
+      // AP-REBUILD-01B: a PDF that is read over several requests is done with the last of them.
+      const reading = result.processed.some((entry) => entry.outcome === 'reading');
+      done += result.processed.filter((entry) => entry.outcome !== 'reading').length;
       built += result.processed.filter((entry) => entry.outcome === 'draft' || entry.outcome === 'published').length;
       failed += result.processed.filter((entry) => entry.outcome === 'failed').length;
       total = done + result.remaining;
@@ -106,13 +110,21 @@ function Content() {
         return;
       }
       setBatch({ status: 'running', mode, done, total, built, failed });
+      if (reading) await pause();
     }
   };
 
   const retry = async (row: StudyPackOverviewRow) => {
     setBuilding(new Set([row.activityId]));
     const updated = await retryAction.run(
-      (csrf) => api.retryStudyPackBuild(row.activityId, csrf),
+      async (csrf) => {
+        for (;;) {
+          const value = await api.retryStudyPackBuild(row.activityId, csrf);
+          if (!value.reading) return value;
+          await load();
+          await pause();
+        }
+      },
       (value) => (value.status === 'failed' ? a.retryFailed(row.title) : a.retried(row.title)),
     );
     setBuilding(new Set());
@@ -249,6 +261,7 @@ function Content() {
                       </td>
                       <td className={tableClasses.td}>
                         <Badge tone={TONES[shown]}>{a.statuses[shown]}</Badge>
+                        {row.reading ? <span className="mt-1 block text-xs text-slate-600">{t.publishing.reading.progress(row.reading.pagesRead, row.reading.pageCount)}</span> : null}
                         {row.live && row.status !== 'approved' ? <span className="mt-1 block text-xs text-slate-500">{a.live(row.live.revision, row.live.generatorVersion)}</span> : null}
                         {row.failure ? (
                           <div className="mt-1 space-y-1">

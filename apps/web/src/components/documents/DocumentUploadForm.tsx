@@ -177,7 +177,7 @@ function UploadResult({ courseId, detail, title }: { courseId: string; detail: D
     <Alert tone={extracted ? 'success' : 'info'}>
       <p>
         {published ? t.publishing.upload.published(title) : l.uploadedDraft(title)}{' '}
-        {!extracted ? l.noText : detail.mainStudyDocument && published ? l.extractedPublished(segments) : l.extracted(segments, detail.mainStudyDocument)}
+        {detail.reading?.status === 'reading' ? l.reading : !extracted ? l.noText : detail.mainStudyDocument && published ? l.extractedPublished(segments) : l.extracted(segments, detail.mainStudyDocument)}
       </p>
       <Link href={lessonHref(courseId, detail.activityId)} className="mt-1 inline-block font-medium underline">
         {l.openDocument}

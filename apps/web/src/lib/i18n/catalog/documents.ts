@@ -25,7 +25,7 @@ const en = {
     titleHint: 'Defaults to the file name.',
     file: 'File',
     fileHint:
-      'PDF, Word (.docx) or PowerPoint (.pptx), up to 10 MB unless configured otherwise. Encrypted and macro-enabled files are refused; scanned pages have no extractable text (no OCR).',
+      'PDF, Word (.docx) or PowerPoint (.pptx), up to 10 MB unless configured otherwise. Encrypted and macro-enabled files are refused. Scanned pages are read only in a section’s main study PDF.',
     notice: 'Files are stored privately and are not scanned for malware: no malware scanning service is connected. Upload only documents from trusted sources.',
     uploading: 'Uploading…',
     upload: 'Upload and extract text',
@@ -36,7 +36,8 @@ const en = {
     extracted: (segments: string, main: boolean) =>
       main ? `Text extracted from ${segments}; the study pack draft was built.` : `Text extracted from ${segments}. It is a material: students open or download the file.`,
     extractedPublished: (segments: string) => `Text extracted from ${segments}; its study pack was built and published.`,
-    noText: 'No selectable text was found, so no study pack can be built from it.',
+    noText: 'No text could be read in it, so no study pack can be built from it.',
+    reading: 'The PDF is still being read. Open the document, or its module on the course page, to go on.',
     openDocument: 'Open the document',
     mainStudyDocument: 'Main study document for this section (builds the study pack)',
     mainHint: 'Only one document per section builds the study pack students read; other documents are materials students open or download.',
@@ -57,11 +58,11 @@ const en = {
     truncated: 'Text truncated at the processing limit',
     notScanned: 'Not malware-scanned (no scanner connected)',
     noTextDetail: {
-      pdf: 'No selectable text was found. The PDF may contain only scanned pages or images; OCR is not available, so no text was extracted.',
+      pdf: 'No selectable text was found. The PDF may contain only scanned pages or images. Scanned pages are read when the PDF is its section’s main study document.',
       docx: 'The document contains no text paragraphs (images and embedded objects are not extracted).',
       pptx: 'The slides contain no text (images, charts and embedded objects are not extracted).',
     },
-    partialPdf: 'Some pages have no selectable text; they may be scanned images (OCR is not available).',
+    partialPdf: 'Some pages have no selectable text; they may be scanned images. Scanned pages are read when the PDF is its section’s main study document.',
     slidesOnly: 'Slide text only (speaker notes, charts and images are not extracted).',
   },
   /** AP-031D study brief: every label and prompt is the interface's; quoted text is the document's own. */
@@ -86,9 +87,9 @@ const en = {
     limitations: {
       extraction_truncated: 'The document is longer than the text extraction limit, so its end was not extracted.',
       brief_limit: (processed: string, total: string) => `The brief uses the first ${processed} of ${total} characters of extracted text.`,
-      pages_without_text: (processed: number, total: number) => `Only ${processed} of ${total} pages have selectable text; the rest may be scans (no OCR).`,
+      pages_without_text: (processed: number, total: number) => `Only ${processed} of ${total} pages have selectable text; the rest may be scans.`,
       few_sentences: 'Little sentence structure, so the text is shown block by block.',
-      no_text: 'No selectable text was found, so no study brief can be made (no OCR).',
+      no_text: 'No selectable text was found, so no study brief can be made.',
     },
     excerptsOnly: 'Text excerpts',
     excerptsOnlyNote: '“…” marks a shortened excerpt; open the document to read it in full.',
@@ -169,7 +170,7 @@ const es: DocumentMessages = {
     titleHint: 'Por defecto, el nombre del archivo.',
     file: 'Archivo',
     fileHint:
-      'PDF, Word (.docx) o PowerPoint (.pptx), hasta 10 MB salvo otra configuración. Se rechazan los archivos cifrados y con macros; las páginas escaneadas no tienen texto extraíble (sin OCR).',
+      'PDF, Word (.docx) o PowerPoint (.pptx), hasta 10 MB salvo otra configuración. Se rechazan los archivos cifrados y con macros. Las páginas escaneadas solo se leen en el PDF principal de estudio de una sección.',
     notice: 'Los archivos se guardan de forma privada y no se analizan en busca de malware: no hay un servicio de detección de malware conectado. Sube solo documentos de fuentes de confianza.',
     uploading: 'Subiendo…',
     upload: 'Subir y extraer texto',
@@ -180,7 +181,8 @@ const es: DocumentMessages = {
     extracted: (segments: string, main: boolean) =>
       main ? `Texto extraído de ${segments}; se creó el borrador del paquete de estudio.` : `Texto extraído de ${segments}. Es un material: los estudiantes abren o descargan el archivo.`,
     extractedPublished: (segments: string) => `Texto extraído de ${segments}; se creó y publicó su paquete de estudio.`,
-    noText: 'No se encontró texto seleccionable, así que no se puede crear un paquete de estudio con él.',
+    noText: 'No se pudo leer texto en él, así que no se puede crear un paquete de estudio con él.',
+    reading: 'El PDF todavía se está leyendo. Abre el documento, o su módulo en la página del curso, para continuar.',
     openDocument: 'Abrir el documento',
     mainStudyDocument: 'Documento principal de estudio de esta sección (crea el paquete de estudio)',
     mainHint: 'Solo un documento por sección crea el paquete de estudio que leen los estudiantes; los demás son materiales que los estudiantes abren o descargan.',
@@ -201,11 +203,11 @@ const es: DocumentMessages = {
     truncated: 'Texto recortado por el límite de procesamiento',
     notScanned: 'Sin análisis de malware (no hay escáner conectado)',
     noTextDetail: {
-      pdf: 'No se encontró texto seleccionable. El PDF puede contener solo páginas escaneadas o imágenes; no hay OCR disponible, así que no se extrajo texto.',
+      pdf: 'No se encontró texto seleccionable. El PDF puede contener solo páginas escaneadas o imágenes. Las páginas escaneadas se leen cuando el PDF es el documento principal de estudio de su sección.',
       docx: 'El documento no contiene párrafos de texto (no se extraen imágenes ni objetos incrustados).',
       pptx: 'Las diapositivas no contienen texto (no se extraen imágenes, gráficos ni objetos incrustados).',
     },
-    partialPdf: 'Algunas páginas no tienen texto seleccionable; pueden ser imágenes escaneadas (no hay OCR disponible).',
+    partialPdf: 'Algunas páginas no tienen texto seleccionable; pueden ser imágenes escaneadas. Las páginas escaneadas se leen cuando el PDF es el documento principal de estudio de su sección.',
     slidesOnly: 'Solo el texto de las diapositivas (no se extraen notas del orador, gráficos ni imágenes).',
   },
   brief: {
@@ -229,9 +231,9 @@ const es: DocumentMessages = {
     limitations: {
       extraction_truncated: 'El documento supera el límite de extracción de texto, por lo que su parte final no se extrajo.',
       brief_limit: (processed: string, total: string) => `La guía usa los primeros ${processed} de ${total} caracteres del texto extraído.`,
-      pages_without_text: (processed: number, total: number) => `Solo ${processed} de ${total} páginas tienen texto seleccionable; el resto pueden ser escaneos (sin OCR).`,
+      pages_without_text: (processed: number, total: number) => `Solo ${processed} de ${total} páginas tienen texto seleccionable; el resto pueden ser escaneos.`,
       few_sentences: 'Hay poca estructura de oraciones, así que el texto se muestra por bloques.',
-      no_text: 'No hay texto seleccionable, así que no se puede crear una guía (sin OCR).',
+      no_text: 'No hay texto seleccionable, así que no se puede crear una guía.',
     },
     excerptsOnly: 'Fragmentos del texto',
     excerptsOnlyNote: '«…» marca un fragmento acortado; abre el documento para leerlo completo.',

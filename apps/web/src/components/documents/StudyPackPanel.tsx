@@ -15,9 +15,11 @@ import { isApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { DocumentDetail, StudyPack, StudyPackEdit, StudyPackModule, StudyPackRevision, StudyPackStaffView } from '@/lib/api/types';
 import { segmentLabel } from './documentDisplay';
+import { ReadingProgress, ReadingQuality } from './DocumentReading';
 import { StudyPackInsights } from './StudyPackInsights';
 import { StudyPackPreview } from './StudyPackPreview';
 import { StudyPackTeamItems } from './StudyPackTeamItems';
+import { useDocumentReading } from './useDocumentReading';
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; view: StudyPackStaffView };
 type Edit = (edit: StudyPackEdit) => Promise<boolean>;
@@ -60,7 +62,7 @@ export function StudyPackPanel({
   const [state, setState] = useState<State>({ status: 'loading' });
   const [comment, setComment] = useState('');
   const [building, setBuilding] = useState(false);
-  const { run, pending, result } = useCsrfAction();
+  const { run, pending, result, clearResult } = useCsrfAction();
   const commentId = useId();
   const autoBuilt = useRef(false);
 
@@ -90,7 +92,7 @@ export function StudyPackPanel({
     setBuilding(true);
     const built = await run(
       (csrf) => api.buildStudyPack(courseId, activityId, restoredPages, csrf),
-      (view) => (view.working || !view.live ? s.rebuilt(view.working?.revision ?? 0) : p.publishedMessage(view.live.revision)),
+      (view) => (view.reading?.status === 'reading' ? t.publishing.reading.first : view.working || !view.live ? s.rebuilt(view.working?.revision ?? 0) : p.publishedMessage(view.live.revision)),
     );
     apply(built);
     setBuilding(false);
@@ -103,14 +105,14 @@ export function StudyPackPanel({
   const submit = async () => apply(await run((csrf) => api.submitStudyPack(courseId, activityId, csrf), () => s.submitted));
   const makeMain = async () => {
     setBuilding(true);
-    const ok = apply(await run((csrf) => api.setMainStudyDocument(courseId, activityId, csrf), () => s.main.made));
+    const ok = apply(await run((csrf) => api.setMainStudyDocument(courseId, activityId, csrf), (view) => (view.reading?.status === 'reading' ? t.publishing.reading.first : s.main.made)));
     setBuilding(false);
     if (ok) onMainChanged();
   };
 
   // AP-STUDY-07A: a main study document without any pack gets its draft built when a content editor opens it (once).
   const view = state.status === 'ready' ? state.view : null;
-  const needsBuild = view !== null && view.mainStudyDocument && !view.working && !view.live && view.permissions.edit;
+  const needsBuild = view !== null && view.mainStudyDocument && !view.working && !view.live && view.reading?.status !== 'reading' && view.permissions.edit;
   useEffect(() => {
     if (!needsBuild || autoBuilt.current) return;
     autoBuilt.current = true;
@@ -118,6 +120,12 @@ export function StudyPackPanel({
     // rebuild only changes with the document; this runs once per opened main document without a pack.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsBuild]);
+  // AP-REBUILD-01B: a PDF that is still being read is read on while the page is open.
+  const progress = useDocumentReading(courseId, activityId, view?.reading ?? null, view?.permissions.edit === true, async () => {
+    clearResult();
+    await load();
+    onMainChanged();
+  });
   const review = async (decision: 'approve' | 'return') => {
     const ok = apply(
       await run(
@@ -148,7 +156,13 @@ export function StudyPackPanel({
     );
   }
 
-  const { working, live, permissions, mainStudyDocument } = state.view;
+  const { working, live, permissions, mainStudyDocument, reading } = state.view;
+  const beingRead = reading?.status === 'reading';
+  const readingPart = !reading ? null : beingRead ? (
+    <ReadingProgress reading={progress.reading ?? reading} error={progress.error} drive={permissions.edit} onResume={progress.resume} />
+  ) : reading.quality ? (
+    <ReadingQuality quality={reading.quality} />
+  ) : null;
   if (!mainStudyDocument) {
     return (
       <Card as="section" aria-labelledby="study-pack-heading" className="space-y-4" data-testid="study-pack-panel" data-main-study-document="false">
@@ -157,7 +171,8 @@ export function StudyPackPanel({
         </h2>
         <p className="text-sm text-slate-700">{s.main.notMain}</p>
         {working || live ? <p className="text-sm text-slate-600">{s.main.keptHidden}</p> : null}
-        {permissions.edit ? (
+        {readingPart}
+        {permissions.edit && !beingRead ? (
           <div className="space-y-1">
             <Button size="sm" onClick={() => void makeMain()} disabled={pending} aria-describedby="study-pack-main-hint">
               {s.main.makeMain}
@@ -225,7 +240,8 @@ export function StudyPackPanel({
         ) : null}
         {result ? <Alert tone={result.tone}>{result.message}</Alert> : null}
 
-        {!working && !live ? (
+        {readingPart}
+        {!working && !live && !beingRead ? (
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-sm text-slate-700">{s.noPack}</p>
             {permissions.edit ? (
